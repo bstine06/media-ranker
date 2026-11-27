@@ -20,6 +20,8 @@ import SingleFileView from "./components/SingleFileView";
 import { usePendingChange } from "./contexts/PendingChangeContext";
 import { isTyping } from "./lib/keys";
 import { MediaScope } from "./media/MediaLayer";
+import ExportsView from "./components/ExportsView";
+import { useExports } from "./contexts/ExportsContext";
 
 export default function App(): JSX.Element {
     const [view, setView] = useState<View>("browse");
@@ -40,6 +42,14 @@ export default function App(): JSX.Element {
     }, [isFullscreen]);
 
     const { setStatus, resetStatus } = useStatus();
+    // Export on a file already exported that way: to the Exports view.
+    const { openTick } = useExports();
+    useEffect(() => {
+        if (openTick === 0) return;
+        setOpenFile(null);
+        setView("exports");
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [openTick]);
     const {
         rootPath,
         setRootPath,
@@ -273,6 +283,15 @@ export default function App(): JSX.Element {
                             active={shown === "tag-manager"}
                             setView={setView}
                         />
+                    </div>
+                    <div
+                        className={
+                            shown === "exports"
+                                ? "flex flex-1 flex-col overflow-hidden"
+                                : "hidden"
+                        }
+                    >
+                        <ExportsView active={shown === "exports"} setView={setView} />
                     </div>
                     {openFile && (
                         <div className="flex flex-1 flex-col overflow-hidden">

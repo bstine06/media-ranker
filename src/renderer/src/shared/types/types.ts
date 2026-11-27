@@ -1,4 +1,4 @@
-export type View = "browse" | "compare" | "file" | "sweep" | "pass" | "tag-manager";
+export type View = "browse" | "compare" | "file" | "sweep" | "pass" | "tag-manager" | "exports";
 
 export interface DbFile {
     id: number;

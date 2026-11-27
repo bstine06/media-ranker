@@ -270,6 +270,32 @@ function UnsortedItem({
     );
 }
 
+// Exports: edited copies, apart from the library (not a collection: no
+// selecting, nothing dropped in or out). Shown once there's one, or one
+// on its way.
+function ExportsItem({ active, onSelect }: { active: boolean; onSelect: () => void }): JSX.Element | null {
+    const { exports, jobs } = useExports();
+    if (exports.length === 0 && jobs.length === 0) return null;
+    const busy = jobs.some((j) => j.state !== "failed");
+    return (
+        <div className="flex items-center pr-2 pl-[30px] hover:bg-neutral-800 transition-colors">
+            <button
+                onClick={onSelect}
+                title="Edited copies made with Export"
+                className={`flex min-w-0 flex-1 items-center justify-between rounded-md py-1.5 pr-1 text-left text-sm transition-colors ${
+                    active ? "text-white font-medium" : "text-neutral-400 hover:text-white"
+                }`}
+            >
+                <span className="flex items-center gap-1.5 truncate">
+                    Exports
+                    {busy && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400" />}
+                </span>
+                <span className="text-xs tabular-nums text-neutral-500">{exports.length}</span>
+            </button>
+        </div>
+    );
+}
+
 // The status row: the library's own message (scans and the like) and the
 // exports under way, each on its own line. A finished export says so for a
 // few seconds; a failed one stays until clicked away.
@@ -1319,6 +1345,10 @@ export default function Sidebar({
                             onSelect={() => openInBrowse(null, true)}
                             onDropFiles={(paths) => handleDropOnFolder("", paths)}
                         />
+                    )}
+
+                    {!isSearching && (
+                        <ExportsItem active={view === "exports"} onSelect={() => setView("exports")} />
                     )}
 
                     {/* The selection (Sweep, Pass, Compare, Coverage use it).

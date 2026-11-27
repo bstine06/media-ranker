@@ -96,7 +96,7 @@ import {
 } from "./db";
 import type { DbFile } from "./db";
 import { editPlan, FORMAT_CHOICES, hasEdits } from "./edit";
-import { initExports, startExport, cancelJob, clearJobs, listJobs } from "./exports";
+import { initExports, startExport, cancelJob, clearJobs, listJobs, EXPORTS_DIR } from "./exports";
 import { scanFolder, getThumbnailPath, getFolderTree, type ScanResult } from "./scanner";
 import { getMimeType, isBrowserNative, SUPPORTED_EXTENSIONS } from "./formats";
 import { getDisplayCopy } from "./displayCopy";
@@ -656,7 +656,14 @@ function registerIpcHandlers(): void {
                 }
             };
 
+            const exportsDir = path.join(root, EXPORTS_DIR) + path.sep;
             for (const src of absPaths) {
+                // Exports stay apart from the library (dragged out of the
+                // app only).
+                if (src.startsWith(exportsDir)) {
+                    errors.push("Exports can't be moved into collections.");
+                    continue;
+                }
                 try {
                     if (path.dirname(src) === targetDir) continue; // already there
 
