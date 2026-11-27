@@ -25,3 +25,59 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] Several tags in Recheck, reorder so you come back to one: files an
     earlier tag's work now decides (e.g. you tagged "kitten") are dropped
 [ ] A saved pass (Unanswered or Full audit) from before still resumes
+
+
+── 2. Crop, Edit mode, Export, Exports (UNTESTED) ──────────────────────
+   Edit mode (file view)
+[ ] Edit (top of the tag panel) swaps the tags / noes / suggestions for
+    the edits menu; the top of the panel stays
+[ ] The picture shows whole with a crop box; outside the box is dimmed
+[ ] Drag corners, edges, and inside the box; Shift keeps its shape
+[ ] Presets: Free, Original, 1:1, 4:3, 3:4, 16:9, 9:16 (a preset keeps
+    its shape while you drag); Reset crop
+[ ] Rotate left / right in the menu, and R: the box keeps the same part
+    of the picture
+[ ] A video keeps playing while you crop
+[ ] Enter = Done, Esc = Cancel (Esc doesn't close the file view);
+    ⌘Z inside Edit mode steps back your changes there
+[ ] After Done: one ⌘Z undoes the whole edit
+[ ] 1 / 3, the tag pointer and K do nothing while editing
+   Crops everywhere
+[ ] A cropped file shows cropped in Browse tiles and rows, hover zoom,
+    the file view, Compare, Sweep, Pass, the pending-changes list,
+    folder pictures
+[ ] Opening / closing the file view flies the cropped picture, landing
+    on its tile
+[ ] Replace file clears the crop and format along with the turn
+   Format and warnings
+[ ] Format chips: the file's own plus the others (photos: JPEG, PNG,
+    WebP, AVIF; videos: MP4, WebM, MOV; GIFs: none)
+[ ] A note under them says when quality is lost (crop on a JPEG, any
+    video crop / format) or the file gets bigger (JPEG/WebP → PNG)
+   Export
+[ ] Export is greyed out with no edits; with edits it starts at once,
+    no dialog; you stay where you are
+[ ] Its button fills with progress; the sidebar status row (above the
+    view icons) says "Exporting clip.mp4 · 42% · 2 more queued", then
+    "Exported clip.mp4" for a few seconds
+[ ] A failed export stays in the status row until clicked
+[ ] Export again with the same edits: no new file, it opens that export
+    in Exports. Change the crop and export: a new one ("clip 2.mp4")
+[ ] Exported files are right: open them in Finder / QuickTime / Preview
+    (crop, turn and format match what the app showed; video has sound)
+   Exports
+[ ] Sidebar "Exports" under Unsorted, once there's one (a blue dot
+    while exporting); it opens the Exports grid, newest first; exports
+    on their way show as tiles with a bar (× stops one)
+[ ] Opening one: viewer only, "Exported from …", Go to the source
+    file, Delete (⌘Z brings it back); 1 / 3 step, Esc back
+[ ] Drag an export into Finder / another app: it works. Drop one on a
+    collection: refused ("Exports can't be moved into collections")
+[ ] Exports never appear in Browse, Sweep, Pass, Compare, search,
+    tag filters or counts
+   Bake
+[ ] Bake (beside Export) on a lossless edit (crop a PNG, turn a JPEG)
+    goes straight through, no dialog
+[ ] Lossy or bigger: one warning first
+[ ] Bake to a new format: the file gets the new extension (clip.webm →
+    clip.mp4) and keeps its tags / score; ⌘Z puts the original back
