@@ -278,7 +278,7 @@ function ExportsItem({ active, onSelect }: { active: boolean; onSelect: () => vo
     if (exports.length === 0 && jobs.length === 0) return null;
     const busy = jobs.some((j) => j.state !== "failed");
     return (
-        <div className="flex items-center pr-2 pl-[30px] hover:bg-neutral-800 transition-colors">
+        <div className="flex items-center pr-2 pl-[34px] hover:bg-neutral-800 transition-colors">
             <button
                 onClick={onSelect}
                 title="Edited copies made with Export"

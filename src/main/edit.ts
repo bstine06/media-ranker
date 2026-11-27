@@ -183,25 +183,18 @@ function filters(crop: CropRect | null, ccw: number, even: boolean): string[] {
     return f;
 }
 
-/** Runs ffmpeg, reporting progress against the input's duration. */
-function runFfmpeg(args: string[], opts: WriteOptions): Promise<void> {
+/** Runs ffmpeg, reporting progress against `duration` (seconds; from probe). */
+function runFfmpeg(args: string[], opts: WriteOptions, duration = 0): Promise<void> {
     return new Promise((resolve, reject) => {
         if (opts.signal?.aborted) return reject(new Error("Cancelled"));
         const child = spawn(ffmpegBin(), ["-hide_banner", "-nostats", "-progress", "pipe:1", ...args]);
-        let duration = 0;
         let errText = "";
         child.stderr.on("data", (d: Buffer) => {
-            const s = d.toString();
-            errText = (errText + s).slice(-4000);
-            if (!duration) {
-                const m = /Duration: (\d+):(\d+):([\d.]+)/.exec(errText);
-                if (m) duration = +m[1] * 3600 + +m[2] * 60 + parseFloat(m[3]);
-            }
+            errText = (errText + d.toString()).slice(-4000);
         });
         child.stdout.on("data", (d: Buffer) => {
-            const m = /out_time_us=(\d+)/g;
-            let last: RegExpExecArray | null = null;
-            for (let x = m.exec(d.toString()); x; x = m.exec(d.toString())) last = x;
+            const all = [...d.toString().matchAll(/out_time_us=(\d+)/g)];
+            const last = all.at(-1);
             if (last && duration > 0) opts.onProgress?.(Math.min(1, parseInt(last[1], 10) / 1e6 / duration));
         });
         const abort = () => child.kill("SIGKILL");
@@ -219,13 +212,14 @@ function runFfmpeg(args: string[], opts: WriteOptions): Promise<void> {
     });
 }
 
-/** Whether the file has a sound track, and its codec. */
-async function audioCodec(src: string): Promise<string | null> {
+/** The input's length (seconds, 0 if unknown) and its sound's codec. */
+async function probe(src: string): Promise<{ duration: number; audio: string | null }> {
     const stderr = await execFileAsync(ffmpegBin(), ["-hide_banner", "-i", src])
         .then((r) => r.stderr)
         .catch((e: { stderr?: string }) => e.stderr ?? "");
-    const m = /Stream #\S+.*?: Audio: (\w+)/.exec(stderr);
-    return m ? m[1] : null;
+    const d = /Duration: (\d+):(\d+):([\d.]+)/.exec(stderr);
+    const a = /Stream #\S+.*?: Audio: (\w+)/.exec(stderr);
+    return { duration: d ? +d[1] * 3600 + +d[2] * 60 + parseFloat(d[3]) : 0, audio: a ? a[1] : null };
 }
 
 async function writeVideo(
@@ -243,7 +237,7 @@ async function writeVideo(
         outF === ".webm"
             ? ["-c:v", "libvpx-vp9", "-crf", "20", "-b:v", "0", "-row-mt", "1", "-deadline", "good", "-cpu-used", "2"]
             : ["-c:v", "libx264", "-crf", "16", "-preset", "medium", "-pix_fmt", "yuv420p"];
-    const codec = await audioCodec(src);
+    const { duration, audio: codec } = await probe(src);
     // The sound is copied when the container takes its codec as it is.
     const fits =
         codec != null &&
@@ -261,12 +255,14 @@ async function writeVideo(
     await runFfmpeg(
         ["-v", "error", "-i", src, "-map", "0:v:0", "-map", "0:a:0?", "-vf", vf, ...video, ...audio, ...container, "-y", out],
         opts,
+        duration,
     );
 }
 
 async function writeGif(src: string, out: string, crop: CropRect | null, ccw: number, opts: WriteOptions): Promise<void> {
     const f = filters(crop, ccw, false);
     const chain = f.length ? f.join(",") + "," : "";
+    const { duration } = await probe(src);
     await runFfmpeg(
         [
             "-v", "error", "-i", src,
@@ -275,6 +271,7 @@ async function writeGif(src: string, out: string, crop: CropRect | null, ccw: nu
             "-fps_mode", "passthrough", "-loop", "0", "-y", out,
         ],
         opts,
+        duration,
     );
 }
 
