@@ -70,6 +70,7 @@ export default function MediaTile({
                 {thumbUrl ? (
                     <TurnedImg
                         rotation={file.rotation}
+                        crop={file.crop}
                         src={thumbUrl}
                         alt={file.filename}
                         className="h-full w-full object-cover"

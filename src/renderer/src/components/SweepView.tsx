@@ -13,7 +13,7 @@ import {
     type PointerTarget,
 } from "@renderer/contexts/TagPointerContext";
 import { PointerLabel } from "./TagPointer";
-import { isSideways } from "@renderer/lib/turn";
+import { turnedAspect } from "@renderer/lib/turn";
 import { measureAspect, useLaneFullscreen } from "./lane";
 import { MediaSpot } from "@renderer/media/MediaLayer";
 import { Liftable } from "@renderer/media/Liftable";
@@ -1226,7 +1226,7 @@ function StripLane({
     // `aspect` is the media's own shape; the tile takes the turned one.
     const widthOf = useCallback(
         (item: StripItem) =>
-            (isSideways(item.file.rotation) ? 1 / item.aspect : item.aspect) * height,
+            turnedAspect(item.file, item.aspect) * height,
         [height],
     );
     // Deleted files' spots, by path, for an undo to put them back.
@@ -1242,7 +1242,7 @@ function StripLane({
         const list = itemsRef.current;
         const at = list.findIndex((it) => it.file.id === file.id);
         if (at < 0) return;
-        if (isSideways(file.rotation) !== isSideways(list[at].file.rotation)) {
+        if (Math.abs(turnedAspect(file, list[at].aspect) - turnedAspect(list[at].file, list[at].aspect)) > 1e-6) {
             const left = offset.current + list.slice(0, at).reduce((w, it) => w + widthOf(it), 0);
             const w = widthOf(list[at]);
             const pointer = mouseX.current ?? width * POINTER_AT;

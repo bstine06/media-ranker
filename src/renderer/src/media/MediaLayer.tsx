@@ -57,6 +57,8 @@ export interface SpotPlayer {
     onContextMenu?: (e: React.MouseEvent) => void;
     onReady?: () => void;
     rotation?: number;
+    /** The crop drawn; undefined: the file's own, null: none (Edit mode). */
+    crop?: string | null;
     seeThrough?: boolean;
     barFitsPicture?: boolean;
     /** Extra classes on the player's box (e.g. the tag pointer hiding the cursor). */
@@ -469,6 +471,7 @@ function Player({ spot, onReady }: { spot: Spot; onReady?: () => void }): JSX.El
             onContextMenu={p.onContextMenu}
             onReady={onReady}
             rotation={p.rotation}
+            crop={p.crop}
             seeThrough={p.seeThrough}
             barFitsPicture={p.barFitsPicture}
             focused={!!p.focused}

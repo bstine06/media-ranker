@@ -192,6 +192,8 @@ export function useScrollSlots({
                                     n.filename === f.filename &&
                                     n.content_hash === f.content_hash &&
                                     n.rotation === f.rotation &&
+                                    n.crop === f.crop &&
+                                    n.format === f.format &&
                                     n.elo_score === f.elo_score;
                                 return same ? f : n;
                             }) as [DbFile | null, DbFile | null];

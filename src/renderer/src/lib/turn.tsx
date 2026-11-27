@@ -158,7 +158,7 @@ export const TurnedImg = forwardRef<
     const fit = className?.includes("object-contain") ? "contain" : "cover";
     if (crop) {
         return (
-            <span className={className} style={{ ...TURN_BOX, display: "block", ...style }}>
+            <span data-turn-box className={className} style={{ ...TURN_BOX, display: "block", ...style }}>
                 <CropWindow crop={crop} rotation={rotation} fit={fit}>
                     <img ref={ref} style={{ ...cropLayer(crop, rotation), objectFit: "fill", display: "block" }} {...img} />
                 </CropWindow>
@@ -166,7 +166,7 @@ export const TurnedImg = forwardRef<
         );
     }
     return (
-        <span className={className} style={{ ...TURN_BOX, display: "block", ...style }}>
+        <span data-turn-box className={className} style={{ ...TURN_BOX, display: "block", ...style }}>
             <img ref={ref} style={turnedFill(rotation, fit)} {...img} />
         </span>
     );

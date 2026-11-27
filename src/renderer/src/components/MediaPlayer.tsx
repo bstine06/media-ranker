@@ -13,6 +13,7 @@ import { useSettings } from "@renderer/contexts/SettingsContext";
 import { attach, detach, setAudible, setMasterVolume } from "@renderer/lib/audioMix";
 import { isTyping } from "@renderer/lib/keys";
 import { fastForwardHeld, onFastForward } from "@renderer/lib/fastForward";
+import { cropLayer, cropWindow, parseCrop, turnedAspect, type Crop } from "@renderer/lib/turn";
 
 /** A turn's length; then a moment more of following the box (a Sweep tile
  *  easing to its new shape takes a little longer). */
@@ -61,6 +62,9 @@ interface MediaPlayerProps {
     controlsRef?: React.MutableRefObject<MediaControls | null>;
     /** Preview turn, quarter turns to the left. Turns the picture only, not the controls. */
     rotation?: number;
+    /** The crop drawn (DbFile.crop); undefined: the file's own, null: none
+     *  (Edit mode shows the whole picture). */
+    crop?: string | null;
     /** Called once there's something to show: a video's first frame, or an image (or its blurred thumbnail). */
     onReady?: () => void;
     /** No black behind the media: what's underneath shows around it (an
@@ -101,6 +105,7 @@ export function MediaPlayer({
     controlsRef,
     onReady,
     rotation = 0,
+    crop,
     seeThrough = false,
     barFitsPicture = false,
     mixed = false,
@@ -116,6 +121,8 @@ export function MediaPlayer({
     const isVideo = file.media_type === "video";
     const isGif = file.media_type === "gif";
     const fullUrl = toMediaUrl(rootPath, file.path, file.content_hash);
+    const cropRaw = crop === undefined ? file.crop : crop;
+    const cropRect = parseCrop(cropRaw);
 
     // Preloaded images show straight away: no blurred thumbnail, no fade.
     const preloaded = useMemo(() => isImageReady(fullUrl), [fullUrl]);
@@ -189,7 +196,7 @@ export function MediaPlayer({
     const turnsNow = angleRef.current.turns;
     // Mid-turn, the turning layers are drawn frame by frame (see below), not
     // by their style.
-    const animateTurn = performance.now() - angleRef.current.at < TURN_MS + TURN_SETTLE_MS;
+    const animateTurn = !cropRect && performance.now() - angleRef.current.at < TURN_MS + TURN_SETTLE_MS;
     const [, setTurnDone] = useState(0);
     // A turn: each frame, the layer's angle and size go from where it was to
     // where it's going on one eased curve, sizes measured live from the
@@ -250,6 +257,15 @@ export function MediaPlayer({
         };
     };
 
+    // Every picture sits in a window: the whole box, or, cropped, the
+    // cropped shape fitted in it, clipping the picture placed so the crop
+    // fills it (lib/turn). Always there, so a crop coming or going (Edit
+    // mode) never remounts the media.
+    const pictureLayer = (c: Crop | null, turns: number, animate: boolean): React.CSSProperties =>
+        c ? cropLayer(c, turns) : turnStyle(turns, animate);
+    const windowStyle = (c: Crop | null, turns: number): React.CSSProperties =>
+        c ? cropWindow(c, turns, "contain") : { position: "absolute", inset: 0, containerType: "size" };
+
     // ── Version hand-off ────────────────────────────────────────────────────
     // When the same video gets a new version (replaced; later, baked), the old
     // element stays up, still turned and still playing, until the new one
@@ -258,11 +274,12 @@ export function MediaPlayer({
     const [handoff, setHandoff] = useState<{
         url: string;
         turns: number;
+        crop: Crop | null;
     } | null>(null);
     const handoffElRef = useRef<HTMLVideoElement | null>(null);
     // The same for an image: its old version, as it was turned, stays on top
     // until the new one has loaded (no black, no blur, no fade).
-    const [imgCover, setImgCover] = useState<{ url: string; turns: number } | null>(null);
+    const [imgCover, setImgCover] = useState<{ url: string; turns: number; crop: Crop | null } | null>(null);
     useEffect(() => {
         if (!imgCover) return;
         const t = setTimeout(() => setImgCover(null), 3000);
@@ -272,7 +289,7 @@ export function MediaPlayer({
     // visual cover), which gives up after a few seconds: a slow load must
     // still resume at the same moment rather than restart.
     const resumeRef = useRef<{ time: number; paused: boolean } | null>(null);
-    const shownRef = useRef({ id: file.id, url: fullUrl, turns: turnsNow });
+    const shownRef = useRef({ id: file.id, url: fullUrl, turns: turnsNow, crop: cropRect });
     // Whether this element starts by itself, decided once when it's created:
     // not a new version picking up somewhere (it plays itself once there, or
     // stays paused). Flipping it later would set a paused video playing as
@@ -286,21 +303,23 @@ export function MediaPlayer({
             setHandoff({
                 url: shownRef.current.url,
                 turns: shownRef.current.turns,
+                crop: shownRef.current.crop,
             });
         } else {
             resumeRef.current = null;
             if (handoff) setHandoff(null);
             // An image's new version: the old one covers until it's loaded.
             if (!isVideo && shownRef.current.id === file.id && !isImageReady(fullUrl)) {
-                setImgCover({ url: shownRef.current.url, turns: shownRef.current.turns });
+                setImgCover({ url: shownRef.current.url, turns: shownRef.current.turns, crop: shownRef.current.crop });
             } else if (imgCover) {
                 setImgCover(null);
             }
         }
-        shownRef.current = { id: file.id, url: fullUrl, turns: turnsNow };
+        shownRef.current = { id: file.id, url: fullUrl, turns: turnsNow, crop: cropRect };
         autoPlayRef.current = !resumeRef.current;
     } else {
         shownRef.current.turns = turnsNow;
+        shownRef.current.crop = cropRect;
     }
     // Where the hand-off should resume: the old element's live position
     // while it's still up (it keeps playing), else the last one recorded.
@@ -425,7 +444,7 @@ export function MediaPlayer({
         if (!barFitsPicture || !videoAspect || box.width <= 0 || box.height <= 0) {
             return { left: 0, right: 0 };
         }
-        const aspect = rotation % 2 === 1 ? 1 / videoAspect : videoAspect;
+        const aspect = turnedAspect({ rotation, crop: cropRaw }, videoAspect);
         const width = Math.min(box.width, box.height * aspect);
         return { left: (box.width - width) / 2, width };
     })();
@@ -602,23 +621,44 @@ export function MediaPlayer({
             {/* The picture, on its own so the media layer can move it apart
                 from the controls strip (src/renderer/src/media). Same box as
                 the player. */}
-            <div data-picture className="absolute inset-0" style={{ containerType: "size" }}>
+            <div
+                data-picture
+                className="absolute inset-0"
+                style={{ containerType: "size" }}
+                // Cropped, the picture doesn't fill the box: a click beside
+                // it does what a click on it would.
+                onClick={
+                    cropRect
+                        ? (e) => {
+                              if (e.target !== e.currentTarget) return;
+                              guardClick(isVideo && clickToPauseEnabled ? togglePlay : () => handleClick())(e);
+                          }
+                        : undefined
+                }
+            >
             {isVideo ? (
                 // Keyed list, so the outgoing version is the same element it
                 // was a moment ago (not remounted) while it covers the swap.
                 [
                     handoff && (
+                        <div
+                            key={`w${handoff.url}`}
+                            className="pointer-events-none z-[1]"
+                            style={windowStyle(handoff.crop, handoff.turns)}
+                        >
                         <video
                             key={handoff.url}
                             crossOrigin={mixed ? "anonymous" : undefined}
                             src={handoff.url}
-                            className="pointer-events-none absolute z-[1] object-contain"
-                            style={turnStyle(handoff.turns, false)}
+                            className="pointer-events-none absolute object-contain"
+                            style={pictureLayer(handoff.crop, handoff.turns, false)}
                             muted={muted}
                             loop
                             playsInline
                         />
+                        </div>
                     ),
+                    <div key={`w${fullUrl}`} style={windowStyle(cropRect, turnsNow)} data-crop={cropRect ? "" : undefined}>
                     <video
                         ref={(v) => {
                             videoRef.current = v;
@@ -630,7 +670,7 @@ export function MediaPlayer({
                         crossOrigin={mixed ? "anonymous" : undefined}
                         src={fullUrl}
                         className="absolute object-contain"
-                        style={turnStyle(turnsNow, animateTurn)}
+                        style={pictureLayer(cropRect, turnsNow, animateTurn)}
                         data-turning={animateTurn ? "" : undefined}
                         // In the mix: muted is its gain there instead.
                         // (Silent until it's in, so nothing plays past it.)
@@ -674,13 +714,15 @@ export function MediaPlayer({
                             clickToPauseEnabled ? togglePlay : () => handleClick(),
                         )}
                         {...dragOutProps}
-                    />,
+                    />
+                    </div>,
                 ]
             ) : (
                 <>
+                <div style={windowStyle(cropRect, turnsNow)} data-crop={cropRect ? "" : undefined}>
                 <div
                     className={`absolute ${seeThrough ? "" : "bg-black"}`}
-                    style={turnStyle(turnsNow, animateTurn)}
+                    style={pictureLayer(cropRect, turnsNow, animateTurn)}
                     data-turning={animateTurn ? "" : undefined}
                     onClick={guardClick(() => handleClick())}
                     {...dragOutProps}
@@ -734,15 +776,18 @@ export function MediaPlayer({
 
                     {showLoadingCover && !imgCover && <LoadingCover />}
                 </div>
+                </div>
                 {/* A new version of the same image (replaced; later, baked): the
                     old one stays on top, as it was turned, until the new
                     one has loaded; then they swap in one frame. */}
                 {imgCover && (
+                    <div className="pointer-events-none z-[2]" style={windowStyle(imgCover.crop, imgCover.turns)}>
                     <div
-                        className="pointer-events-none absolute z-[2]"
-                        style={turnStyle(imgCover.turns, false)}
+                        className="pointer-events-none absolute"
+                        style={pictureLayer(imgCover.crop, imgCover.turns, false)}
                     >
                         <img src={imgCover.url} alt="" data-cover className="h-full w-full object-contain" draggable={false} />
+                    </div>
                     </div>
                 )}
                 </>

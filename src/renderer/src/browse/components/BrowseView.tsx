@@ -20,7 +20,7 @@ import { useSettings } from "@renderer/contexts/SettingsContext";
 import { SlotResolver } from "@renderer/hooks/useScrollSlots";
 import ScrollView from "@renderer/components/ScrollView";
 import type { TileShape } from "@renderer/media/MediaLayer";
-import { isSideways } from "@renderer/lib/turn";
+import { turnedAspect } from "@renderer/lib/turn";
 import { INSPECT_MS, INSPECT_OUT_MS } from "@renderer/lib/inspect";
 import { showInFolder } from "@renderer/lib/filesystem";
 import { TagIcon } from "@renderer/components/icons/TagIcon";
@@ -131,11 +131,11 @@ export default function BrowseView({
         const img = el.querySelector<HTMLImageElement>("img");
         const file = sortedFilesRef.current[index];
         if (!img || !file || !img.naturalWidth || !img.naturalHeight) return { el, shape: null };
-        const box = img.parentElement?.tagName === "SPAN" ? img.parentElement : img;
+        const box = img.closest<HTMLElement>("[data-turn-box]") ?? img;
         const rect = box.getBoundingClientRect();
         if (rect.width === 0 || rect.height === 0) return { el, shape: null };
         const a = img.naturalWidth / img.naturalHeight;
-        return { el, shape: { rect, aspect: isSideways(file.rotation ?? 0) ? 1 / a : a }, poster: img.src };
+        return { el, shape: { rect, aspect: turnedAspect(file, a) }, poster: img.src };
     };
     const openFileView = (index: number) => {
         if (fileViewRef.current) return;

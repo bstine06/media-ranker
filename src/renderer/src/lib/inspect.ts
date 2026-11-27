@@ -29,6 +29,12 @@ export function pictureRect(root: Element | null): DOMRect | null {
     const img = v ? null : root.querySelector<HTMLImageElement>("img:not([alt=''])");
     const el = v ?? img;
     if (!el) return null;
+    // Cropped: the window the picture shows through is exactly its shape.
+    const win = el.closest<HTMLElement>("[data-crop]");
+    if (win) {
+        const r = win.getBoundingClientRect();
+        return r.width > 0 && r.height > 0 ? r : null;
+    }
     const box = el.getBoundingClientRect();
     if (box.width === 0 || box.height === 0) return null;
     let nw = v ? v.videoWidth : img!.naturalWidth;

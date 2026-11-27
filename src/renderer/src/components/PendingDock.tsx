@@ -346,7 +346,7 @@ function DockRow({
                     className="h-9 w-9 shrink-0 overflow-hidden rounded bg-neutral-800"
                 >
                     {thumb && file && (
-                        <TurnedImg rotation={file.rotation} src={thumb} alt="" className="h-full w-full object-cover" />
+                        <TurnedImg rotation={file.rotation} crop={file.crop} src={thumb} alt="" className="h-full w-full object-cover" />
                     )}
                 </div>
                 <div className="flex min-w-0 flex-col">

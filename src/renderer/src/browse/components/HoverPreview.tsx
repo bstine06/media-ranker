@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { DbFile } from '@renderer/shared/types/types'
 import { useLibraryRank } from '@renderer/contexts/RankContext'
-import { turnedSize } from "@renderer/lib/turn"
+import { editedSize } from "@renderer/lib/turn"
 import { MediaSpot } from "@renderer/media/MediaLayer"
 
 export default function HoverPreview({
@@ -47,9 +47,9 @@ export default function HoverPreview({
   const [aspect, setAspect] = useState<number | null>(null)
   const handleAspect = (a: number) => setAspect(a)
   useEffect(() => {
-    if (aspect !== null) onNaturalSize(...turnedSize(rotation, aspect * 1000, 1000))
+    if (aspect !== null) onNaturalSize(...editedSize({ rotation, crop: file.crop }, aspect * 1000, 1000))
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [aspect, rotation])
+  }, [aspect, rotation, file.crop])
 
   return createPortal(
     <>
