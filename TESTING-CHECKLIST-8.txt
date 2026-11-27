@@ -1,0 +1,27 @@
+MEDIA RANKER — TEST CHECKLIST 8
+Branch feature/untested (new, off main at 0.8.0)
+
+Started 2026-11-27. New test items go here.
+
+Tick each box as you go. Note anything odd next to the item.
+
+
+── 1. Pass: Recheck mode (UNTESTED) ──────────────────────────────────────
+   Set up for a tag, say "cat": a folder with a folder tag "cat", a folder
+   with a folder no for "cat", a file tagged "kitten" (kitten means cat),
+   a file tagged "cat" by hand, a file marked no for "cat" by hand, and a
+   few files with no answer.
+[ ] Pass lobby: "Which files" shows Unanswered, Recheck, Full audit, each
+    with its hint; a new pass starts on Unanswered
+[ ] Recheck on "cat": the hand-tagged file, the hand no, and the
+    unanswered files are in; files in the folder tagged "cat" or with
+    the folder no, and the "kitten" file, are not
+[ ] The lobby's count for Recheck matches the files the pass goes through
+[ ] Unanswered and Full audit go through the same files as before
+[ ] In a Recheck pass: Space / 3 change every file shown (no violet
+    "denied" flash on any of them)
+[ ] A pair of tags in Recheck: a file is in if either tag is open or set
+    by hand on it
+[ ] Several tags in Recheck, reorder so you come back to one: files an
+    earlier tag's work now decides (e.g. you tagged "kitten") are dropped
+[ ] A saved pass (Unanswered or Full audit) from before still resumes
