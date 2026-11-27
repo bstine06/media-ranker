@@ -14,6 +14,7 @@ import { TagPointerProvider } from "./contexts/TagPointerContext";
 import { PassProvider } from "./contexts/PassContext";
 import { PendingChangeProvider } from "./contexts/PendingChangeContext";
 import { MediaLayerProvider } from "./media/MediaLayer";
+import { ExportsProvider } from "./contexts/ExportsContext";
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
@@ -29,7 +30,9 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
                                                 <PassProvider>
                                                     <PendingChangeProvider>
                                                         <MediaLayerProvider>
-                                                            <App />
+                                                            <ExportsProvider>
+                                                                <App />
+                                                            </ExportsProvider>
                                                         </MediaLayerProvider>
                                                     </PendingChangeProvider>
                                                 </PassProvider>

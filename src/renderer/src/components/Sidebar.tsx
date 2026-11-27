@@ -3,6 +3,7 @@ import { useHistoryVersion } from "@renderer/hooks/useHistoryVersion";
 import { createPortal } from "react-dom";
 import type { DbFile, DbTag, FolderNode, View } from "../shared/types/types";
 import NavItem from "./NavItem";
+import { useExports } from "@renderer/contexts/ExportsContext";
 import { SweepIcon } from "./icons/SweepIcon";
 import ConfirmDialog from "./ConfirmDialog";
 import { useSettings } from "../contexts/SettingsContext";
@@ -265,6 +266,73 @@ function UnsortedItem({
                     {count}
                 </span>
             </button>
+        </div>
+    );
+}
+
+// The status row: the library's own message (scans and the like) and the
+// exports under way, each on its own line. A finished export says so for a
+// few seconds; a failed one stays until clicked away.
+function StatusRow({ status, resetStatus }: { status: string; resetStatus: () => void }): JSX.Element | null {
+    const { jobs, doneNote, clearDoneNote, cancelJob } = useExports();
+    const running = jobs.find((j) => j.state === "running");
+    const queued = jobs.filter((j) => j.state === "queued").length;
+    const failed = jobs.filter((j) => j.state === "failed");
+    const lines: JSX.Element[] = [];
+    if (status !== "Ready") {
+        lines.push(
+            <p
+                key="status"
+                title={`${status}\n(click to hide)`}
+                onClick={resetStatus}
+                className="cursor-default line-clamp-3 text-neutral-300"
+            >
+                {status}
+            </p>,
+        );
+    }
+    if (running || queued > 0) {
+        const pct = running?.progress != null ? Math.round(running.progress * 100) : null;
+        const more = running ? queued : queued - 1;
+        lines.push(
+            <div key="export" className="min-w-0">
+                <p className="truncate text-neutral-300" title={running?.name}>
+                    {running ? `Exporting ${running.name}` : "Exporting…"}
+                    {pct != null && <span className="text-neutral-500"> · {pct}%</span>}
+                    {more > 0 && <span className="text-neutral-500"> · {more} more queued</span>}
+                </p>
+                <div className="mt-1 h-0.5 overflow-hidden rounded bg-neutral-700">
+                    <div
+                        className={`h-full bg-neutral-300 ${pct == null ? "w-1/3 animate-pulse" : "transition-[width] duration-150"}`}
+                        style={pct != null ? { width: `${pct}%` } : undefined}
+                    />
+                </div>
+            </div>,
+        );
+    } else if (doneNote) {
+        lines.push(
+            <p key="done" onClick={clearDoneNote} className="cursor-default truncate text-neutral-300" title={doneNote}>
+                {doneNote}
+            </p>,
+        );
+    }
+    for (const j of failed) {
+        lines.push(
+            <p
+                key={`f${j.id}`}
+                onClick={() => cancelJob(j.id)}
+                title={`${j.error ?? ""}\n(click to hide)`}
+                className="cursor-default line-clamp-2 text-red-300"
+            >
+                Couldn't export {j.name}
+                {j.error ? `: ${j.error}` : ""}
+            </p>,
+        );
+    }
+    if (lines.length === 0) return null;
+    return (
+        <div className="mx-2 mb-2 flex shrink-0 flex-col gap-1.5 rounded-lg border border-neutral-800 bg-neutral-800/60 px-3 py-2 text-[11px]">
+            {lines}
         </div>
     );
 }
@@ -1342,19 +1410,10 @@ export default function Sidebar({
 
             <TagFilterSection />
             <div className="relative shrink-0">
-            {/* The status, floating just above the buttons while there's a
-                message; it never moves anything. */}
-            {status !== "Ready" && (
-                <div className="pointer-events-none absolute inset-x-2 bottom-full z-20 mb-1 flex justify-center">
-                    <p
-                        title={`${status}\n(click to hide)`}
-                        onClick={resetStatus}
-                        className="pointer-events-auto cursor-default line-clamp-3 rounded-lg border border-neutral-700 bg-neutral-800/95 px-3 py-1.5 text-center text-[11px] text-neutral-300 shadow-lg"
-                    >
-                        {status}
-                    </p>
-                </div>
-            )}
+            {/* The status: a row of its own just above the buttons, shown
+                only while something is happening. The collections list
+                gives up the room. */}
+            <StatusRow status={status} resetStatus={resetStatus} />
             <div className="flex gap-1 p-3 bg-neutral-950/40 rounded-2xl">
                 <NavItem
                     title={"Browse"}

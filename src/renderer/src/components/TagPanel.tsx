@@ -9,7 +9,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import CategoryGroup from "./CategoryGroup";
 import { plainText, RichText } from "./InlineRefs";
 import { TagPill } from "./TagPill";
-import { RotateIcon } from "./icons/RotateIcon";
+import { EditsMenu, type EditSession } from "./EditMode";
+import { useExports } from "@renderer/contexts/ExportsContext";
+import { formatLabel, hasEdits, ownExt } from "@renderer/lib/edits";
 import ConfirmDialog from "./ConfirmDialog";
 import { useFileTags } from "@renderer/hooks/useFileTags";
 import { TagInput } from "./TagInput";
@@ -39,11 +41,12 @@ function noSource(n: FileNo): string {
 
 export function TagPanel({
     file,
-    onRotate,
+    session,
 }: {
     file: DbFile;
-    /** Adds a turn to the file's rotation setting (same as R). */
-    onRotate: () => void;
+    /** Edit mode: while it's on, the edits menu replaces the tags below
+     *  the edits bar. */
+    session: EditSession;
 }): JSX.Element {
     const { tags, setTags } = useFileTags(file.id);
     const { tagMap } = useTags();
@@ -159,8 +162,11 @@ export function TagPanel({
             className="flex flex-col w-full h-full bg-neutral-900 border-neutral-800 overflow-y-auto"
             style={{ scrollbarGutter: "stable" }}
         >
-            <EditsBar file={file} onRotate={onRotate} />
-
+            <EditsBar file={file} session={session} />
+            {session.draft ? (
+                <EditsMenu file={file} session={session} />
+            ) : (
+            <>
             {/* Applied tags */}
             <div className="px-3 py-3 space-y-2">
                 {groupTagsByCategory(tagsWithCategory).map((g) => (
@@ -282,6 +288,8 @@ export function TagPanel({
                     )}
                 </div>
             )}
+            </>
+            )}
         </div>
     );
 }
@@ -289,29 +297,24 @@ export function TagPanel({
 
 /**
  * Edits to the file: shown in the app at once, kept in the library; the file
- * on disk changes only when they're baked. Bake is the only sign of edits
- * not yet in the file: it stands out while there are some, and is off when
- * there are none.
+ * on disk changes only when they're baked. Edit opens Edit mode (the edits
+ * menu takes the panel's lower part); Export makes an edited copy in Exports
+ * (the source stays as it is); Bake writes the edits into the file itself.
+ * Bake stands out while there are edits not in the file.
  */
-function EditsBar({ file, onRotate }: { file: DbFile; onRotate: () => void }): JSX.Element {
-    const unbaked = file.rotation !== 0;
+function EditsBar({ file, session }: { file: DbFile; session: EditSession }): JSX.Element {
+    const editing = !!session.draft;
+    const unbaked = hasEdits(file);
+    const { jobs, startExport } = useExports();
+    const job = jobs.find((j) => j.fileId === file.id && j.state !== "failed");
     const [baking, setBaking] = useState(false);
-    // What the Bake press asks first: a confirm (lossless), a warning
-    // (lossy), or why it can't be done / why it failed.
+    // What the Bake press asks first (lossy or a bigger file: a warning), or
+    // why it can't be done / why it failed.
     const [ask, setAsk] = useState<
-        { kind: "lossless" } | { kind: "lossy" } | { kind: "info"; title: string; text: string } | null
+        { kind: "warn"; lossy: boolean; larger: boolean } | { kind: "info"; title: string; text: string } | null
     >(null);
     useEffect(() => setAsk(null), [file.id]);
 
-    const startBake = async () => {
-        try {
-            const plan = await window.api.bakePlan(file.id);
-            if (!plan.ok) setAsk({ kind: "info", title: "Can't bake this file", text: plan.reason });
-            else setAsk({ kind: plan.lossy ? "lossy" : "lossless" });
-        } catch (err) {
-            setAsk({ kind: "info", title: "Couldn't bake", text: String((err as Error)?.message ?? err) });
-        }
-    };
     const bake = async () => {
         setAsk(null);
         setBaking(true);
@@ -323,43 +326,93 @@ function EditsBar({ file, onRotate }: { file: DbFile; onRotate: () => void }): J
             setBaking(false);
         }
     };
+    const startBake = async () => {
+        try {
+            const plan = await window.api.bakePlan(file.id);
+            if (!plan.ok) setAsk({ kind: "info", title: "Can't bake this file", text: plan.reason });
+            else if (plan.lossy || plan.larger) setAsk({ kind: "warn", lossy: plan.lossy, larger: plan.larger });
+            else void bake();
+        } catch (err) {
+            setAsk({ kind: "info", title: "Couldn't bake", text: String((err as Error)?.message ?? err) });
+        }
+    };
+    const exportNow = async () => {
+        const err = await startExport(file.id);
+        if (err) setAsk({ kind: "info", title: "Can't export this file", text: err });
+    };
+
+    const pct = job?.progress != null ? Math.round(job.progress * 100) : null;
+    const canExport = unbaked && !editing && !job;
+    const own = formatLabel(ownExt(file));
+    const out = file.format ? formatLabel(file.format) : own;
+    const warnText = [
+        ask?.kind === "warn" && ask.lossy
+            ? file.media_type === "video"
+                ? "Baking re-encodes the video, which lowers its quality slightly."
+                : "Baking re-saves the file, which lowers its quality slightly."
+            : null,
+        ask?.kind === "warn" && ask.larger ? `The file will likely get bigger: ${out} is usually several times the size of ${own}.` : null,
+        "⌘Z restores the original until the app quits; then the original goes to the Trash.",
+    ]
+        .filter(Boolean)
+        .join(" ");
 
     return (
-        <div className="px-4 py-2 border-b border-neutral-800 flex items-center gap-2">
-            <p className="text-[11px] uppercase tracking-wider text-neutral-400 font-medium">Edits</p>
+        <div className="px-3 py-2 border-b border-neutral-800 flex items-center gap-1.5">
             <button
-                onClick={onRotate}
-                title="Rotate left (R)"
-                className="rounded-md p-1.5 text-neutral-300 hover:bg-neutral-700 hover:text-white transition"
+                onClick={session.start}
+                disabled={editing}
+                title="Edit: crop, rotate, format"
+                className={`px-2.5 py-1 text-xs rounded-full transition ${
+                    editing ? "bg-neutral-200 text-neutral-900 cursor-default" : "bg-neutral-800 text-neutral-200 hover:bg-neutral-700"
+                }`}
             >
-                <RotateIcon className="h-4 w-4" />
+                Edit
             </button>
             <button
-                disabled={!unbaked || baking}
+                onClick={() => void exportNow()}
+                disabled={!canExport}
+                title={
+                    job
+                        ? job.state === "queued"
+                            ? "Waiting to export"
+                            : "Exporting"
+                        : unbaked
+                          ? "Export: an edited copy in Exports; this file stays as it is"
+                          : "No edits to export"
+                }
+                className={`relative ml-auto overflow-hidden px-3 py-1 text-xs rounded-full transition ${
+                    canExport
+                        ? "bg-sky-500/25 text-sky-100 ring-1 ring-sky-400/60 hover:bg-sky-500/35"
+                        : job
+                          ? "bg-neutral-800 text-sky-100 ring-1 ring-sky-400/40 cursor-default"
+                          : "bg-neutral-800 text-neutral-600 cursor-default"
+                }`}
+            >
+                {job && (
+                    <span
+                        className={`absolute inset-y-0 left-0 bg-sky-500/40 ${pct == null ? "w-full animate-pulse" : "transition-[width] duration-150"}`}
+                        style={pct != null ? { width: `${pct}%` } : undefined}
+                    />
+                )}
+                <span className="relative">{job ? (job.state === "queued" ? "Queued" : pct != null ? `${pct}%` : "Exporting") : "Export"}</span>
+            </button>
+            <button
+                disabled={!unbaked || baking || editing}
                 onClick={() => void startBake()}
-                title={unbaked ? "Bake: write the edits into the file" : "No edits to bake"}
-                className={`ml-auto px-2.5 py-1 text-xs rounded-full transition ${
-                    unbaked && !baking
-                        ? "bg-amber-500/20 text-amber-200 ring-1 ring-amber-400/60 hover:bg-amber-500/30"
-                        : "bg-neutral-800 text-neutral-600 cursor-default"
+                title={unbaked ? "Bake: write the edits into the file itself" : "No edits to bake"}
+                className={`px-2.5 py-1 text-xs rounded-full transition ${
+                    unbaked && !baking && !editing
+                        ? "text-amber-200 ring-1 ring-amber-400/50 hover:bg-amber-500/20"
+                        : "text-neutral-600 cursor-default"
                 }`}
             >
                 {baking ? "Baking…" : "Bake"}
             </button>
-            {ask?.kind === "lossless" && (
+            {ask?.kind === "warn" && (
                 <ConfirmDialog
                     title="Bake edits"
-                    message="Writes the rotation into the file, with no loss in quality, so other apps show it turned too. ⌘Z restores the original until the app quits."
-                    confirmText="Bake"
-                    danger={false}
-                    onConfirm={() => void bake()}
-                    onCancel={() => setAsk(null)}
-                />
-            )}
-            {ask?.kind === "lossy" && (
-                <ConfirmDialog
-                    title="Bake edits"
-                    message="This file can't carry a rotation as it is: baking re-saves it, which lowers its quality slightly. ⌘Z restores the original until the app quits; then the original goes to the Trash."
+                    message={warnText}
                     confirmText="Bake"
                     onConfirm={() => void bake()}
                     onCancel={() => setAsk(null)}

@@ -27,10 +27,13 @@ export function useScrollSlots({
     initialFile,
     resolver,
     active,
+    locked = false,
 }: {
     initialFile: DbFile | null;
     resolver: SlotResolver;
     active: boolean;
+    /** No stepping to other files (Edit mode). */
+    locked?: boolean;
 }): ScrollSlotsState {
     const lockedRef = useRef(false);
     const [cursor, setCursor] = useState(0);
@@ -133,7 +136,7 @@ export function useScrollSlots({
 
     // Keyboard
     useEffect(() => {
-        if (!active) return;
+        if (!active || locked) return;
         // 3 next, 1 previous, as in a pass (Space is the tag pointer's).
         const onKey = (e: KeyboardEvent) => {
             if (e.metaKey || e.ctrlKey || e.altKey || isTyping()) return;
@@ -151,7 +154,7 @@ export function useScrollSlots({
             window.removeEventListener("keydown", onKey);
             releaseSpaceAndTab();
         };
-    }, [active, navigate]);
+    }, [active, locked, navigate]);
 
     // Play/pause on active
     useEffect(() => {

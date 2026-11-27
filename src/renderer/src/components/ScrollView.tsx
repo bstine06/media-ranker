@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { INSPECT_EASE, INSPECT_MS, INSPECT_OUT_MS, LANDING_PAD_MS } from "@renderer/lib/inspect";
+import { INSPECT_EASE, INSPECT_MS, INSPECT_OUT_MS, LANDING_PAD_MS, pictureRect } from "@renderer/lib/inspect";
+import { CropOverlay, useEditSession } from "./EditMode";
 import { DbFile } from "@renderer/shared/types/types";
 import { SlotResolver, useScrollSlots } from "@renderer/hooks/useScrollSlots";
 import { TagPanel } from "./TagPanel";
@@ -79,6 +80,9 @@ export default function ScrollView({
      *  brought back. */
     jumpTo?: { file: DbFile; dir: "up" | "down"; n: number } | null;
 }): JSX.Element {
+    // Edit mode is on (mirrors the session below, which needs the file
+    // these slots give).
+    const [editOpen, setEditOpen] = useState(false);
     const {
         slotFiles,
         slotTransforms,
@@ -89,19 +93,86 @@ export default function ScrollView({
         currentFile,
         cursor,
         navigate,
-    } = useScrollSlots({ initialFile, resolver, active });
+    } = useScrollSlots({ initialFile, resolver, active, locked: editOpen });
 
     const { rotateLeft } = useRotation(currentFile);
 
+    // ── Edit mode ──
+    // The file's edits as a draft (EditMode.tsx): the picture shows whole,
+    // turned as the draft says, with the crop box over it; stepping to
+    // other files, the tag pointer and K are off meanwhile.
+    const edit = useEditSession(currentFile);
+    const editing = !!edit.draft;
+    useEffect(() => setEditOpen(editing), [editing]);
+    const areaRef = useRef<HTMLDivElement>(null);
+    const slotRefs = [useRef<HTMLDivElement>(null), useRef<HTMLDivElement>(null)];
+    // Where the picture is (inside the media area), followed every frame
+    // while editing (a turn animates, the window resizes).
+    const [pic, setPic] = useState<{ left: number; top: number; width: number; height: number } | null>(null);
+    const setNatural = edit.setNatural;
+    useEffect(() => {
+        if (!editing) {
+            setPic(null);
+            setNatural(null);
+            return;
+        }
+        let raf = 0;
+        let last = "";
+        const frame = () => {
+            const area = areaRef.current;
+            const slot = slotRefs[frontSlot].current;
+            const r = slot ? pictureRect(slot) : null;
+            if (area && r) {
+                const a = area.getBoundingClientRect();
+                const next = { left: r.left - a.left, top: r.top - a.top, width: r.width, height: r.height };
+                const key = [next.left, next.top, next.width, next.height].map((n) => n.toFixed(1)).join();
+                if (key !== last) {
+                    last = key;
+                    setPic(next);
+                }
+                const v = slot?.querySelector<HTMLVideoElement>("video:not(.pointer-events-none)");
+                const img = v ? null : slot?.querySelector<HTMLImageElement>("img:not([alt=''])");
+                const nw = v ? v.videoWidth : img?.naturalWidth;
+                const nh = v ? v.videoHeight : img?.naturalHeight;
+                if (nw && nh) setNatural(nw / nh);
+            }
+            raf = requestAnimationFrame(frame);
+        };
+        frame();
+        return () => cancelAnimationFrame(raf);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [editing, frontSlot, setNatural]);
+    // Keys while editing: Enter keeps, Esc throws away, R turns the draft.
+    // Taken before the views' own keys (Esc would close the file view).
+    const editRef = useRef(edit);
+    editRef.current = edit;
+    useEffect(() => {
+        if (!editing || !active) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.metaKey || e.ctrlKey || e.altKey || isTyping()) return;
+            if (document.querySelector("[data-modal]")) return;
+            const ed = editRef.current;
+            if (e.code === "Escape") ed.cancel();
+            else if (e.code === "Enter" || e.code === "NumpadEnter") void ed.done();
+            else if (e.code === "KeyR") {
+                if (!e.repeat && ed.draft) ed.change({ rotation: (ed.draft.rotation + 1) % 4 });
+            } else return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+        };
+        window.addEventListener("keydown", onKey, true);
+        return () => window.removeEventListener("keydown", onKey, true);
+    }, [editing, active]);
+
     // The tag pointer works over the file on screen.
-    useTagPointerSurface(active);
+    useTagPointerSurface(active && !editing);
     // As a spot, the player arrives under a mouse that may not move (G with
     // the mouse on the card): no mouse-enter, so whether it's over the
     // player is checked.
     const mediaScope = useMediaScope();
     const pointer = usePointerTarget(
         currentFile,
-        active,
+        active && !editing,
         inspect
             ? () => !!currentFile && !!document.querySelector(playerSelector(mediaScope, currentFile.id))?.matches(":hover")
             : undefined,
@@ -200,7 +271,7 @@ export default function ScrollView({
     // R: rotate the file on screen left. K: send it to Compare as king.
     // (The rest of the keys: lib/keys.ts.)
     useEffect(() => {
-        if (!active || !currentFile) return;
+        if (!active || !currentFile || editing) return;
         const onKey = (e: KeyboardEvent) => {
             if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || isTyping()) return;
             if (e.code === "KeyR") {
@@ -213,7 +284,7 @@ export default function ScrollView({
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [active, onCrown, currentFile, rotateLeft]);
+    }, [active, onCrown, currentFile, rotateLeft, editing]);
 
     const handleDelete = async () => {
         if (!currentFile) return;
@@ -287,13 +358,16 @@ export default function ScrollView({
                 className="relative flex min-h-0 flex-1 flex-col"
             >
                 <div
-                    className={`relative min-h-0 flex-1 overflow-hidden ${pointer.cursorClass}`}
-                    {...pointer.handlers}
+                    ref={areaRef}
+                    className={`relative min-h-0 flex-1 overflow-hidden ${editing ? "" : pointer.cursorClass}`}
+                    {...(editing ? {} : pointer.handlers)}
                 >
+                    {editing && pic && <CropOverlay pic={pic} session={edit} />}
                     <MediaFlash flash={pointer.flash} />
                     {([0, 1] as const).map((slot) => (
                         <div
                             key={slot}
+                            ref={slotRefs[slot]}
                             className="absolute inset-0"
                             style={{
                                 transform: slotTransforms[slot],
@@ -324,7 +398,12 @@ export default function ScrollView({
                                             muted: slot !== frontSlot,
                                             focused: active && slot === frontSlot,
                                             seeThrough: true,
-                                            rotation: slotFiles[slot]!.rotation,
+                                            // Edit mode: the draft's turn, whole.
+                                            rotation:
+                                                editing && slot === frontSlot
+                                                    ? edit.draft!.rotation
+                                                    : slotFiles[slot]!.rotation,
+                                            crop: editing && slot === frontSlot ? null : undefined,
                                             posterUrl: opened(slotFiles[slot]!) ? inspect?.posterUrl : undefined,
                                             className: pointer.cursorClass,
                                             onMouseEnter: pointer.handlers.onMouseEnter,
@@ -339,7 +418,10 @@ export default function ScrollView({
                                     rootPath={rootPath}
                                     ref={videoRefs[slot]}
                                     disabled={!active || slot !== frontSlot}
-                                    rotation={slotFiles[slot]!.rotation}
+                                    rotation={
+                                        editing && slot === frontSlot ? edit.draft!.rotation : slotFiles[slot]!.rotation
+                                    }
+                                    crop={editing && slot === frontSlot ? null : undefined}
                                     seeThrough={!!inspect}
                                 />
                             )}
@@ -483,7 +565,7 @@ export default function ScrollView({
                         </div>
                     </div>
                 </div>
-                <TagPanel file={currentFile} onRotate={rotateLeft} />
+                <TagPanel file={currentFile} session={edit} />
             </div>
 
             {showConfirm && (

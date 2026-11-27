@@ -10,10 +10,12 @@ export const MediaSlide = React.forwardRef<
         disabled: boolean;
         /** Preview turn, in quarter turns to the left (before it's saved). */
         rotation?: number;
+        /** The crop drawn (see MediaPlayer); undefined: the file's own. */
+        crop?: string | null;
         /** No black behind the media (see MediaPlayer). */
         seeThrough?: boolean;
     }
->(({ file, rootPath, disabled, rotation = 0, seeThrough = false }, _ref) => (
+>(({ file, rootPath, disabled, rotation = 0, crop, seeThrough = false }, _ref) => (
     <div className={`relative flex h-full w-full flex-col ${seeThrough ? "" : "bg-black"}`}>
         <MediaPlayer
             file={file}
@@ -22,6 +24,7 @@ export const MediaSlide = React.forwardRef<
             className="h-full w-full"
             disabled={disabled}
             rotation={rotation}
+            crop={crop}
             seeThrough={seeThrough}
         />
     </div>
