@@ -330,16 +330,19 @@ const api = {
         folderPrefixes: string[] | null,
         filter: FilterNode | null,
         slot: { tagId: number; upperId: number | null },
-        which: "needs-firm" | "all",
+        which: "needs-firm" | "recheck" | "all",
     ) => ipcRenderer.invoke("get-pass-files", folderPrefixes, filter, slot, which),
     getPassCounts: (
         folderPrefixes: string[] | null,
         filter: FilterNode | null,
         slots: { tagId: number; upperId: number | null }[],
-        which: "needs-firm" | "all",
+        which: "needs-firm" | "recheck" | "all",
     ) => ipcRenderer.invoke("get-pass-counts", folderPrefixes, filter, slots, which),
-    prunePassList: (slot: { tagId: number; upperId: number | null }, fileIds: number[]): Promise<number[]> =>
-        ipcRenderer.invoke("prune-pass-list", slot, fileIds),
+    prunePassList: (
+        slot: { tagId: number; upperId: number | null },
+        fileIds: number[],
+        which: "needs-firm" | "recheck" | "all",
+    ): Promise<number[]> => ipcRenderer.invoke("prune-pass-list", slot, fileIds, which),
     setPassNo: (fileId: number, tagId: number): Promise<void> =>
         ipcRenderer.invoke("set-pass-no", fileId, tagId),
     clearPassNo: (fileId: number, tagId: number): Promise<void> =>

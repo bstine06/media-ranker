@@ -111,24 +111,26 @@ declare global {
             /** Sweep: time each file was on screen with this tag up. */
             addTagCheckSeconds: (tagId: number, entries: { fileId: number; seconds: number }[]) => Promise<void>;
             /** Sweep pass: the files a pass goes through for a tag
-             *  (unordered). needs-firm leaves out yes, hard no, pass no. */
+             *  (unordered). needs-firm leaves out yes, hard no, pass no; recheck
+             *  leaves out what a rule decides. */
             getPassFiles: (
                 folderPrefixes: string[] | null,
                 filter: FilterNode | null,
                 slot: { tagId: number; upperId: number | null },
-                which: "needs-firm" | "all",
+                which: "needs-firm" | "recheck" | "all",
             ) => Promise<DbFile[]>;
             /** Sweep pass: how many files each slot's pass would have (in order). */
             getPassCounts: (
                 folderPrefixes: string[] | null,
                 filter: FilterNode | null,
                 slots: { tagId: number; upperId: number | null }[],
-                which: "needs-firm" | "all",
+                which: "needs-firm" | "recheck" | "all",
             ) => Promise<number[]>;
-            /** Sweep pass: these files (order kept) that still need a firm answer. */
+            /** Sweep pass: these files (order kept) that the pass still keeps. */
             prunePassList: (
                 slot: { tagId: number; upperId: number | null },
                 fileIds: number[],
+                which: "needs-firm" | "recheck" | "all",
             ) => Promise<number[]>;
             /** Sweep pass: 3 records a pass no (skipped if the file has the tag). */
             setPassNo: (fileId: number, tagId: number) => Promise<void>;

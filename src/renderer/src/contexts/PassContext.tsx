@@ -18,9 +18,10 @@ import ConfirmDialog from "@renderer/components/ConfirmDialog";
 // through it), the rest goes to the end of the queue. Reaching that rest
 // later drops files that got a firm answer meanwhile (e.g. implied).
 
-/** Which files a pass goes through: those without a firm answer for the
- *  tag (yes, hard no, pass no), or every file (an audit). */
-export type PassWhich = "needs-firm" | "all";
+/** Which files a pass goes through: Unanswered (needs-firm: no firm answer
+ *  for the tag: yes, hard no, pass no), Recheck (those plus files answered
+ *  by hand; skips what a rule decides), or Full audit (all: every file). */
+export type PassWhich = "needs-firm" | "recheck" | "all";
 
 /** A stretch of the run: its tag (the lower one, Space) and optionally a
  *  second (the upper one, V), answered together. */
@@ -358,9 +359,13 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
                 r.which,
             );
             files = orderFiles(found, r.order, r.direction);
-        } else if (r.which === "needs-firm" && tr.files.length > 0) {
+        } else if (r.which !== "all" && tr.files.length > 0) {
             const keep = new Set(
-                await window.api.prunePassList({ tagId: tr.tagId, upperId: tr.upperId }, tr.files.map((f) => f.id)),
+                await window.api.prunePassList(
+                    { tagId: tr.tagId, upperId: tr.upperId },
+                    tr.files.map((f) => f.id),
+                    r.which,
+                ),
             );
             files = tr.files.filter((f) => keep.has(f.id));
         } else {

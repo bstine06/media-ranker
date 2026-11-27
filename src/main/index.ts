@@ -1080,7 +1080,7 @@ function registerIpcHandlers(): void {
     );
 
     // -- Sweep pass mode
-    const passWhich = (w: unknown): PassWhich => (w === "all" ? "all" : "needs-firm");
+    const passWhich = (w: unknown): PassWhich => (w === "all" || w === "recheck" ? w : "needs-firm");
     const passSlot = (s: PassSlot): PassSlot => ({
         tagId: Number(s?.tagId),
         upperId: s?.upperId == null ? null : Number(s.upperId),
@@ -1095,8 +1095,8 @@ function registerIpcHandlers(): void {
         (_event, folderPrefixes: string[] | null, filter: unknown, slots: PassSlot[], which: unknown) =>
             getPassCounts(folderPrefixes, validateFilter(filter), slots.map(passSlot), passWhich(which)),
     );
-    ipcMain.handle("prune-pass-list", (_event, slot: PassSlot, fileIds: number[]) =>
-        prunePassList(passSlot(slot), fileIds),
+    ipcMain.handle("prune-pass-list", (_event, slot: PassSlot, fileIds: number[], which: unknown) =>
+        prunePassList(passSlot(slot), fileIds, passWhich(which)),
     );
     ipcMain.handle("set-pass-no", (_event, fileId: number, tagId: number) =>
         record(`No for ${tagLabel(tagId)} on ${fileLabel(fileId)} (pass)`, () =>

@@ -290,13 +290,18 @@ export default function PassLobby(): JSX.Element | null {
                             [
                                 [
                                     "needs-firm",
-                                    "Needs a firm answer",
-                                    "Skips files already tagged, or with a firm no. Files only seen in Sweep are included, so they get a firm answer.",
+                                    "Unanswered",
+                                    "Files with no answer for the tag yet.",
+                                ],
+                                [
+                                    "recheck",
+                                    "Recheck",
+                                    "Unanswered files, plus tags and noes set by hand. Skips files a folder or another tag decides.",
                                 ],
                                 [
                                     "all",
-                                    "Every file (audit)",
-                                    "Every file in the selection, tagged or not: for checking tags you think need it.",
+                                    "Full audit",
+                                    "Every file, including those a folder or another tag decides.",
                                 ],
                             ] as [PassWhich, string, string][]
                         ).map(([w, label, hint]) => (

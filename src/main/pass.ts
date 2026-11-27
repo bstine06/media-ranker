@@ -4,12 +4,16 @@
 // or inherited), not taken off by hand (rejected), not stepped past in a
 // pass (passed). Files with only Sweep seconds ARE included: a pass firms
 // them up, so a finished pass can't be undone by moving the seconds
-// threshold later. "all" (an audit): every file in scope.
+// threshold later. "recheck": those plus files answered by hand (own tag,
+// own no, pass no): every file whose answer can be changed in a pass, so
+// it skips files a rule decides (the tag from the folder or another tag, a
+// folder no, a no carried through a link). "all" (full audit): every file
+// in scope.
 import { getDb, scopeSql } from "./db";
 import type { DbFile } from "./db";
 import type { FilterNode } from "./tagFilter";
 
-export type PassWhich = "needs-firm" | "all";
+export type PassWhich = "needs-firm" | "recheck" | "all";
 
 // Needs a firm answer for the tag; takes the tag id three times
 // (positional). A no from the folder, or implied by another of the file's
@@ -23,6 +27,14 @@ const NEEDS_FIRM = `
     AND NOT EXISTS (SELECT 1 FROM file_derived_noes n
                     WHERE n.file_id = f.id AND n.tag_id = ?)`;
 
+// Not decided by a rule for the tag (takes the tag id twice): no inherited
+// tag (from the folder or another tag) and no folder or carried no.
+const NOT_RULED = `
+    NOT EXISTS (SELECT 1 FROM file_effective_tags e
+                WHERE e.file_id = f.id AND e.tag_id = ? AND e.inherited = 1)
+    AND NOT EXISTS (SELECT 1 FROM file_derived_noes n
+                    WHERE n.file_id = f.id AND n.tag_id = ?)`;
+
 /** A stretch of a pass: one tag, or a pair (the upper tag optional). A
  *  pair's files are those needing a firm answer for either tag. */
 export interface PassSlot {
@@ -30,14 +42,19 @@ export interface PassSlot {
     upperId: number | null;
 }
 
-// Needs a firm answer for the slot's tag (or either of its pair).
-function needsSql(slot: PassSlot): { sql: string; params: number[] } {
+// The files a slot's pass keeps (beyond the scope): needing a firm answer
+// for its tag (or either of its pair), or for "recheck" not decided by a
+// rule for it (or either). Null for "all": every file.
+function needsSql(slot: PassSlot, which: PassWhich = "needs-firm"): { sql: string; params: number[] } | null {
+    if (which === "all") return null;
+    const [cond, uses] = which === "recheck" ? [NOT_RULED, 2] : [NEEDS_FIRM, 3];
+    const ids = (id: number) => Array<number>(uses).fill(id);
     if (slot.upperId == null || slot.upperId === slot.tagId) {
-        return { sql: NEEDS_FIRM, params: [slot.tagId, slot.tagId, slot.tagId] };
+        return { sql: cond, params: ids(slot.tagId) };
     }
     return {
-        sql: `((${NEEDS_FIRM}) OR (${NEEDS_FIRM}))`,
-        params: [slot.tagId, slot.tagId, slot.tagId, slot.upperId, slot.upperId, slot.upperId],
+        sql: `((${cond}) OR (${cond}))`,
+        params: [...ids(slot.tagId), ...ids(slot.upperId)],
     };
 }
 
@@ -50,12 +67,12 @@ export function getPassFiles(
     which: PassWhich,
 ): DbFile[] {
     const scope = scopeSql(folderPrefixes, filter);
-    if (which === "all") {
+    const need = needsSql(slot, which);
+    if (!need) {
         return getDb()
             .prepare(`SELECT f.* FROM files f WHERE ${scope.sql}`)
             .all(...scope.params) as DbFile[];
     }
-    const need = needsSql(slot);
     return getDb()
         .prepare(`SELECT f.* FROM files f WHERE ${scope.sql} AND ${need.sql}`)
         .all(...scope.params, ...need.params) as DbFile[];
@@ -80,7 +97,7 @@ export function getPassCounts(
         return slots.map(() => n);
     }
     return slots.map((slot) => {
-        const need = needsSql(slot);
+        const need = needsSql(slot, which)!;
         return (
             db
                 .prepare(`SELECT COUNT(*) AS n FROM files f WHERE ${scope.sql} AND ${need.sql}`)
@@ -89,12 +106,12 @@ export function getPassCounts(
     });
 }
 
-/** Of these files (in order), the ones that still need a firm answer for
- *  the slot: coming back to a tag after a reorder drops what other tags'
- *  work answered meanwhile (e.g. an implied yes). Order is kept. */
-export function prunePassList(slot: PassSlot, fileIds: number[]): number[] {
-    if (fileIds.length === 0) return [];
-    const need = needsSql(slot);
+/** Of these files (in order), the ones the slot's pass still keeps (see
+ *  needsSql): coming back to a tag after a reorder drops what other tags'
+ *  work answered or ruled meanwhile (e.g. an implied yes). Order is kept. */
+export function prunePassList(slot: PassSlot, fileIds: number[], which: PassWhich = "needs-firm"): number[] {
+    const need = needsSql(slot, which);
+    if (!need || fileIds.length === 0) return fileIds;
     const stmt = getDb().prepare(
         `SELECT 1 FROM files f WHERE f.id = ? AND f.status = 'active' AND ${need.sql}`,
     );
