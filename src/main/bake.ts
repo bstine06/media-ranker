@@ -1,9 +1,9 @@
-// Baking a file's edits into the file itself. Edits (for now: the rotation
-// setting, quarter turns counter-clockwise) live in the library and are only
-// drawn by the app; Bake writes them into the file, so other programs see
-// them too, then resets them (the file now carries them).
+// Baking a file's edits into the file itself. Edits (the rotation setting,
+// the crop, the format: see edit.ts) live in the library and are only drawn
+// by the app; Bake writes them into the file, so other programs see them
+// too, then resets them (the file now carries them).
 //
-// Lossless wherever the format allows it:
+// A turn alone, lossless wherever the format allows it (writeTurned):
 //   - JPEG: the EXIF orientation tag is set (composed with any already
 //     there); the picture data is copied as it is.
 //   - MP4 / MOV / M4V / QT / 3GP: the display-rotation flag (stream copy).
@@ -18,15 +18,17 @@
 
 import { execFile } from "child_process";
 import { promisify } from "util";
-import { open, readFile, writeFile, unlink } from "fs/promises";
-import { basename, extname, join } from "path";
+import { open, readFile, writeFile, unlink, rename, stat } from "fs/promises";
+import { existsSync } from "fs";
+import { basename, dirname, extname, join, relative } from "path";
 import sharp from "sharp";
-import type { DbFile } from "./db";
+import { getDb, type DbFile } from "./db";
 import { holdingPath } from "./undo";
-import { ensureDir } from "./scanner";
+import { ensureDir, hashFile, generateSizedImage } from "./scanner";
 import { replaceTrackedFile } from "./replaceFile";
 import { ffmpegBin, needsSips } from "./imageConvert";
 import { keepPreviousVersion } from "./previousVersion";
+import { editPlan, writeEdited, outputExt, sameFormat } from "./edit";
 
 const execFileAsync = promisify(execFile);
 
@@ -242,33 +244,71 @@ export async function writeTurned(src: string, out: string, ccw: number, ext: st
     await img.toFile(out);
 }
 
+/** What a bake did, for its undo step. */
+export type BakeResult =
+    | { kind: "swap"; held: string }
+    | { kind: "reformat"; held: string; oldAbs: string; newAbs: string };
+
 /**
- * Bakes `file`'s edits into it: writes the turned file, puts it in place
- * (the original to the holding folder, returned), and resets the edits in
- * the same database update (`runDb`, recorded by the undo history).
+ * Bakes `file`'s edits (turn, crop, format: see edit.ts) into it: writes the
+ * edited file, puts it in place (the original to the holding folder), and
+ * resets the edits in the same database update (`runDb`, recorded by the
+ * undo history). A new format puts it under the new extension.
  */
 export async function bakeFile(
     rootPath: string,
     file: DbFile,
     ignoredPaths: Set<string>,
     runDb: (fn: () => void) => void,
-): Promise<string> {
+): Promise<BakeResult> {
     const src = join(rootPath, file.path);
     const ext = extname(file.path).toLowerCase();
-    const plan = await bakePlan(file, src);
+    const outExt = outputExt(file);
+    const plan = await editPlan(file, src);
     if (!plan.ok) throw new Error(plan.reason);
     const tmpDir = join(rootPath, "_thumbnails");
     ensureDir(tmpDir);
-    const tmp = join(tmpDir, `.baking-${file.id}-${Date.now()}${ext}`);
+    const same = sameFormat(ext, outExt);
+    const tmp = join(tmpDir, `.baking-${file.id}-${Date.now()}${same ? ext : outExt}`);
     try {
-        await writeTurned(src, tmp, file.rotation % 4, ext, file.media_type);
+        await writeEdited(file, src, tmp);
         if (file.media_type === "video") {
             await keepPreviousVersion(rootPath, src, file.content_hash);
         }
         const held = await holdingPath(basename(file.path));
-        // replaceTrackedFile resets the rotation with the new content.
-        await replaceTrackedFile(rootPath, file.path, tmp, ignoredPaths, { hold: held }, runDb);
-        return held;
+        if (same) {
+            // replaceTrackedFile resets the edits with the new content.
+            await replaceTrackedFile(rootPath, file.path, tmp, ignoredPaths, { hold: held }, runDb);
+            return { kind: "swap", held };
+        }
+        // A new format: the new file under the new extension, beside it.
+        const dir = dirname(src);
+        const stem = basename(file.path, extname(file.path));
+        let newAbs = join(dir, stem + outExt);
+        for (let n = 2; existsSync(newAbs); n++) newAbs = join(dir, `${stem} ${n}${outExt}`);
+        const [hash, st] = await Promise.all([hashFile(tmp), stat(tmp)]);
+        ignoredPaths.add(src);
+        ignoredPaths.add(newAbs);
+        try {
+            await rename(src, held);
+            await rename(tmp, newAbs);
+        } finally {
+            setTimeout(() => {
+                ignoredPaths.delete(src);
+                ignoredPaths.delete(newAbs);
+            }, 1500);
+        }
+        const newRel = relative(rootPath, newAbs);
+        await generateSizedImage(newAbs, join(tmpDir, `${hash}.jpg`), 400, file.media_type).catch(() => {});
+        runDb(() => {
+            getDb()
+                .prepare(
+                    `UPDATE files SET path = ?, filename = ?, content_hash = ?, mtime = ?, size = ?,
+                     rotation = 0, crop = NULL, format = NULL WHERE id = ?`,
+                )
+                .run(newRel, basename(newAbs), hash, st.mtimeMs, st.size, file.id);
+        });
+        return { kind: "reformat", held, oldAbs: src, newAbs };
     } finally {
         await unlink(tmp).catch(() => {});
     }

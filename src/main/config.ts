@@ -53,6 +53,7 @@ export function saveSettings(settings: Record<string, unknown>): void {
 
 export const INTERNAL_NAMES = new Set([
     "_thumbnails",
+    "_exports",
     "_media_index.db",
     "_media_index.db-shm",
     "_media_index.db-wal",

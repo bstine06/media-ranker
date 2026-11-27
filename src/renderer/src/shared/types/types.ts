@@ -17,6 +17,44 @@ export interface DbFile {
     /** Quarter turns counter-clockwise (0–3), a viewing setting: the app
      *  draws the file turned; the file on disk is untouched until baked. */
     rotation: number;
+    /** A crop, also only drawn until baked: JSON {x, y, w, h} in 0–1 of the
+     *  unturned file, and a: the crop's own width / height in pixels
+     *  (lib/turn: parseCrop). */
+    crop: string | null;
+    /** The format exports and bakes write (an extension, ".mp4"), or null
+     *  for the file's own. */
+    format: string | null;
+}
+
+/** An edited copy of a library file, in the Exports folder. Never changed
+ *  once made; only deleted. */
+export interface DbExport {
+    id: number;
+    source_id: number | null;
+    source_name: string;
+    path: string;
+    filename: string;
+    media_type: "photo" | "gif" | "video";
+    content_hash: string;
+    size: number;
+    edits_key: string;
+    created: string;
+}
+
+/** An export being made (or just failed), in the export queue. */
+export interface ExportJob {
+    id: number;
+    fileId: number;
+    /** The export's file name. */
+    name: string;
+    /** 0–1, or null while it can't be told (an image). */
+    progress: number | null;
+    state: "queued" | "running" | "failed";
+    error?: string;
+    /** The source's media type and thumbnail hash, for its tile. */
+    mediaType: DbFile["media_type"];
+    sourceHash: string;
+    editsKey: string;
 }
 
 export interface DbTag {

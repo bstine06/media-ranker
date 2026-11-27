@@ -47,6 +47,7 @@ const TRACKED_TABLES = [
     "comparisons",
     "tag_checks",
     "feeds",
+    "exports",
 ];
 
 /** What the renderer needs to react to an entry being undone or redone. */
@@ -87,9 +88,12 @@ type MoveOp = {
 };
 /** A file's content replaced (bake, replace): `held` is the other version. */
 type SwapOp = { kind: "swap"; fileId: number; held: string };
+/** A file baked into a new format: its content now lives under a new name
+ *  (`newAbs`, was `oldAbs`); `held` is the other version. */
+type ReformatOp = { kind: "reformat"; fileId: number; held: string; oldAbs: string; newAbs: string };
 /** A new, empty collection folder. */
 type MkdirOp = { kind: "mkdir"; path: string; relPath: string };
-type DiskOp = MoveOp | SwapOp | MkdirOp;
+type DiskOp = MoveOp | SwapOp | ReformatOp | MkdirOp;
 
 interface Entry {
     id: number;
@@ -537,6 +541,32 @@ async function runDisk(op: DiskOp, direction: "undo" | "redo"): Promise<() => vo
         await fs.mkdir(op.path);
         return () => send("folder:added", { relativePath: op.relPath });
     }
+    if (op.kind === "reformat") {
+        // Undo: the new-format file goes to the holding folder and the
+        // original comes back under its old name; redo the other way.
+        const [cur, back] = direction === "undo" ? [op.newAbs, op.oldAbs] : [op.oldAbs, op.newAbs];
+        if (!existsSync(cur) || !existsSync(op.held)) {
+            throw new UndoBlocked(`${path.basename(cur)} was changed outside the app.`);
+        }
+        if (existsSync(back)) throw new UndoBlocked(`Something named ${path.basename(back)} is already there.`);
+        const tmp = `${op.held}.swap`;
+        ignore([cur, back]);
+        await fs.rename(cur, tmp);
+        await fs.rename(op.held, back);
+        await fs.rename(tmp, op.held);
+        return async () => {
+            const fresh = host!.fileById(op.fileId);
+            if (!fresh) return;
+            await host!.ensureThumbnail(fresh.path).catch(() => {});
+            send("media:renamed", {
+                oldRelativePath: rel(cur),
+                relativePath: fresh.path,
+                hash: fresh.content_hash,
+                mediaType: fresh.media_type,
+            });
+            send("media:updated", { relativePath: fresh.path, file: fresh });
+        };
+    }
     if (op.kind === "swap") {
         const file = host!.fileById(op.fileId);
         if (!file) throw new UndoBlocked("The file is no longer in the library.");
@@ -678,7 +708,7 @@ function isHeld(abs: string): boolean {
 function heldBy(entry: Entry, isDone: boolean): string[] {
     const out: string[] = [];
     for (const op of entry.disk) {
-        if (op.kind === "swap") out.push(op.held);
+        if (op.kind === "swap" || op.kind === "reformat") out.push(op.held);
         // A delete holds its file while it's done; once undone it's back.
         else if (op.kind === "move" && isDone && isHeld(op.to)) out.push(op.to);
     }

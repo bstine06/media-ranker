@@ -89,8 +89,14 @@ import {
     previewTagImplication,
     addTagImplication,
     removeTagImplication,
+    setFileEdits,
+    getExports,
+    getExportById,
+    deleteExportRow,
 } from "./db";
 import type { DbFile } from "./db";
+import { editPlan, FORMAT_CHOICES, hasEdits } from "./edit";
+import { initExports, startExport, cancelJob, clearJobs, listJobs } from "./exports";
 import { scanFolder, getThumbnailPath, getFolderTree, type ScanResult } from "./scanner";
 import { getMimeType, isBrowserNative, SUPPORTED_EXTENSIONS } from "./formats";
 import { getDisplayCopy } from "./displayCopy";
@@ -140,7 +146,7 @@ import {
     type PlacementBounds,
 } from "./placement";
 import { previousVersionPath } from "./previousVersion";
-import { bakeFile, bakePlan } from "./bake";
+import { bakeFile } from "./bake";
 import fs from "fs/promises";
 import { getRandomFile } from "./random";
 import {
@@ -217,6 +223,7 @@ function openLibraryDb(root: string): void {
     }
     undoRoot = root;
     clearHistory();
+    clearJobs();
     initUndo(initDb(root), {
         rootPath: () => rootPath,
         ignoredPaths,
@@ -301,6 +308,7 @@ function folderNameError(name: string): string | null {
 }
 
 function registerIpcHandlers(): void {
+    initExports(() => rootPath);
     // ── Utility ──────────────────────────────────────────────────────────────
     ipcMain.handle("ping", () => "pong");
 
@@ -448,6 +456,11 @@ function registerIpcHandlers(): void {
     // only know the hash). 0 when there's none.
     ipcMain.handle("file:rotation-by-hash", (_event, hash: string) => {
         return getFileByHashAny(hash)?.rotation ?? 0;
+    });
+    // Its drawn edits (turn and crop).
+    ipcMain.handle("file:edits-by-hash", (_event, hash: string) => {
+        const f = getFileByHashAny(hash);
+        return { rotation: f?.rotation ?? 0, crop: f?.crop ?? null };
     });
 
     ipcMain.handle("get-folder-metadata", (_event, folderRelPath: string) => {
@@ -950,13 +963,59 @@ function registerIpcHandlers(): void {
         return updated;
     });
 
-    // How baking a file's edits would go: lossless, lossy (warned first), or
-    // not possible (why).
+    // Edit mode's Done: the file's edits as one undo entry. Returns the
+    // fresh record and tells every view.
+    ipcMain.handle(
+        "file:set-edits",
+        (_event, fileId: number, edits: { rotation: number; crop: string | null; format: string | null }) => {
+            const before = getFileById(fileId);
+            if (!before) throw new Error("File not found");
+            const choices = FORMAT_CHOICES[before.media_type];
+            const format =
+                edits.format && choices.includes(edits.format.toLowerCase()) ? edits.format.toLowerCase() : null;
+            const crop = typeof edits.crop === "string" && edits.crop.length < 500 ? edits.crop : null;
+            const step = beginStep(`Edited ${before.filename}`);
+            let updated: DbFile | undefined;
+            step.db(() => {
+                updated = setFileEdits(fileId, { rotation: Number(edits.rotation) || 0, crop, format });
+            });
+            step.meta = { kind: "turn", fileId };
+            step.commit();
+            BrowserWindow.getAllWindows()[0]?.webContents.send("media:updated", {
+                relativePath: before.path,
+                file: updated,
+            });
+            return updated;
+        },
+    );
+
+    // The formats a file can be exported / baked as.
+    ipcMain.handle("file:format-choices", (_event, mediaType: DbFile["media_type"]) => {
+        return FORMAT_CHOICES[mediaType] ?? [];
+    });
+
+    // How writing a file's edits would go (the saved ones, or a draft):
+    // lossy, larger, or not possible (why).
+    ipcMain.handle(
+        "file:edit-plan",
+        async (
+            _event,
+            fileId: number,
+            draft?: { rotation: number; crop: string | null; format: string | null },
+        ) => {
+            if (!rootPath) throw new Error("No library open");
+            const file = getFileById(fileId);
+            if (!file) throw new Error("File not found");
+            const f = draft ? { ...file, ...draft } : file;
+            return editPlan(f, path.join(rootPath, file.path));
+        },
+    );
+    // Kept for older callers: the saved edits' plan.
     ipcMain.handle("file:bake-plan", async (_event, fileId: number) => {
         if (!rootPath) throw new Error("No library open");
         const file = getFileById(fileId);
         if (!file) throw new Error("File not found");
-        return bakePlan(file, path.join(rootPath, file.path));
+        return editPlan(file, path.join(rootPath, file.path));
     });
 
     // Bake a file's edits into it (one undo entry: undo puts the original
@@ -965,17 +1024,51 @@ function registerIpcHandlers(): void {
         if (!rootPath) throw new Error("No library open");
         const file = getFileById(fileId);
         if (!file) throw new Error("File not found");
-        if (file.rotation % 4 === 0) return file;
+        if (!hasEdits(file)) return file;
         const step = beginStep(`Baked ${file.filename}`);
-        const held = await bakeFile(rootPath, file, ignoredPaths, (fn) => step.db(fn));
-        step.disk({ kind: "swap", fileId: file.id, held });
+        const res = await bakeFile(rootPath, file, ignoredPaths, (fn) => step.db(fn));
+        if (res.kind === "swap") step.disk({ kind: "swap", fileId: file.id, held: res.held });
+        else step.disk({ kind: "reformat", fileId: file.id, held: res.held, oldAbs: res.oldAbs, newAbs: res.newAbs });
+        step.meta = { kind: "turn", fileId: file.id };
         step.commit();
         const updated = getFileById(file.id);
-        BrowserWindow.getAllWindows()[0]?.webContents.send("media:updated", {
-            relativePath: file.path,
-            file: updated,
-        });
+        const win = BrowserWindow.getAllWindows()[0];
+        if (updated && updated.path !== file.path) {
+            win?.webContents.send("media:renamed", {
+                oldRelativePath: file.path,
+                relativePath: updated.path,
+                hash: updated.content_hash,
+                mediaType: updated.media_type,
+            });
+        }
+        win?.webContents.send("media:updated", { relativePath: file.path, file: updated });
         return updated;
+    });
+
+    // ── Exports ──
+    ipcMain.handle("exports:list", () => getExports());
+    ipcMain.handle("exports:jobs", () => listJobs());
+    ipcMain.handle("exports:start", (_event, fileId: number) => startExport(fileId));
+    ipcMain.handle("exports:cancel", (_event, jobId: number) => cancelJob(jobId));
+    // Deleting an export: into the holding folder (⌘Z puts it back), to the
+    // Trash once it leaves the history.
+    ipcMain.handle("exports:delete", async (_event, ids: number[]) => {
+        if (!rootPath) throw new Error("No library open");
+        const root = rootPath;
+        const rows = ids.map((id) => getExportById(id)).filter((r): r is NonNullable<typeof r> => !!r);
+        if (rows.length === 0) return;
+        const step = beginStep(rows.length === 1 ? `Deleted export ${rows[0].filename}` : `Deleted ${rows.length} exports`);
+        for (const row of rows) {
+            const abs = path.join(root, row.path);
+            if (existsSync(abs)) {
+                const held = await holdingPath(row.filename);
+                await fs.rename(abs, held);
+                step.disk({ kind: "move", from: abs, to: held });
+            }
+            step.db(() => deleteExportRow(row.id));
+        }
+        step.commit();
+        BrowserWindow.getAllWindows()[0]?.webContents.send("exports:changed");
     });
 
     ipcMain.handle("dialog:open-file", async () => {

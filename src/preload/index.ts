@@ -4,7 +4,9 @@ import { DbFile, DbFolder, DbTag, DbTagCategory, getAllTagCategories } from "@ma
 import type { PoolFilter } from "@main/elo";
 import type { FilterNode } from "@main/tagFilter";
 import type { HistoryItem, Applied as HistoryApplied } from "@main/undo";
-import type { BakePlan } from "@main/bake";
+import type { EditPlan } from "@main/edit";
+import type { DbExport } from "@main/db";
+import type { ExportJob, StartResult } from "@main/exports";
 
 export interface FolderNode {
     name: string;
@@ -192,8 +194,35 @@ const api = {
      *  setting (one undo entry). Resolves to the fresh record. */
     turnFile: (fileId: number): Promise<DbFile> => ipcRenderer.invoke("file:turn", fileId),
 
-    /** How baking the file's edits would go (see main/bake.ts). */
-    bakePlan: (fileId: number): Promise<BakePlan> => ipcRenderer.invoke("file:bake-plan", fileId),
+    /** How baking the file's edits would go (see main/edit.ts). */
+    bakePlan: (fileId: number): Promise<EditPlan> => ipcRenderer.invoke("file:bake-plan", fileId),
+    /** How writing these edits (or the saved ones) would go. */
+    editPlan: (
+        fileId: number,
+        draft?: { rotation: number; crop: string | null; format: string | null },
+    ): Promise<EditPlan> => ipcRenderer.invoke("file:edit-plan", fileId, draft),
+    /** Edit mode's Done: the file's edits as one undo entry. */
+    setFileEdits: (
+        fileId: number,
+        edits: { rotation: number; crop: string | null; format: string | null },
+    ): Promise<DbFile> => ipcRenderer.invoke("file:set-edits", fileId, edits),
+    formatChoices: (mediaType: DbFile["media_type"]): Promise<string[]> =>
+        ipcRenderer.invoke("file:format-choices", mediaType),
+    fileEditsByHash: (hash: string): Promise<{ rotation: number; crop: string | null }> =>
+        ipcRenderer.invoke("file:edits-by-hash", hash),
+
+    // ── Exports ──
+    listExports: (): Promise<DbExport[]> => ipcRenderer.invoke("exports:list"),
+    exportJobs: (): Promise<ExportJob[]> => ipcRenderer.invoke("exports:jobs"),
+    startExport: (fileId: number): Promise<StartResult> => ipcRenderer.invoke("exports:start", fileId),
+    cancelExport: (jobId: number): Promise<void> => ipcRenderer.invoke("exports:cancel", jobId),
+    deleteExports: (ids: number[]): Promise<void> => ipcRenderer.invoke("exports:delete", ids),
+    dragExportOut: (e: DbExport) => ipcRenderer.send("drag-file-out", e),
+    onExportJobs: (callback: (jobs: ExportJob[]) => void) =>
+        listen("exports:jobs", (_e, jobs: ExportJob[]) => callback(jobs)),
+    onExportDone: (callback: (d: { export: DbExport }) => void) =>
+        listen("exports:done", (_e, d: { export: DbExport }) => callback(d)),
+    onExportsChanged: (callback: () => void) => listen("exports:changed", () => callback()),
     /** Bake the file's edits into it (one undo entry). The fresh record. */
     bakeFile: (fileId: number): Promise<DbFile> => ipcRenderer.invoke("file:bake", fileId),
 

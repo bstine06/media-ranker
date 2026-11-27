@@ -22,6 +22,30 @@ export interface DbFile {
     /** Quarter turns counter-clockwise (0–3), a viewing setting: the app
      *  draws the file turned; the file on disk is untouched until baked. */
     rotation: number;
+    /** A crop, also only drawn until baked: JSON {x, y, w, h} in 0–1 of the
+     *  unturned file, and a: the crop's own width / height in pixels. */
+    crop: string | null;
+    /** The format exports and bakes write (an extension, ".mp4"), or null
+     *  for the file's own. */
+    format: string | null;
+}
+
+/** An edited copy of a library file, in the Exports folder. Never changed
+ *  once made (other apps may point at it); only deleted. */
+export interface DbExport {
+    id: number;
+    /** The library file it was made from (null once that's gone). */
+    source_id: number | null;
+    source_name: string;
+    /** Relative to the library root (inside EXPORTS_DIR). */
+    path: string;
+    filename: string;
+    media_type: "photo" | "gif" | "video";
+    content_hash: string;
+    size: number;
+    /** The source's content and edits it was made from (see editsKey). */
+    edits_key: string;
+    created: string;
 }
 
 export interface DbFolder {
@@ -173,7 +197,9 @@ export function initDb(rootPath: string): Database.Database {
                 CHECK(status IN ('active', 'missing')),
             missing_since    TEXT,
             folder_id        INTEGER REFERENCES folders(id) ON DELETE SET NULL,
-            rotation         INTEGER NOT NULL DEFAULT 0
+            rotation         INTEGER NOT NULL DEFAULT 0,
+            crop             TEXT,
+            format           TEXT
         );
 
         CREATE TABLE IF NOT EXISTS file_tags (
@@ -725,6 +751,26 @@ function runMigrations(db: Database.Database): void {
     if (!fileCols.has("rotation")) {
         db.exec(`ALTER TABLE files ADD COLUMN rotation INTEGER NOT NULL DEFAULT 0`);
     }
+
+    // Migration 10: more edits kept in the library (see DbFile.crop /
+    // DbFile.format), and exports: edited copies in the Exports folder.
+    if (!fileCols.has("crop")) db.exec(`ALTER TABLE files ADD COLUMN crop TEXT`);
+    if (!fileCols.has("format")) db.exec(`ALTER TABLE files ADD COLUMN format TEXT`);
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS exports (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            source_id    INTEGER,
+            source_name  TEXT    NOT NULL,
+            path         TEXT    NOT NULL,
+            filename     TEXT    NOT NULL,
+            media_type   TEXT    NOT NULL,
+            content_hash TEXT    NOT NULL,
+            size         INTEGER NOT NULL DEFAULT 0,
+            edits_key    TEXT    NOT NULL,
+            created      TEXT    NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_exports_source ON exports(source_id, edits_key);
+    `);
 }
 
 export function closeDb(): void {
@@ -2704,7 +2750,7 @@ export function getFileIdsByFilter(tree: FilterNode | null): number[] {
 export function upsertFile(
     file: Omit<
         DbFile,
-        "id" | "elo_score" | "comparison_count" | "date_indexed" | "rotation"
+        "id" | "elo_score" | "comparison_count" | "date_indexed" | "rotation" | "crop" | "format"
     >,
 ): DbFile {
     const db = getDb();
@@ -2772,6 +2818,52 @@ export function addFileTurn(fileId: number): DbFile | undefined {
     const db = getDb();
     db.prepare(`UPDATE files SET rotation = (rotation + 1) % 4 WHERE id = ?`).run(fileId);
     return db.prepare(`SELECT * FROM files WHERE id = ?`).get(fileId) as DbFile | undefined;
+}
+
+/** Sets a file's edits (Edit mode's Done). Returns the fresh record. */
+export function setFileEdits(
+    fileId: number,
+    edits: { rotation: number; crop: string | null; format: string | null },
+): DbFile | undefined {
+    const db = getDb();
+    db.prepare(`UPDATE files SET rotation = ?, crop = ?, format = ? WHERE id = ?`).run(
+        ((Math.round(edits.rotation) % 4) + 4) % 4,
+        edits.crop,
+        edits.format,
+        fileId,
+    );
+    return db.prepare(`SELECT * FROM files WHERE id = ?`).get(fileId) as DbFile | undefined;
+}
+
+// ── Exports ──────────────────────────────────────────────────────────────────
+
+export function getExports(): DbExport[] {
+    return getDb().prepare(`SELECT * FROM exports ORDER BY created DESC, id DESC`).all() as DbExport[];
+}
+
+export function getExportById(id: number): DbExport | undefined {
+    return getDb().prepare(`SELECT * FROM exports WHERE id = ?`).get(id) as DbExport | undefined;
+}
+
+export function findExport(sourceId: number, editsKey: string): DbExport | undefined {
+    return getDb()
+        .prepare(`SELECT * FROM exports WHERE source_id = ? AND edits_key = ? ORDER BY id DESC`)
+        .get(sourceId, editsKey) as DbExport | undefined;
+}
+
+export function insertExport(e: Omit<DbExport, "id" | "created">): DbExport {
+    const db = getDb();
+    const r = db
+        .prepare(
+            `INSERT INTO exports (source_id, source_name, path, filename, media_type, content_hash, size, edits_key)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(e.source_id, e.source_name, e.path, e.filename, e.media_type, e.content_hash, e.size, e.edits_key);
+    return db.prepare(`SELECT * FROM exports WHERE id = ?`).get(r.lastInsertRowid) as DbExport;
+}
+
+export function deleteExportRow(id: number): void {
+    getDb().prepare(`DELETE FROM exports WHERE id = ?`).run(id);
 }
 
 export function getFileByPath(relativePath: string): DbFile | undefined {

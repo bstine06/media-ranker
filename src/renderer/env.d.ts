@@ -1,6 +1,15 @@
-import { DbFile, DbTag, DbFolder, DbTagCategory, ComparisonResult, PoolFilter, FilterNode, Feed, FeedHistoryEntry, TagUsage, TagCoverageRaw, PlacementBounds, TagImplication, TagImplicationPreview, FileNo, FolderNoPreview, FolderTagPreview, BatchTagResult, FolderRuleResult, HistoryItem, HistoryApplied } from "./src/shared/types/types";
+import { DbFile, DbTag, DbFolder, DbTagCategory, ComparisonResult, PoolFilter, FilterNode, Feed, FeedHistoryEntry, TagUsage, TagCoverageRaw, PlacementBounds, TagImplication, TagImplicationPreview, FileNo, FolderNoPreview, FolderTagPreview, BatchTagResult, FolderRuleResult, HistoryItem, HistoryApplied, DbExport, ExportJob } from "./src/shared/types/types";
 
 export {};
+
+/** A file's edits as Edit mode sends them. */
+export interface FileEdits {
+    rotation: number;
+    crop: string | null;
+    format: string | null;
+}
+
+export type EditPlan = { ok: true; lossy: boolean; larger: boolean } | { ok: false; reason: string };
 
 export interface FolderNode {
     name: string;
@@ -311,9 +320,28 @@ declare global {
             ) => Promise<DbFile>;
             /** One more quarter turn counter-clockwise on the file's rotation setting. */
             turnFile: (fileId: number) => Promise<DbFile>;
-            bakePlan: (
+            bakePlan: (fileId: number) => Promise<EditPlan>;
+            /** How writing these edits (or the saved ones) would go. */
+            editPlan: (fileId: number, draft?: FileEdits) => Promise<EditPlan>;
+            /** Edit mode's Done: the file's edits as one undo entry. */
+            setFileEdits: (fileId: number, edits: FileEdits) => Promise<DbFile>;
+            formatChoices: (mediaType: DbFile["media_type"]) => Promise<string[]>;
+            fileEditsByHash: (hash: string) => Promise<{ rotation: number; crop: string | null }>;
+            listExports: () => Promise<DbExport[]>;
+            exportJobs: () => Promise<ExportJob[]>;
+            startExport: (
                 fileId: number,
-            ) => Promise<{ ok: true; lossy: boolean } | { ok: false; reason: string }>;
+            ) => Promise<
+                | { kind: "existing"; export: DbExport }
+                | { kind: "queued"; job: ExportJob }
+                | { kind: "error"; reason: string }
+            >;
+            cancelExport: (jobId: number) => Promise<void>;
+            deleteExports: (ids: number[]) => Promise<void>;
+            dragExportOut: (e: DbExport) => void;
+            onExportJobs: (callback: (jobs: ExportJob[]) => void) => () => void;
+            onExportDone: (callback: (d: { export: DbExport }) => void) => () => void;
+            onExportsChanged: (callback: () => void) => () => void;
             bakeFile: (fileId: number) => Promise<DbFile>;
             openFile: () => Promise<string | null>;
             deleteFile: (fileId: number) => Promise<void>;
