@@ -6,7 +6,6 @@ import {
     DbTag,
     DbTagWithCategory,
     FolderRuleResult,
-    FolderTagPreview,
 } from "@renderer/shared/types/types";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import CategoryGroup from "@renderer/components/CategoryGroup";
@@ -14,8 +13,9 @@ import { TagInput } from "@renderer/components/TagInput";
 import { TagPill } from "@renderer/components/TagPill";
 import ConfirmDialog from "@renderer/components/ConfirmDialog";
 import { Effect, FolderRef, RichText, TagRef } from "@renderer/components/InlineRefs";
-import { PendingState, usePendingChange } from "@renderer/contexts/PendingChangeContext";
+import { usePendingChange } from "@renderer/contexts/PendingChangeContext";
 import { folderNoChange } from "@renderer/lib/folderNoChange";
+import { folderTagChange } from "@renderer/lib/folderTagChange";
 import { affectedItems, plural, removesCount } from "@renderer/lib/pending";
 import { useFolders } from "@renderer/contexts/FolderContext";
 import { useStatus } from "@renderer/contexts/StatusContext";
@@ -198,39 +198,9 @@ export default function FolderTagPanel({
                     return;
                 }
                 if (preview.files > 0) {
-                    const folder = activeFolder;
-                    const stateOf = (p: FolderTagPreview | { error: string }): PendingState =>
-                        "error" in p ? { items: [], lines: [p.error] } : { items: affectedItems(p.affected) };
-                    await requestChange({
-                        title: (
-                            <span className="inline-flex flex-wrap items-center gap-1.5">
-                                Add <TagRef name={trimmed} /> to <FolderRef path={folder} />?
-                            </span>
-                        ),
-                        message: (
-                            <div className="flex flex-col gap-1.5">
-                                <Effect mark="✓">
-                                    Every file in <FolderRef path={folder} /> gets <TagRef name={trimmed} />
-                                </Effect>
-                                {preview.cleared.map((c) => (
-                                    <Effect key={c.name} mark="−">
-                                        Will remove 'no' for <TagRef name={c.name} no /> from{" "}
-                                        {plural(c.files, "file")}
-                                    </Effect>
-                                ))}
-                            </div>
-                        ),
-                        dockTitle: `Folder tag pending: "${trimmed}" → «${folder}»`,
-                        initial: stateOf(preview),
-                        load: async () => stateOf(await window.api.previewFolderTag(folder, trimmed)),
-                        confirm: {
-                            label: (live) =>
-                                live.items.length > 0
-                                    ? `Clear noes on ${plural(live.items.length, "file")} and add`
-                                    : "Add to the folder",
-                            run: () => commitFolderTag(trimmed),
-                        },
-                    });
+                    await requestChange(
+                        folderTagChange(activeFolder, trimmed, preview, () => commitFolderTag(trimmed)),
+                    );
                     return;
                 }
             }

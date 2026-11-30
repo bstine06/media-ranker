@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { DbFile, DbTag, FolderNoPreview, View } from "@renderer/shared/types/types";
+import type { DbFile, DbTag, FolderNoPreview, FolderTagPreview, View } from "@renderer/shared/types/types";
 import { toMediaUrl, toThumbnailUrl } from "@renderer/lib/media";
 import { plural } from "@renderer/lib/pending";
 import { TurnedImg, turnedAspect } from "@renderer/lib/turn";
@@ -14,36 +14,62 @@ import { useHoverPreview } from "@renderer/browse/hooks/useHoverPreview";
 import ScrollView, { type InspectProps } from "./ScrollView";
 import { FolderRef, TagRef } from "./InlineRefs";
 
-// A look at a collection before ruling a tag out of it, over a pass's lane
-// (N; N again applies, Esc goes back). Whole thumbnails, with hover zoom,
+// A look at a collection before ruling a tag out of it (N) or giving it to
+// all of it (Y), over a pass's lane. The same key again applies, the other
+// one switches to its own look, Esc goes back. Whole thumbnails, with hover zoom,
 // and G opens the one under the mouse in the full file view. Its own media
 // scope (see PassRun), so its players are never the lane's. The list keeps
 // its order while a file is open and is brought up to date on closing.
 
-export interface PeekData {
+export type PeekMode = "no" | "yes";
+export type PeekPreview =
+    | { mode: "no"; preview: FolderNoPreview }
+    | { mode: "yes"; preview: FolderTagPreview };
+
+/** What applying would do, and to which files. */
+export type PeekFound = PeekPreview & {
+    /** Files that would lose tags (no) or noes (yes), then the ones with no
+     *  answer yet. */
+    losing: DbFile[];
+    unanswered: DbFile[];
+};
+
+export type PeekData = PeekFound & {
     folder: string;
     tag: DbTag;
     /** Opened with Shift (a pair's upper tag): the same key applies. */
     upper: boolean;
-    preview: FolderNoPreview;
-    /** Files that would lose tags, then the ones with no answer yet. */
-    losing: DbFile[];
-    unanswered: DbFile[];
-}
+};
 
-/** What ruling the tag out of the folder would do, and to which files. */
+/** What the folder no (or tag) would do; an error if there's nothing to add
+ *  (the folder already has it) or it can't be. */
 export async function loadPeek(
     folder: string,
     tag: DbTag,
-): Promise<Pick<PeekData, "preview" | "losing" | "unanswered"> | { error: string }> {
-    const preview = await window.api.previewFolderNo(folder, tag.name);
-    if ("error" in preview) return { error: preview.error };
-    const loses = new Set((preview.affected ?? []).map((a) => a.fileId));
+    mode: PeekMode,
+): Promise<PeekFound | { error: string }> {
+    const has = await (mode === "no" ? window.api.getFolderNoes(folder) : window.api.getFolderTags(folder));
+    if (has.some((x) => x.id === tag.id)) {
+        return {
+            error: mode === "no" ? `«${folder}» already has a no for "${tag.name}"` : `«${folder}» already has "${tag.name}"`,
+        };
+    }
+    let found: PeekPreview;
+    if (mode === "no") {
+        const preview = await window.api.previewFolderNo(folder, tag.name);
+        if ("error" in preview) return { error: preview.error };
+        found = { mode, preview };
+    } else {
+        const preview = await window.api.previewFolderTag(folder, tag.name);
+        if ("error" in preview) return { error: preview.error };
+        found = { mode, preview };
+    }
+    const loses = new Set((found.preview.affected ?? []).map((a) => a.fileId));
     const [losing, open] = await Promise.all([
         window.api.getFilesByIds([...loses]),
         window.api.unansweredInFolder(folder, tag.id),
     ]);
-    return { preview, losing, unanswered: open.filter((f) => !loses.has(f.id)) };
+    return { ...found, losing, unanswered: open.filter((f) => !loses.has(f.id)) };
 }
 
 /** Keys left to a hover zoom's player (and Z, which turns hover zoom on/off). */
@@ -55,7 +81,7 @@ const ROW_PX = 150;
 /** Thumbnails added at a time, as the grid scrolls. */
 const CHUNK = 150;
 
-export default function FolderNoPeek({
+export default function FolderPeek({
     data,
     active,
     rootPath,
@@ -64,6 +90,7 @@ export default function FolderNoPeek({
     onRefresh,
     onFileView,
     onApply,
+    onSwitch,
     onClose,
 }: {
     data: PeekData;
@@ -76,11 +103,15 @@ export default function FolderNoPeek({
     /** A file opened over it (and how to close it), or it's gone (null). */
     onFileView: (close: (() => void) | null) => void;
     onApply: () => void;
+    /** The other key: show what that would do instead. */
+    onSwitch: (mode: PeekMode) => void;
     onClose: () => void;
 }): JSX.Element {
-    const { folder, tag, upper, preview, losing, unanswered } = data;
-    const actions = useRef({ onApply, onClose, onRefresh });
-    actions.current = { onApply, onClose, onRefresh };
+    const { folder, tag, upper, mode, preview, losing, unanswered } = data;
+    const takesOff = data.mode === "no" ? data.preview.removed : data.preview.cleared;
+    const keyName = (k: string) => (upper ? `⇧${k}` : k);
+    const actions = useRef({ onApply, onSwitch, onClose, onRefresh });
+    actions.current = { onApply, onSwitch, onClose, onRefresh };
 
     // ── G: a file open over it ──
     const [view, setOpened] = useState<{
@@ -154,16 +185,19 @@ export default function FolderNoPeek({
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
             if (e.metaKey || e.ctrlKey || e.altKey) return;
-            // A file open: its keys (N does nothing there).
+            // A file open: its keys (N and Y do nothing there).
             if (viewRef.current) return;
             if (ZOOM_KEYS.includes(e.code)) return;
             e.stopImmediatePropagation();
             if (e.code === "Escape") {
                 e.preventDefault();
                 actions.current.onClose();
-            } else if (e.code === "KeyN") {
+            } else if (e.code === "KeyN" || e.code === "KeyY") {
                 e.preventDefault();
-                if (!e.repeat && e.shiftKey === upper) actions.current.onApply();
+                if (e.repeat || e.shiftKey !== upper) return;
+                const pressed: PeekMode = e.code === "KeyN" ? "no" : "yes";
+                if (pressed === mode) actions.current.onApply();
+                else actions.current.onSwitch(pressed);
             } else if (e.code === "KeyG") {
                 e.preventDefault();
                 const el = e.repeat ? null : scrollRef.current?.querySelector<HTMLElement>("[data-peek-id]:hover");
@@ -175,7 +209,7 @@ export default function FolderNoPeek({
         };
         window.addEventListener("keydown", onKey, true);
         return () => window.removeEventListener("keydown", onKey, true);
-    }, [upper]);
+    }, [upper, mode]);
 
     const files = filesRef.current;
     const [shown, setShown] = useState(CHUNK);
@@ -202,23 +236,35 @@ export default function FolderNoPeek({
             className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 p-6"
             onMouseDown={(e) => e.target === e.currentTarget && onClose()}
         >
-            <div className="flex max-h-full w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-neutral-700 bg-neutral-900 shadow-2xl">
+            <div className="flex max-h-full w-full max-w-5xl flex-col overflow-hidden rounded-lg border bg-neutral-900 shadow-2xl"
+                style={{ borderColor: mode === "no" ? "#7f1d1d" : "#166534" }}
+            >
                 <div className="flex flex-wrap items-center gap-1.5 px-4 py-3 text-sm text-neutral-200">
-                    <TagRef name={tag.name} no /> in <FolderRef path={folder} />?
+                    {mode === "no" ? (
+                        <>
+                            <TagRef name={tag.name} no /> in <FolderRef path={folder} />?
+                        </>
+                    ) : (
+                        <>
+                            Add <TagRef name={tag.name} /> to <FolderRef path={folder} />?
+                        </>
+                    )}
                     <span className="ml-auto text-xs tabular-nums text-neutral-400">
                         {plural(unanswered.length, "file")} with no answer
                     </span>
                 </div>
-                {(preview.removed.length > 0 || preview.swap) && (
+                {(takesOff.length > 0 || preview.swap) && (
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pb-3 text-xs text-red-200">
                         {preview.swap && (
                             <span className="flex items-center gap-1.5">
-                                Replaces the folder's tag <TagRef name={tag.name} />
+                                Replaces the folder's {mode === "no" ? "tag" : "no for"}{" "}
+                                <TagRef name={tag.name} no={mode === "yes"} />
                             </span>
                         )}
-                        {preview.removed.map((r) => (
+                        {takesOff.map((r) => (
                             <span key={r.name} className="flex items-center gap-1.5">
-                                Will remove <TagRef name={r.name} /> from {plural(r.files, "file")}
+                                {mode === "no" ? "Will remove" : "Will remove 'no' for"}{" "}
+                                <TagRef name={r.name} no={mode === "yes"} /> from {plural(r.files, "file")}
                             </span>
                         ))}
                     </div>
@@ -238,7 +284,9 @@ export default function FolderNoPeek({
                     {shown < files.length && <div ref={endRef} className="h-4" />}
                 </div>
                 <div className="px-4 py-2 text-right text-[11px] text-neutral-500">
-                    Esc back · G file view · {upper ? "⇧N" : "N"} add the no
+                    Esc back · G file view · {mode === "no"
+                        ? `${keyName("Y")} switch to yes · ${keyName("N")} add the no`
+                        : `${keyName("N")} switch to no · ${keyName("Y")} add the tag`}
                 </div>
             </div>
         </div>

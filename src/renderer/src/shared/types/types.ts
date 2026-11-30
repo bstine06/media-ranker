@@ -108,6 +108,8 @@ export interface FolderNoPreview {
 /** What adding a folder tag would clear: files in the folder marked no
  *  for it (or a tag it implies). */
 export interface FolderTagPreview {
+    /** It replaces the folder's no for the same tag. */
+    swap: boolean;
     cleared: { name: string; files: number }[];
     files: number;
     /** Some of their filenames (up to 20). */

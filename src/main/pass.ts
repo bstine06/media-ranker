@@ -118,15 +118,24 @@ export function prunePassList(slot: PassSlot, fileIds: number[], which: PassWhic
     return fileIds.filter((id) => stmt.get(id, ...need.params) !== undefined);
 }
 
-/** Of these files, the ones a folder no takes out of the slot's pass: the
- *  folder rules out its tag (or one of its pair) and the pass no longer
- *  keeps the file. None in a full audit. */
+/** Of these files, the ones a folder rule takes out of the slot's pass: the
+ *  folder rules out or gives its tag (or one of its pair; links count) and
+ *  the pass no longer keeps the file. None in a full audit. */
 export function passFolderRuled(slot: PassSlot, fileIds: number[], which: PassWhich): number[] {
     if (which === "all" || fileIds.length === 0) return [];
     const stmt = getDb().prepare(
-        `SELECT 1 FROM file_folder_noes WHERE file_id = ? AND tag_id IN (?, ?)`,
+        `SELECT 1 FROM file_folder_noes WHERE file_id = @file AND tag_id IN (@a, @b)
+         UNION ALL
+         SELECT 1 FROM files f JOIN folder_tags ft ON ft.folder_id = f.folder_id
+         WHERE f.id = @file AND (
+             ft.tag_id IN (@a, @b)
+             OR EXISTS (SELECT 1 FROM tag_implied ti
+                        WHERE ti.tag_id = ft.tag_id AND ti.implied_id IN (@a, @b)))
+         LIMIT 1`,
     );
-    const ruled = fileIds.filter((id) => stmt.get(id, slot.tagId, slot.upperId ?? slot.tagId) !== undefined);
+    const a = slot.tagId;
+    const b = slot.upperId ?? slot.tagId;
+    const ruled = fileIds.filter((file) => stmt.get({ file, a, b }) !== undefined);
     const keep = new Set(prunePassList(slot, ruled, which));
     return ruled.filter((id) => !keep.has(id));
 }

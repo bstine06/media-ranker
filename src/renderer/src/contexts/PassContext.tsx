@@ -224,9 +224,9 @@ interface PassContextValue {
     pickTag: (tagId: number) => Promise<void>;
     /** Replaces a file's record in the run's lists (e.g. after a turn). */
     replaceFile: (file: DbFile) => void;
-    /** A folder no was added from the file on screen: what it decides
+    /** A folder no (or tag) was added from the file on screen: what it decides
      *  leaves the lists, that file too. */
-    folderNoAdded: (fileId: number) => Promise<void>;
+    folderRuleAdded: (fileId: number) => Promise<void>;
 }
 
 const noop = () => {};
@@ -244,7 +244,7 @@ const PassContext = createContext<PassContextValue>({
     back: noop,
     pickTag: async () => {},
     replaceFile: noop,
-    folderNoAdded: async () => {},
+    folderRuleAdded: async () => {},
 });
 
 /** The item at (t, pos), if there is one there. */
@@ -400,10 +400,10 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
         return { ...r, tags, estimates };
     }, []);
 
-    // Where folder noes were added from, so undoing one goes back there.
-    const noSpots = useRef<{ part: number; fileId: number }[]>([]);
+    // Where folder noes and tags were added from, so undoing one goes back there.
+    const ruleSpots = useRef<{ part: number; fileId: number }[]>([]);
 
-    /** What folder noes decide leaves the lists (from your place on; what's
+    /** What folder rules (noes and tags) decide leaves the lists (from your place on; what's
      *  behind you stays), and what they no longer decide comes back. */
     const refreshRuled = useCallback(
         async ({ current, undo = false }: { current: boolean; undo?: boolean }) => {
@@ -445,9 +445,9 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
                             : [...files].sort((a, b) => (at.get(a.id) ?? 0) - (at.get(b.id) ?? 0));
                     let files = [...behind, ...inOrder([...ahead.filter((f) => !ruled.has(f.id)), ...back])];
                     // Undoing the no: back to the file it was added from.
-                    const spot = noSpots.current[noSpots.current.length - 1];
+                    const spot = ruleSpots.current[ruleSpots.current.length - 1];
                     if (undo && here && spot?.part === tr.id && back.some((f) => f.id === spot.fileId)) {
-                        noSpots.current.pop();
+                        ruleSpots.current.pop();
                         files = inOrder(files);
                         if (runActiveRef.current) pos = files.findIndex((f) => f.id === spot.fileId);
                     }
@@ -472,10 +472,10 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
         [arrive, setRun],
     );
 
-    const folderNoAdded = useCallback(
+    const folderRuleAdded = useCallback(
         async (fileId: number) => {
             const r = runRef.current;
-            if (r && r.t < r.tags.length) noSpots.current.push({ part: r.tags[r.t].id, fileId });
+            if (r && r.t < r.tags.length) ruleSpots.current.push({ part: r.tags[r.t].id, fileId });
             await refreshRuled({ current: true });
         },
         [refreshRuled],
@@ -485,7 +485,7 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
     // the next card, so step back to that tag before its files come back.
     const stepBackForUndo = useCallback(async (): Promise<void> => {
         const r = runRef.current;
-        const spot = noSpots.current[noSpots.current.length - 1];
+        const spot = ruleSpots.current[ruleSpots.current.length - 1];
         if (!r || !spot || !runActiveRef.current || r.pos !== -1 || r.t === 0) return;
         const prev = r.tags[r.t - 1];
         const file = prev.dropped?.find((f) => f.id === spot.fileId);
@@ -560,7 +560,7 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
         if (!runRef.current) return;
         setLobby(null);
         setRunActive(true);
-        // Folder noes added meanwhile (in Browse).
+        // Folder noes and tags added meanwhile (in Browse).
         void refreshRuled({ current: true });
     }, [refreshRuled]);
     const leaveRun = useCallback(() => setRunActive(false), []);
@@ -725,9 +725,9 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
             back,
             pickTag,
             replaceFile,
-            folderNoAdded,
+            folderRuleAdded,
         }),
-        [lobby, openLobby, updateLobby, closeLobby, run, runActive, startRun, resumeRun, leaveRun, forward, back, pickTag, replaceFile, folderNoAdded],
+        [lobby, openLobby, updateLobby, closeLobby, run, runActive, startRun, resumeRun, leaveRun, forward, back, pickTag, replaceFile, folderRuleAdded],
     );
     return (
         <PassContext.Provider value={value}>

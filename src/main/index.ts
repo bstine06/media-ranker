@@ -1365,7 +1365,7 @@ function registerIpcHandlers(): void {
         const folder = getFolderByPath(folderRelPath);
         const existing = getTagByName(tag.trim().toLowerCase());
         // A brand-new tag or folder row: no file can be marked no for it.
-        if (!folder || !existing) return { cleared: [], files: 0, names: [] };
+        if (!folder || !existing) return { swap: false, cleared: [], files: 0, names: [], affected: [] };
         return previewFolderTag(folder.id, existing.id);
     });
 

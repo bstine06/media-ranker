@@ -35,9 +35,10 @@ import { TagPill } from "./TagPill";
 import { CollectionChip } from "./ScopeSummary";
 import { RichText } from "./InlineRefs";
 import ThumbnailImage from "@renderer/shared/components/ThumbnailImage";
-import FolderNoPeek, { loadPeek, type PeekData } from "./FolderNoPeek";
+import FolderPeek, { loadPeek, type PeekData, type PeekMode } from "./FolderPeek";
 import { usePendingChange } from "@renderer/contexts/PendingChangeContext";
 import { folderNoChange } from "@renderer/lib/folderNoChange";
+import { folderTagChange } from "@renderer/lib/folderTagChange";
 import { plural } from "@renderer/lib/pending";
 
 // A Sweep pass, running: one lane that only moves when you step. The
@@ -51,6 +52,7 @@ import { plural } from "@renderer/lib/pending";
 //   Tab    pick another of the job's tags (the current one goes last)
 //   N  a no for the file's whole collection (⇧N: a pair's upper tag): a
 //      look at its files first, N again applies it
+//   Y  the same, giving the whole collection the tag (⇧Y: the upper tag)
 //   Q / E  scrub   hold 4  fast-forward (2–10×, a setting)
 //   R  rotate left   G  file view   K  to Compare   F  full screen
 
@@ -97,7 +99,7 @@ export default function PassRun({
      *  no-ring, the pointer) sit above the flying player, at this opacity. */
     liftFade: { opacity: number; ms: number } | null;
 }): JSX.Element | null {
-    const { run, forward, back, pickTag, replaceFile, folderNoAdded } = usePass();
+    const { run, forward, back, pickTag, replaceFile, folderRuleAdded } = usePass();
     const { tagMap, refreshTags } = useTags();
     const { requestChange } = usePendingChange();
     const { setTarget, clearTarget, setPassMode, pickingRef, picking } = useTagPointer();
@@ -475,7 +477,7 @@ export default function PassRun({
     // its player does it (it's the focused one, see PassTile).
     const curMediaRef = useRef<HTMLDivElement>(null);
 
-    // ── N: a no for the file's whole collection ──
+    // ── N / Y: a no, or the tag, for the file's whole collection ──
     const [peek, setPeek] = useState<PeekData | null>(null);
     const [note, setNote] = useState<{ text: string; n: number } | null>(null);
     const say = useCallback((text: string) => setNote((m) => ({ text, n: (m?.n ?? 0) + 1 })), []);
@@ -487,7 +489,7 @@ export default function PassRun({
     const peekFrom = useRef<number | null>(null);
     const opening = useRef(false);
     const openPeek = useCallback(
-        async (file: DbFile, t: DbTag, upper: boolean) => {
+        async (file: DbFile, t: DbTag, upper: boolean, mode: PeekMode) => {
             if (opening.current) return;
             opening.current = true;
             const key = state.current.currentKey;
@@ -498,14 +500,31 @@ export default function PassRun({
             try {
                 const folder = collectionOf(file);
                 if (!folder) return refuse("This file isn't in a collection");
-                const noes = await window.api.getFolderNoes(folder);
-                if (noes.some((x) => x.id === t.id)) return refuse(`«${folder}» already has a no for "${t.name}"`);
-                const found = await loadPeek(folder, t);
+                const found = await loadPeek(folder, t, mode);
                 if ("error" in found) return refuse(found.error);
                 // Stepped on while it loaded: not this file's any more.
                 if (state.current.currentKey !== key) return;
                 peekFrom.current = file.id;
                 setPeek({ folder, tag: t, upper, ...found });
+            } catch (err) {
+                console.error("Couldn't look at the collection:", err);
+            } finally {
+                opening.current = false;
+            }
+        },
+        [say],
+    );
+    // The other key in the look: what that would do instead (or why not).
+    const switchPeek = useCallback(
+        async (mode: PeekMode) => {
+            const p = peekRef.current;
+            if (!p || opening.current) return;
+            opening.current = true;
+            try {
+                const found = await loadPeek(p.folder, p.tag, mode);
+                if (!peekRef.current) return;
+                if ("error" in found) say(found.error);
+                else setPeek({ folder: p.folder, tag: p.tag, upper: p.upper, ...found });
             } catch (err) {
                 console.error("Couldn't look at the collection:", err);
             } finally {
@@ -523,15 +542,18 @@ export default function PassRun({
         if (!p || from == null) return;
         setPeek(null);
         const commit = async () => {
-            const res = await window.api.addFolderNo(p.folder, p.tag.name);
+            const res = await (p.mode === "no"
+                ? window.api.addFolderNo(p.folder, p.tag.name)
+                : window.api.addTagToFolder(p.folder, p.tag.name));
             if (!res.ok) {
                 say(res.error);
                 return;
             }
-            await folderNoAdded(from);
+            await folderRuleAdded(from);
             await refreshTags();
             publishFileTags(from, await window.api.getTags(from));
-            say(`Not "${p.tag.name}" in «${p.folder}» · ${plural(p.unanswered.length, "file")} answered`);
+            const did = p.mode === "no" ? `Not "${p.tag.name}" in «${p.folder}»` : `"${p.tag.name}" added to «${p.folder}»`;
+            say(`${did} · ${plural(p.unanswered.length, "file")} answered`);
             // Markers on what stays in the lane (behind, or a full audit).
             for (const id of new Set([tagId, upperId])) {
                 const ids = new Set(runFiles.current);
@@ -540,9 +562,13 @@ export default function PassRun({
         };
         // Takes something off: the usual confirm (so a double press can't).
         if (p.preview.files > 0 || p.preview.swap) {
-            await requestChange(folderNoChange(p.folder, p.tag.name, p.preview, commit));
+            await requestChange(
+                p.mode === "no"
+                    ? folderNoChange(p.folder, p.tag.name, p.preview, commit)
+                    : folderTagChange(p.folder, p.tag.name, p.preview, commit, true),
+            );
         } else await commit();
-    }, [peek, folderNoAdded, refreshTags, requestChange, say, tagId, upperId, loadNoes]);
+    }, [peek, folderRuleAdded, refreshTags, requestChange, say, tagId, upperId, loadNoes]);
     const runFiles = useRef<number[]>([]);
     runFiles.current = run?.tags[run.t]?.files?.map((f) => f.id) ?? [];
     // Gone from the screen, or an undo under it: no longer what it showed.
@@ -558,16 +584,16 @@ export default function PassRun({
     const peekRef = useRef(peek);
     peekRef.current = peek;
     // As things are now (a file tagged, moved, deleted…). False: there's
-    // nothing to ask any more (the folder has the no, or is gone).
+    // nothing to ask any more (the folder has it already, or is gone).
     const refreshPeek = useCallback(async (): Promise<boolean> => {
         const p = peekRef.current;
         if (!p) return false;
         try {
-            const noes = await window.api.getFolderNoes(p.folder);
-            if (noes.some((x) => x.id === p.tag.id)) return false;
-            const fresh = await loadPeek(p.folder, p.tag);
+            const fresh = await loadPeek(p.folder, p.tag, p.mode);
             if ("error" in fresh) return false;
-            setPeek((now) => now && { ...now, ...fresh });
+            setPeek((now) =>
+                now && now.mode === p.mode ? { folder: p.folder, tag: p.tag, upper: p.upper, ...fresh } : now,
+            );
             for (const id of new Set([tagId, upperId])) {
                 if (id != null) void loadNoes(id, runFiles.current);
             }
@@ -651,11 +677,12 @@ export default function PassRun({
                     e.preventDefault();
                     if (!e.repeat) back();
                     break;
-                case "KeyN": {
+                case "KeyN":
+                case "KeyY": {
                     e.preventDefault();
-                    // A pair: N the lower tag, ⇧N the upper.
+                    // A pair: N / Y the lower tag, with Shift the upper.
                     const t = e.shiftKey ? upperTag : tag;
-                    if (!e.repeat && file && t) void openPeek(file, t, e.shiftKey);
+                    if (!e.repeat && file && t) void openPeek(file, t, e.shiftKey, e.code === "KeyN" ? "no" : "yes");
                     break;
                 }
                 case "KeyV":
@@ -816,7 +843,7 @@ export default function PassRun({
                 {note && (
                     <div
                         key={note.n}
-                        className="pointer-events-none absolute inset-x-0 z-20 flex justify-center px-4 text-xs"
+                        className="pointer-events-none absolute inset-x-0 z-[32] flex justify-center px-4 text-xs"
                         style={{ bottom: stripPx + 12 }}
                     >
                         <div className="rounded-full border border-neutral-700 bg-neutral-900/95 px-4 py-1 text-neutral-200 shadow-lg">
@@ -828,7 +855,7 @@ export default function PassRun({
                     zoom, file view) are never taken from the lane. */}
                 {peek && (
                     <MediaScope name="pass-peek">
-                        <FolderNoPeek
+                        <FolderPeek
                             data={peek}
                             active={showing}
                             rootPath={rootPath}
@@ -837,6 +864,7 @@ export default function PassRun({
                             onRefresh={refreshPeek}
                             onFileView={onPeekFile}
                             onApply={() => void applyPeek()}
+                            onSwitch={(mode) => void switchPeek(mode)}
                             onClose={() => setPeek(null)}
                         />
                     </MediaScope>
@@ -885,7 +913,7 @@ export default function PassRun({
                             </span>
                         )}
                         <span className="ml-auto truncate">
-                            {paired ? "1 back · Space / V yes · 2 skip · 3 no (each missing) · N / ⇧N no for collection · hold 4 fast" : "1 back · Space yes · 2 skip · 3 no · N no for collection · hold 4 fast"}
+                            {paired ? "1 back · Space / V yes · 2 skip · 3 no (each missing) · collection: N no, Y yes (lower tag) · ⇧N no, ⇧Y yes (upper tag) · hold 4 fast" : "1 back · Space yes · 2 skip · 3 no · N no / Y yes for collection · hold 4 fast"}
                         </span>
                     </div>
                     <div className="h-[3px] bg-neutral-800">

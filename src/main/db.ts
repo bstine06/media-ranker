@@ -966,6 +966,8 @@ function clearNoesUnderFolderTag(folderId: number, tagId: number): void {
 /** What adding a folder tag would clear, for the confirm: files in the
  *  folder marked no for the tag (or a tag it implies). */
 export interface FolderTagPreview {
+    /** It replaces the folder's no for the same tag. */
+    swap: boolean;
     /** Noes cleared, per tag. */
     cleared: { name: string; files: number }[];
     /** Active files losing at least one no (count, and some names). */
@@ -980,6 +982,9 @@ export function previewFolderTag(
     tagId: number,
 ): FolderTagPreview | { error: string } {
     const db = getDb();
+    const swap = !!db
+        .prepare(`SELECT 1 FROM folder_noes WHERE folder_id = ? AND tag_id = ?`)
+        .get(folderId, tagId);
     db.exec("SAVEPOINT preview_folder_tag");
     try {
         db.prepare(`DELETE FROM folder_noes WHERE folder_id = ? AND tag_id = ?`).run(folderId, tagId);
@@ -1001,6 +1006,7 @@ export function previewFolderTag(
         const { removed, files } = summarizeRemoved(rows);
         const names = [...new Map(rows.map((r) => [r.file_id, r.filename])).values()];
         return {
+            swap,
             cleared: removed,
             files,
             names: names.slice(0, 20),

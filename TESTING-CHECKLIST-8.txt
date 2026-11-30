@@ -124,3 +124,22 @@ Tick each box as you go. Note anything odd next to the item.
     the count is right, and the scroll stayed put
 [ ] ⌘Z in the file view: the preview is right on closing
 [ ] ⇧N's preview (a pair's upper tag): all the same
+   Y in a pass (folder yes)
+[ ] Y opens the collection's unanswered files (green edge, "Add … to …?");
+    Y again, nothing to lose: added at once, the note says how many files
+    were answered, they leave the pass, ⌘Z brings them (and you) back
+[ ] Files with a no for the tag (or one it implies): red and first; Y
+    again asks with Confirm / Cancel / Manage
+[ ] A collection with a no for the tag (Full audit): Y says it replaces
+    it, and asks
+[ ] N's preview, Y: switches to Y's, nothing applied; N switches back
+[ ] A switch that can't be: stays, the reason shows over the preview
+[ ] Hover zoom and G in Y's preview; a file marked no in there is red and
+    first on closing
+[ ] Outside any collection, or the collection already has the tag: violet
+    flash and the reason
+[ ] A pair: Y / N the lower tag, ⇧Y / ⇧N the upper; files stay while the
+    other tag still needs an answer; the wrong Shift in a preview does nothing
+[ ] Full audit: added, no files leave. A folder tag added in Browse
+    mid-pass: Resume leaves its files out
+[ ] Browse's folder panel: adding a folder tag asks as before
