@@ -30,10 +30,30 @@ export interface PassSlot {
     upperId: number | null;
 }
 
+/** An entry of the pass being set up: its tag(s), and which files. */
+export interface LobbySlot extends PassSlot {
+    which: PassWhich;
+}
+
 export interface LobbyDraft {
     /** Slots in the order the run will go through them. */
-    slots: PassSlot[];
-    which: PassWhich;
+    slots: LobbySlot[];
+}
+
+/** How many files each slot's pass would have, in order. */
+export async function countSlots(scope: Pick<PassScope, "folderPrefixes" | "filter">, slots: LobbySlot[]): Promise<number[]> {
+    const out = slots.map(() => 0);
+    for (const which of new Set(slots.map((x) => x.which))) {
+        const at = slots.flatMap((x, i) => (x.which === which ? [i] : []));
+        const n = await window.api.getPassCounts(
+            scope.folderPrefixes,
+            scope.filter,
+            at.map((i) => ({ tagId: slots[i].tagId, upperId: slots[i].upperId })),
+            which,
+        );
+        at.forEach((i, k) => (out[i] = n[k] ?? 0));
+    }
+    return out;
 }
 
 export interface PassScope {
@@ -53,6 +73,7 @@ export interface TagRun {
     /** The upper tag (V), if this stretch is a pair. Its files are those
      *  needing a firm answer for either; 3 is a no for each one missing. */
     upperId: number | null;
+    which: PassWhich;
     /** Its fixed list, once its card has been reached. */
     files: DbFile[] | null;
     /** The rest of a tag set aside with the picker. */
@@ -68,7 +89,6 @@ export interface TagRun {
 
 export interface PassRun {
     scope: PassScope;
-    which: PassWhich;
     order: PassOrder;
     direction: SortDirection;
     tags: TagRun[];
@@ -124,10 +144,12 @@ export async function snapCoverage(
 interface SavedRun {
     v: 1;
     scope: PassScope;
-    which: PassWhich;
+    /** Older saves: one for the whole run. */
+    which?: PassWhich;
     order: PassOrder;
     direction: SortDirection;
     tags: {
+        which?: PassWhich;
         id: number;
         tagId: number;
         upperId?: number | null;
@@ -145,13 +167,13 @@ interface SavedRun {
 const toSaved = (r: PassRun): SavedRun => ({
     v: 1,
     scope: r.scope,
-    which: r.which,
     order: r.order,
     direction: r.direction,
     tags: r.tags.map((x) => ({
         id: x.id,
         tagId: x.tagId,
         upperId: x.upperId,
+        which: x.which,
         fileIds: x.files ? x.files.map((f) => f.id) : null,
         rest: x.rest,
         arrived: x.arrived,
@@ -178,18 +200,18 @@ async function fromSaved(json: string): Promise<PassRun | null> {
     let pos = saved.pos;
     const tags: TagRun[] = saved.tags.map((x, i) => {
         const upperId = x.upperId ?? null;
-        if (!x.fileIds) return { id: x.id, tagId: x.tagId, upperId, files: null, rest: x.rest, arrived: x.arrived };
+        const which = x.which ?? saved.which ?? "needs-firm";
+        if (!x.fileIds) return { id: x.id, tagId: x.tagId, upperId, which, files: null, rest: x.rest, arrived: x.arrived };
         const files = x.fileIds.map((id) => byId.get(id)).filter((f): f is DbFile => !!f);
         if (i === saved.t && pos >= 0) {
             // The place: as many files in as were kept before it.
             pos = x.fileIds.slice(0, pos).filter((id) => byId.has(id)).length;
             if (pos >= files.length) pos = -1;
         }
-        return { id: x.id, tagId: x.tagId, upperId, files, rest: x.rest, arrived: x.arrived };
+        return { id: x.id, tagId: x.tagId, upperId, which, files, rest: x.rest, arrived: x.arrived };
     });
     return {
         scope: saved.scope,
-        which: saved.which,
         order: saved.order,
         direction: saved.direction,
         tags,
@@ -210,8 +232,8 @@ export type PassItem =
 interface PassContextValue {
     /** The lobby (the Pass view's home), or null while the run shows. */
     lobby: LobbyDraft | null;
-    /** Opens the lobby with these tags (e.g. Coverage's "Pass with this
-     *  tag"). With an unfinished run, asks first: a new one replaces it. */
+    /** Opens the lobby on the pass being set up, with these tags added
+     *  (e.g. Coverage's "Pass with this tag"). */
     openLobby: (tagIds?: number[]) => void;
     updateLobby: (patch: Partial<LobbyDraft>) => void;
     closeLobby: () => void;
@@ -299,11 +321,13 @@ export function prevSpot(run: PassRun, t: number, pos: number): [number, number]
 }
 
 export function PassProvider({ children }: { children: React.ReactNode }): JSX.Element {
-    const { activeFilter, loadedFeed, filter } = useTags();
+    const { activeFilter, loadedFeed, filter, tagMap } = useTags();
     const { folderPrefixes, rootPath } = useFolders();
     const { passOrder, passDirection } = useSettings();
 
     const [lobby, setLobby] = useState<LobbyDraft | null>(null);
+    // The pass being set up: kept while the lobby's closed, until Start.
+    const draft = useRef<LobbySlot[]>([]);
     const [run, setRunState] = useState<PassRun | null>(null);
     const runRef = useRef<PassRun | null>(null);
     const setRun = useCallback((r: PassRun | null) => {
@@ -325,6 +349,7 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
         setRun(null);
         setRunActive(false);
         setLobby(null);
+        draft.current = [];
         setLoaded(false);
         if (!rootPath) return;
         let gone = false;
@@ -360,12 +385,20 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
 
     const openLobbyNow = useCallback((tagIds: number[]) => {
         setRunActive(false);
-        setLobby({ slots: tagIds.map((tagId) => ({ tagId, upperId: null })), which: "needs-firm" });
+        const used = new Set(slotTagIds(draft.current));
+        draft.current = [
+            ...draft.current,
+            ...tagIds
+                .filter((id) => !used.has(id))
+                .map((tagId): LobbySlot => ({ tagId, upperId: null, which: "needs-firm" })),
+        ];
+        setLobby({ slots: draft.current });
     }, []);
     // The lobby opens straight away; with an unfinished run it offers to
     // resume it, and Start asks before replacing it.
     const openLobby = useCallback((tagIds: number[] = []) => openLobbyNow(tagIds), [openLobbyNow]);
     const updateLobby = useCallback((patch: Partial<LobbyDraft>) => {
+        if (patch.slots) draft.current = patch.slots;
         setLobby((l) => (l ? { ...l, ...patch } : l));
     }, []);
     const closeLobby = useCallback(() => setLobby(null), []);
@@ -386,15 +419,15 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
                 r.scope.folderPrefixes,
                 r.scope.filter,
                 { tagId: tr.tagId, upperId: tr.upperId },
-                r.which,
+                tr.which,
             );
             files = orderFiles(found, r.order, r.direction);
-        } else if (r.which !== "all" && tr.files.length > 0) {
+        } else if (tr.which !== "all" && tr.files.length > 0) {
             const keep = new Set(
                 await window.api.prunePassList(
                     { tagId: tr.tagId, upperId: tr.upperId },
                     tr.files.map((f) => f.id),
-                    r.which,
+                    tr.which,
                 ),
             );
             files = tr.files.filter((f) => keep.has(f.id));
@@ -407,12 +440,7 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
         let estimates = r.estimates;
         if (later.length > 0) {
             try {
-                const counts = await window.api.getPassCounts(
-                    r.scope.folderPrefixes,
-                    r.scope.filter,
-                    later.map((x) => ({ tagId: x.tagId, upperId: x.upperId })),
-                    r.which,
-                );
+                const counts = await countSlots(r.scope, later);
                 estimates = { ...estimates };
                 later.forEach((x, i) => (estimates[x.id] = counts[i] ?? 0));
             } catch {
@@ -432,7 +460,7 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
             // A step may be loading the next list.
             for (let i = 0; busy.current && i < 100; i++) await new Promise((r) => setTimeout(r, 20));
             const start = runRef.current;
-            if (!start || busy.current || start.which === "all" || start.t >= start.tags.length) return;
+            if (!start || busy.current || start.t >= start.tags.length) return;
             busy.current = true;
             try {
                 const ruledBy = new Map<number, Set<number>>();
@@ -440,7 +468,7 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
                     if (!tr.files) continue;
                     const ids = [...tr.files, ...(tr.dropped ?? [])].map((f) => f.id);
                     const slot = { tagId: tr.tagId, upperId: tr.upperId };
-                    ruledBy.set(tr.id, new Set(await window.api.passFolderRuled(slot, ids, start.which)));
+                    ruledBy.set(tr.id, new Set(await window.api.passFolderRuled(slot, ids, tr.which)));
                 }
                 // The run as it is now (a file may have gone meanwhile).
                 const r = runRef.current;
@@ -513,7 +541,7 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
         const file = prev.dropped?.find((f) => f.id === spot.fileId);
         if (prev.id !== spot.part || !file) return;
         const slot = { tagId: prev.tagId, upperId: prev.upperId };
-        if ((await window.api.passFolderRuled(slot, [file.id], r.which)).length > 0) return;
+        if ((await window.api.passFolderRuled(slot, [file.id], prev.which)).length > 0) return;
         if (runRef.current !== r) return;
         setRun({ ...r, t: r.t - 1, pos: -1 });
     }, [setRun]);
@@ -529,7 +557,11 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
     );
 
     const startNow = useCallback(async () => {
-        if (!lobby || lobby.slots.length === 0 || busy.current) return;
+        // (A tag may have been deleted since it was added.)
+        const slots = (lobby?.slots ?? [])
+            .filter((x) => tagMap.has(x.tagId))
+            .map((x) => (x.upperId != null && !tagMap.has(x.upperId) ? { ...x, upperId: null } : x));
+        if (slots.length === 0 || busy.current) return;
         busy.current = true;
         try {
             const scope: PassScope = {
@@ -542,13 +574,13 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
             };
             const fresh: PassRun = {
                 scope,
-                which: lobby.which,
                 order: passOrder,
                 direction: passDirection,
-                tags: lobby.slots.map((slot) => ({
+                tags: slots.map((slot) => ({
                     id: nextId.current++,
                     tagId: slot.tagId,
                     upperId: slot.upperId,
+                    which: slot.which,
                     files: null,
                     rest: false,
                     arrived: false,
@@ -559,18 +591,19 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
                 before: {},
             };
             try {
-                fresh.before = await snapCoverage(scope, slotTagIds(lobby.slots));
+                fresh.before = await snapCoverage(scope, slotTagIds(slots));
             } catch {
                 // the end card just won't show before → after
             }
             const r = await arrive(fresh, 0);
             setRun(r);
+            draft.current = [];
             setLobby(null);
             setRunActive(true);
         } finally {
             busy.current = false;
         }
-    }, [lobby, folderPrefixes, activeFilter, loadedFeed, filter, passOrder, passDirection, arrive, setRun]);
+    }, [lobby, tagMap, folderPrefixes, activeFilter, loadedFeed, filter, passOrder, passDirection, arrive, setRun]);
 
     const startRun = useCallback(async () => {
         const r = runRef.current;
@@ -713,6 +746,7 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
                 id: nextId.current++,
                 tagId: cur.tagId,
                 upperId: cur.upperId,
+                which: cur.which,
                 files: cur.files ? files.slice(doneCount) : null,
                 rest: true,
                 arrived: false,

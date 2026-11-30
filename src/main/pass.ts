@@ -249,3 +249,43 @@ export function savePassRun(state: string): void {
 export function clearPassRun(): void {
     getDb().prepare(`DELETE FROM pass_run WHERE id = 1`).run();
 }
+
+/** A second tag worth answering along with this one (the setup's partner
+ *  suggestion): the first of `candidates` (best first) not linked to it
+ *  whose unanswered files in the scope are at least half ones this tag
+ *  needs too, so pairing never more than doubles the pass. */
+export function findPassPartner(
+    folderPrefixes: string[] | null,
+    filter: FilterNode | null,
+    tagId: number,
+    candidates: number[],
+): { tagId: number; shared: number } | null {
+    const db = getDb();
+    const scope = scopeSql(folderPrefixes, filter);
+    const files = (
+        db.prepare(`SELECT f.id FROM files f WHERE ${scope.sql}`).all(...scope.params) as { id: number }[]
+    ).map((r) => r.id);
+    // The files with a firm answer for a tag (as in NEEDS_FIRM).
+    const answers = db
+        .prepare(
+            `SELECT file_id FROM file_effective_tags WHERE tag_id = @t
+             UNION SELECT file_id FROM tag_checks WHERE tag_id = @t AND (rejected = 1 OR passed = 1)
+             UNION SELECT file_id FROM file_derived_noes WHERE tag_id = @t`,
+        )
+        .pluck();
+    const answered = (t: number) => new Set(answers.all({ t }) as number[]);
+    const linked = db.prepare(
+        `SELECT 1 FROM tag_implied WHERE (tag_id = @a AND implied_id = @b) OR (tag_id = @b AND implied_id = @a)`,
+    );
+    const mine = answered(tagId);
+    const needs = files.filter((id) => !mine.has(id));
+    if (needs.length === 0) return null;
+    for (const c of candidates) {
+        if (c === tagId || linked.get({ a: tagId, b: c })) continue;
+        const theirs = answered(c);
+        const left = files.reduce((n, id) => n + (theirs.has(id) ? 0 : 1), 0);
+        const shared = needs.reduce((n, id) => n + (theirs.has(id) ? 0 : 1), 0);
+        if (shared > 0 && shared * 2 >= left) return { tagId: c, shared };
+    }
+    return null;
+}

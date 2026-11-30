@@ -377,6 +377,13 @@ const api = {
         fileIds: number[],
         which: "needs-firm" | "recheck" | "all",
     ): Promise<number[]> => ipcRenderer.invoke("pass-folder-ruled", slot, fileIds, which),
+    findPassPartner: (
+        folderPrefixes: string[] | null,
+        filter: FilterNode | null,
+        tagId: number,
+        candidates: number[],
+    ): Promise<{ tagId: number; shared: number } | null> =>
+        ipcRenderer.invoke("find-pass-partner", folderPrefixes, filter, tagId, candidates),
     unansweredInFolder: (folderRelPath: string, tagId: number) =>
         ipcRenderer.invoke("unanswered-in-folder", folderRelPath, tagId),
     setPassNo: (fileId: number, tagId: number): Promise<void> =>

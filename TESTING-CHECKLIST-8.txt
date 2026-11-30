@@ -191,3 +191,27 @@ Tick each box as you go. Note anything odd next to the item.
     where the label can't follow, the mouse shows
 [ ] Tag cards and the end card: the mouse shows
 [ ] Stepping without moving the mouse: right for the new file at once
+
+
+6. PASS SETUP, REDONE (2026-11-30)
+----------------------------------
+[ ] Two panes; changing collections or the filter updates the suggestions,
+    the answers to go, the counts and the files shown on the right
+[ ] Most unanswered / Almost done / Rare: up to three each, no tag twice;
+    numbers match Coverage for the same selection; a new tag (no yeses)
+    is never under Rare
+[ ] Clicking one adds it (Unanswered) and the next takes its place; ✕ on
+    the entry brings it back
+[ ] Search adds any tag; all answered: "Everything here is covered"
+[ ] Drag entries to reorder (line where it goes); ✕ shows on hover
+[ ] "840 unanswered ▾": the three choices; the count follows; only that
+    entry changes, suggestions don't
+[ ] Entries with different settings in one pass: each tag's files are
+    right; Exit / Resume and quit / reopen keep them
+[ ] N / Y and undo in a pass mixing Full audit with the others
+[ ] A partner ("+ beach · 790 of the same files") on some Unanswered
+    entries: adds it as the upper tag; "other…" picks another
+[ ] Leave setup and come back: the list is kept; "Pass with this tag"
+    (Coverage, Sweep) adds to it; Start empties it
+[ ] Start stays in view with many entries; warns over an unfinished pass
+[ ] A pass saved before this version still resumes, same files

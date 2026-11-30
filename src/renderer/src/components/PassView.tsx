@@ -94,7 +94,7 @@ export default function PassView({
     const running = going && (active || openedFor === rootPath);
     return (
         <div className="relative flex flex-1 flex-col overflow-hidden bg-neutral-950">
-            {!running && !inspect && <PassLobby />}
+            {!running && !inspect && <PassLobby active={active} />}
             {/* Stays on screen under the file view (dimmed), so G comes back
                 to the same file and its player can fly there and back. */}
             {running && rootPath && (

@@ -171,6 +171,7 @@ import {
     getPassCounts,
     prunePassList,
     passFolderRuled,
+    findPassPartner,
     unansweredInFolder,
     countScope,
     setPassNo,
@@ -1202,6 +1203,11 @@ function registerIpcHandlers(): void {
     );
     ipcMain.handle("pass-folder-ruled", (_event, slot: PassSlot, fileIds: number[], which: unknown) =>
         passFolderRuled(passSlot(slot), fileIds, passWhich(which)),
+    );
+    ipcMain.handle(
+        "find-pass-partner",
+        (_event, folderPrefixes: string[] | null, filter: unknown, tagId: number, candidates: number[]) =>
+            findPassPartner(folderPrefixes, validateFilter(filter), Number(tagId), candidates.map(Number)),
     );
     ipcMain.handle("unanswered-in-folder", (_event, folderRelPath: string, tagId: number) =>
         unansweredInFolder(folderRelPath, tagId),

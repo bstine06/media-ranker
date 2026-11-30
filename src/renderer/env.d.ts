@@ -147,6 +147,13 @@ declare global {
                 fileIds: number[],
                 which: "needs-firm" | "recheck" | "all",
             ) => Promise<number[]>;
+            /** Pass setup: the first candidate worth pairing with the tag. */
+            findPassPartner: (
+                folderPrefixes: string[] | null,
+                filter: FilterNode | null,
+                tagId: number,
+                candidates: number[],
+            ) => Promise<{ tagId: number; shared: number } | null>;
             /** A collection's files with no firm answer for the tag. */
             unansweredInFolder: (folderRelPath: string, tagId: number) => Promise<DbFile[]>;
             /** Sweep pass: 3 records a pass no (skipped if the file has the tag). */
