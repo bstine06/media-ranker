@@ -96,6 +96,8 @@ export function useLaneFullscreen({
                 return;
             }
             if (pickingRef.current || isTyping()) return;
+            // A dialog (or a pass's look at a collection) keeps its keys.
+            if (document.querySelector("[data-modal]")) return;
             if (e.code === "KeyF" && !e.repeat) {
                 e.preventDefault();
                 setFullscreen(!fullscreen);

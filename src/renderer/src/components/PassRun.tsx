@@ -32,6 +32,13 @@ import { Liftable } from "@renderer/media/Liftable";
 import { INSPECT_OUT_MS } from "@renderer/lib/inspect";
 import { turnedAspect } from "@renderer/lib/turn";
 import { TagPill } from "./TagPill";
+import { CollectionChip } from "./ScopeSummary";
+import { RichText } from "./InlineRefs";
+import ThumbnailImage from "@renderer/shared/components/ThumbnailImage";
+import FolderNoPeek, { type PeekData } from "./FolderNoPeek";
+import { usePendingChange } from "@renderer/contexts/PendingChangeContext";
+import { folderNoChange } from "@renderer/lib/folderNoChange";
+import { plural } from "@renderer/lib/pending";
 
 // A Sweep pass, running: one lane that only moves when you step. The
 // current spot (a file, a tag card, or the end card) sits in the middle
@@ -42,6 +49,8 @@ import { TagPill } from "./TagPill";
 //   Space  toggle the tag on the current file   3  next (untagged: a no)
 //   2  skip: next, no answer (clears a no)      1  back
 //   Tab    pick another of the job's tags (the current one goes last)
+//   N  a no for the file's whole collection (⇧N: a pair's upper tag): a
+//      look at its files first, N again applies it
 //   Q / E  scrub   hold 4  fast-forward (2–10×, a setting)
 //   R  rotate left   G  file view   K  to Compare   F  full screen
 
@@ -80,8 +89,9 @@ export default function PassRun({
      *  no-ring, the pointer) sit above the flying player, at this opacity. */
     liftFade: { opacity: number; ms: number } | null;
 }): JSX.Element | null {
-    const { run, forward, back, pickTag, replaceFile } = usePass();
-    const { tagMap } = useTags();
+    const { run, forward, back, pickTag, replaceFile, folderNoAdded } = usePass();
+    const { tagMap, refreshTags } = useTags();
+    const { requestChange } = usePendingChange();
     const { setTarget, clearTarget, setPassMode, pickingRef, picking } = useTagPointer();
     useTagPointerSurface(active);
     const cursorClass = usePointerCursorClass(active);
@@ -340,6 +350,23 @@ export default function PassRun({
         top: number;
         isCurrent: boolean;
     }[] = [];
+    // A file in the lane twice (the end of one tag and the start of the
+    // next): it has one player, for the spot nearest the current one. The
+    // other shows its thumbnail.
+    const doubles = new Set<string>();
+    if (run) {
+        const inLane = new Set<number>();
+        const near: PassItem[] = current ? [current] : [];
+        for (let i = 0; i < NEIGHBOURS; i++) {
+            if (right[i]) near.push(right[i]);
+            if (left[i]) near.push(left[i]);
+        }
+        for (const it of near) {
+            if (it.kind !== "file") continue;
+            if (inLane.has(it.file.id)) doubles.add(itemKey(run, it));
+            inLane.add(it.file.id);
+        }
+    }
     if (current) {
         let x = curLeft;
         for (const it of left) {
@@ -437,6 +464,84 @@ export default function PassRun({
     // its player does it (it's the focused one, see PassTile).
     const curMediaRef = useRef<HTMLDivElement>(null);
 
+    // ── N: a no for the file's whole collection ──
+    const [peek, setPeek] = useState<PeekData | null>(null);
+    const [note, setNote] = useState<{ text: string; n: number } | null>(null);
+    const say = useCallback((text: string) => setNote((m) => ({ text, n: (m?.n ?? 0) + 1 })), []);
+    useEffect(() => {
+        if (!note) return;
+        const t = setTimeout(() => setNote(null), 4000);
+        return () => clearTimeout(t);
+    }, [note]);
+    const peekFrom = useRef<number | null>(null);
+    const opening = useRef(false);
+    const openPeek = useCallback(
+        async (file: DbFile, t: DbTag, upper: boolean) => {
+            if (opening.current) return;
+            opening.current = true;
+            const key = state.current.currentKey;
+            const refuse = (why: string) => {
+                setTileFlash((f) => ({ key, kind: "denied", n: (f?.n ?? 0) + 1, edges: "both" }));
+                say(why);
+            };
+            try {
+                const folder = collectionOf(file);
+                if (!folder) return refuse("This file isn't in a collection");
+                const noes = await window.api.getFolderNoes(folder);
+                if (noes.some((x) => x.id === t.id)) return refuse(`«${folder}» already has a no for "${t.name}"`);
+                const preview = await window.api.previewFolderNo(folder, t.name);
+                if ("error" in preview) return refuse(preview.error);
+                const loses = new Set((preview.affected ?? []).map((a) => a.fileId));
+                const [losing, open] = await Promise.all([
+                    window.api.getFilesByIds([...loses]),
+                    window.api.unansweredInFolder(folder, t.id),
+                ]);
+                // Stepped on while it loaded: not this file's any more.
+                if (state.current.currentKey !== key) return;
+                peekFrom.current = file.id;
+                setPeek({ folder, tag: t, upper, preview, losing, unanswered: open.filter((f) => !loses.has(f.id)) });
+            } catch (err) {
+                console.error("Couldn't look at the collection:", err);
+            } finally {
+                opening.current = false;
+            }
+        },
+        [say],
+    );
+    const applyPeek = useCallback(async () => {
+        const p = peek;
+        const from = peekFrom.current;
+        if (!p || from == null) return;
+        setPeek(null);
+        const commit = async () => {
+            const res = await window.api.addFolderNo(p.folder, p.tag.name);
+            if (!res.ok) {
+                say(res.error);
+                return;
+            }
+            await folderNoAdded(from);
+            await refreshTags();
+            publishFileTags(from, await window.api.getTags(from));
+            say(`Not "${p.tag.name}" in «${p.folder}» · ${plural(p.unanswered.length, "file")} answered`);
+            // Markers on what stays in the lane (behind, or a full audit).
+            for (const id of new Set([tagId, upperId])) {
+                const ids = new Set(runFiles.current);
+                if (id != null) void loadNoes(id, [...ids]);
+            }
+        };
+        // Takes something off: the usual confirm (so a double press can't).
+        if (p.preview.files > 0 || p.preview.swap) {
+            await requestChange(folderNoChange(p.folder, p.tag.name, p.preview, commit));
+        } else await commit();
+    }, [peek, folderNoAdded, refreshTags, requestChange, say, tagId, upperId, loadNoes]);
+    const runFiles = useRef<number[]>([]);
+    runFiles.current = run?.tags[run.t]?.files?.map((f) => f.id) ?? [];
+    // Gone from the screen, or an undo under it: no longer what it showed.
+    useEffect(() => {
+        if (!active) setPeek(null);
+    }, [active]);
+    useEffect(() => setPeek(null), [historyVersion, currentKey]);
+
     // ── Keys ──
     const state = useRef({ current, tagId, tagged: !!onFile, upperTag, upperTagged: !!onFileUpper, currentKey });
     state.current = { current, tagId, tagged: !!onFile, upperTag, upperTagged: !!onFileUpper, currentKey };
@@ -503,6 +608,13 @@ export default function PassRun({
                     e.preventDefault();
                     if (!e.repeat) back();
                     break;
+                case "KeyN": {
+                    e.preventDefault();
+                    // A pair: N the lower tag, ⇧N the upper.
+                    const t = e.shiftKey ? upperTag : tag;
+                    if (!e.repeat && file && t) void openPeek(file, t, e.shiftKey);
+                    break;
+                }
                 case "KeyV":
                     // A pair: V toggles the upper tag (flashing the top edge).
                     if (!upperTag) return;
@@ -534,7 +646,7 @@ export default function PassRun({
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [active, forward, back, replaceFile, onInspect, onCompare, pickingRef, loadNoes, toggleUpper]);
+    }, [active, forward, back, replaceFile, onInspect, onCompare, pickingRef, loadNoes, toggleUpper, tag, openPeek]);
 
     if (!run) return null;
     const tr = run.t < run.tags.length ? run.tags[run.t] : null;
@@ -546,7 +658,7 @@ export default function PassRun({
         <div className="flex flex-1 flex-col overflow-hidden bg-neutral-950">
             <div
                 ref={boxRef}
-                className={`relative flex-1 overflow-hidden ${cursorClass}`}
+                className={`relative flex-1 overflow-hidden ${peek ? "" : cursorClass}`}
             >
                 {/* The lane: one row of tiles edge to edge, moving as one */}
                 <div
@@ -585,10 +697,18 @@ export default function PassRun({
                                         run={run}
                                         rootPath={rootPath}
                                         current={isCurrent}
-                                        active={active}
+                                        active={active && !peek}
+                                        still={doubles.has(key)}
                                         onShape={onShape}
                                         returning={!!liftFade}
                                     />
+                                    {it.kind === "file" && collectionOf(it.file) && (
+                                        <CollectionPill
+                                            path={collectionOf(it.file)!}
+                                            over={isCurrent ? curMediaRef : null}
+                                            fade={liftFade}
+                                        />
+                                    )}
                                     {/* A firm no: a steady red ring round the media (easy
                                         to catch as it slides away), and a badge saying so. A
                                         pair: the top half for the upper tag, the bottom half
@@ -650,6 +770,19 @@ export default function PassRun({
                     </Liftable>
                 )}
 
+                {note && (
+                    <div
+                        key={note.n}
+                        className="pointer-events-none absolute inset-x-0 z-20 flex justify-center px-4 text-xs"
+                        style={{ bottom: stripPx + 12 }}
+                    >
+                        <div className="rounded-full border border-neutral-700 bg-neutral-900/95 px-4 py-1 text-neutral-200 shadow-lg">
+                            <RichText text={note.text} />
+                        </div>
+                    </div>
+                )}
+                {peek && <FolderNoPeek data={peek} onApply={() => void applyPeek()} onClose={() => setPeek(null)} />}
+
                 {/* The strip: tag, place, keys, and the run's progress */}
                 <div
                     className="absolute inset-x-0 bottom-0 flex flex-col justify-end border-t border-neutral-800 bg-neutral-950"
@@ -693,7 +826,7 @@ export default function PassRun({
                             </span>
                         )}
                         <span className="ml-auto truncate">
-                            {paired ? "1 back · Space / V yes · 2 skip · 3 no (each missing) · hold 4 fast" : "1 back · Space yes · 2 skip · 3 no · hold 4 fast"}
+                            {paired ? "1 back · Space / V yes · 2 skip · 3 no (each missing) · N / ⇧N no for collection · hold 4 fast" : "1 back · Space yes · 2 skip · 3 no · N no for collection · hold 4 fast"}
                         </span>
                     </div>
                     <div className="h-[3px] bg-neutral-800">
@@ -708,7 +841,39 @@ export default function PassRun({
     );
 }
 
+/** The file's collection (its top folder); null in the library's root. */
+const collectionOf = (f: DbFile): string | null => {
+    const i = f.path.indexOf("/");
+    return i > 0 ? f.path.slice(0, i) : null;
+};
+
+/** The file's collection, top right on its tile. */
+function CollectionPill({
+    path,
+    over,
+    fade,
+}: {
+    path: string;
+    /** The current tile: above the player flying past meanwhile. */
+    over: React.RefObject<HTMLDivElement> | null;
+    fade: { opacity: number; ms: number } | null;
+}): JSX.Element {
+    const pill = (
+        <div className="pointer-events-none absolute right-2 top-2 z-[2]">
+            <CollectionChip path={path} />
+        </div>
+    );
+    return over ? (
+        <Liftable over={over} fade={fade}>
+            {pill}
+        </Liftable>
+    ) : (
+        pill
+    );
+}
+
 function PassTile({
+    still,
     item,
     run,
     rootPath,
@@ -726,7 +891,12 @@ function PassTile({
     onShape: (fileId: number, aspect: number) => void;
     /** A file view is up: its player flies home to its tile on closing. */
     returning: boolean;
+    /** Its file's player is at a nearer spot: just its thumbnail here. */
+    still: boolean;
 }): JSX.Element {
+    if (item.kind === "file" && still) {
+        return <ThumbnailImage contentHash={item.file.content_hash} className="h-full w-full" />;
+    }
     if (item.kind === "file") {
         const id = item.file.id;
         // A spot: the file's one player (media layer), sliding with the lane

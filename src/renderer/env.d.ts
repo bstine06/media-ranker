@@ -141,6 +141,14 @@ declare global {
                 fileIds: number[],
                 which: "needs-firm" | "recheck" | "all",
             ) => Promise<number[]>;
+            /** Pass: of these files, the ones a folder no takes out of it. */
+            passFolderRuled: (
+                slot: { tagId: number; upperId: number | null },
+                fileIds: number[],
+                which: "needs-firm" | "recheck" | "all",
+            ) => Promise<number[]>;
+            /** A collection's files with no firm answer for the tag. */
+            unansweredInFolder: (folderRelPath: string, tagId: number) => Promise<DbFile[]>;
             /** Sweep pass: 3 records a pass no (skipped if the file has the tag). */
             setPassNo: (fileId: number, tagId: number) => Promise<void>;
             /** Sweep pass: 2 (skip) clears a pass no. */

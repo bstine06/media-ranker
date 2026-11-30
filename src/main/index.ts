@@ -170,6 +170,8 @@ import {
     getPassFiles,
     getPassCounts,
     prunePassList,
+    passFolderRuled,
+    unansweredInFolder,
     countScope,
     setPassNo,
     clearPassNo,
@@ -1197,6 +1199,12 @@ function registerIpcHandlers(): void {
     );
     ipcMain.handle("prune-pass-list", (_event, slot: PassSlot, fileIds: number[], which: unknown) =>
         prunePassList(passSlot(slot), fileIds, passWhich(which)),
+    );
+    ipcMain.handle("pass-folder-ruled", (_event, slot: PassSlot, fileIds: number[], which: unknown) =>
+        passFolderRuled(passSlot(slot), fileIds, passWhich(which)),
+    );
+    ipcMain.handle("unanswered-in-folder", (_event, folderRelPath: string, tagId: number) =>
+        unansweredInFolder(folderRelPath, tagId),
     );
     ipcMain.handle("set-pass-no", (_event, fileId: number, tagId: number) =>
         record(`No for ${tagLabel(tagId)} on ${fileLabel(fileId)} (pass)`, () =>

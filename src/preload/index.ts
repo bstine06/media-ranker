@@ -372,6 +372,13 @@ const api = {
         fileIds: number[],
         which: "needs-firm" | "recheck" | "all",
     ): Promise<number[]> => ipcRenderer.invoke("prune-pass-list", slot, fileIds, which),
+    passFolderRuled: (
+        slot: { tagId: number; upperId: number | null },
+        fileIds: number[],
+        which: "needs-firm" | "recheck" | "all",
+    ): Promise<number[]> => ipcRenderer.invoke("pass-folder-ruled", slot, fileIds, which),
+    unansweredInFolder: (folderRelPath: string, tagId: number) =>
+        ipcRenderer.invoke("unanswered-in-folder", folderRelPath, tagId),
     setPassNo: (fileId: number, tagId: number): Promise<void> =>
         ipcRenderer.invoke("set-pass-no", fileId, tagId),
     clearPassNo: (fileId: number, tagId: number): Promise<void> =>

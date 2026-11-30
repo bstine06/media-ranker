@@ -60,6 +60,10 @@ export interface TagRun {
     /** Its card has been reached since it was made or set aside (an
      *  arrival builds the list, or re-checks a set-aside one). */
     arrived: boolean;
+    /** Files a folder no took out of what's ahead: back if it's undone. */
+    dropped?: DbFile[];
+    /** The list's order (file ids) before anything was dropped. */
+    fullOrder?: number[];
 }
 
 export interface PassRun {
@@ -220,6 +224,9 @@ interface PassContextValue {
     pickTag: (tagId: number) => Promise<void>;
     /** Replaces a file's record in the run's lists (e.g. after a turn). */
     replaceFile: (file: DbFile) => void;
+    /** A folder no was added from the file on screen: what it decides
+     *  leaves the lists, that file too. */
+    folderNoAdded: (fileId: number) => Promise<void>;
 }
 
 const noop = () => {};
@@ -237,6 +244,7 @@ const PassContext = createContext<PassContextValue>({
     back: noop,
     pickTag: async () => {},
     replaceFile: noop,
+    folderNoAdded: async () => {},
 });
 
 /** The item at (t, pos), if there is one there. */
@@ -392,6 +400,112 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
         return { ...r, tags, estimates };
     }, []);
 
+    // Where folder noes were added from, so undoing one goes back there.
+    const noSpots = useRef<{ part: number; fileId: number }[]>([]);
+
+    /** What folder noes decide leaves the lists (from your place on; what's
+     *  behind you stays), and what they no longer decide comes back. */
+    const refreshRuled = useCallback(
+        async ({ current, undo = false }: { current: boolean; undo?: boolean }) => {
+            // A step may be loading the next list.
+            for (let i = 0; busy.current && i < 100; i++) await new Promise((r) => setTimeout(r, 20));
+            const start = runRef.current;
+            if (!start || busy.current || start.which === "all" || start.t >= start.tags.length) return;
+            busy.current = true;
+            try {
+                const ruledBy = new Map<number, Set<number>>();
+                for (const tr of start.tags.slice(start.t)) {
+                    if (!tr.files) continue;
+                    const ids = [...tr.files, ...(tr.dropped ?? [])].map((f) => f.id);
+                    const slot = { tagId: tr.tagId, upperId: tr.upperId };
+                    ruledBy.set(tr.id, new Set(await window.api.passFolderRuled(slot, ids, start.which)));
+                }
+                // The run as it is now (a file may have gone meanwhile).
+                const r = runRef.current;
+                if (!r || r.t !== start.t) return;
+                let pos = r.pos;
+                let changed = false;
+                const tags = r.tags.map((tr, i) => {
+                    const ruled = ruledBy.get(tr.id);
+                    if (i < r.t || !tr.files || !ruled) return tr;
+                    const here = i === r.t;
+                    const from = !here ? 0 : r.pos < 0 ? 0 : current ? r.pos : r.pos + 1;
+                    const behind = tr.files.slice(0, from);
+                    const ahead = tr.files.slice(from);
+                    const wasDropped = tr.dropped ?? [];
+                    const back = wasDropped.filter((f) => !ruled.has(f.id));
+                    const gone = ahead.filter((f) => ruled.has(f.id));
+                    if (back.length === 0 && gone.length === 0) return tr;
+                    changed = true;
+                    const fullOrder = tr.fullOrder ?? tr.files.map((f) => f.id);
+                    const at = new Map(fullOrder.map((id, n) => [id, n]));
+                    const inOrder = (files: DbFile[]) =>
+                        back.length === 0
+                            ? files
+                            : [...files].sort((a, b) => (at.get(a.id) ?? 0) - (at.get(b.id) ?? 0));
+                    let files = [...behind, ...inOrder([...ahead.filter((f) => !ruled.has(f.id)), ...back])];
+                    // Undoing the no: back to the file it was added from.
+                    const spot = noSpots.current[noSpots.current.length - 1];
+                    if (undo && here && spot?.part === tr.id && back.some((f) => f.id === spot.fileId)) {
+                        noSpots.current.pop();
+                        files = inOrder(files);
+                        if (runActiveRef.current) pos = files.findIndex((f) => f.id === spot.fileId);
+                    }
+                    return {
+                        ...tr,
+                        files,
+                        fullOrder,
+                        dropped: [...wasDropped.filter((f) => ruled.has(f.id)), ...gone],
+                    };
+                });
+                if (!changed) return;
+                let next: PassRun = { ...r, tags, pos };
+                // Nothing left of this tag from here on: its next stop.
+                if (pos >= 0 && pos >= (tags[r.t].files?.length ?? 0)) {
+                    next = { ...(await arrive(next, r.t + 1)), t: r.t + 1, pos: -1 };
+                }
+                setRun(next);
+            } finally {
+                busy.current = false;
+            }
+        },
+        [arrive, setRun],
+    );
+
+    const folderNoAdded = useCallback(
+        async (fileId: number) => {
+            const r = runRef.current;
+            if (r && r.t < r.tags.length) noSpots.current.push({ part: r.tags[r.t].id, fileId });
+            await refreshRuled({ current: true });
+        },
+        [refreshRuled],
+    );
+
+    // Undoing the no that emptied the rest of a tag: the run has moved on to
+    // the next card, so step back to that tag before its files come back.
+    const stepBackForUndo = useCallback(async (): Promise<void> => {
+        const r = runRef.current;
+        const spot = noSpots.current[noSpots.current.length - 1];
+        if (!r || !spot || !runActiveRef.current || r.pos !== -1 || r.t === 0) return;
+        const prev = r.tags[r.t - 1];
+        const file = prev.dropped?.find((f) => f.id === spot.fileId);
+        if (prev.id !== spot.part || !file) return;
+        const slot = { tagId: prev.tagId, upperId: prev.upperId };
+        if ((await window.api.passFolderRuled(slot, [file.id], r.which)).length > 0) return;
+        if (runRef.current !== r) return;
+        setRun({ ...r, t: r.t - 1, pos: -1 });
+    }, [setRun]);
+
+    useEffect(
+        () =>
+            window.api.onHistoryApplied((a) => {
+                if (a.error || !runRef.current) return;
+                if (a.direction === "redo") void refreshRuled({ current: true });
+                else void stepBackForUndo().then(() => refreshRuled({ current: false, undo: true }));
+            }),
+        [refreshRuled, stepBackForUndo],
+    );
+
     const startNow = useCallback(async () => {
         if (!lobby || lobby.slots.length === 0 || busy.current) return;
         busy.current = true;
@@ -446,7 +560,9 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
         if (!runRef.current) return;
         setLobby(null);
         setRunActive(true);
-    }, []);
+        // Folder noes added meanwhile (in Browse).
+        void refreshRuled({ current: true });
+    }, [refreshRuled]);
     const leaveRun = useCallback(() => setRunActive(false), []);
 
     const forward = useCallback(async () => {
@@ -554,7 +670,7 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
             // back through them); the current file and the rest go last.
             const doneCount = r.pos > 0 ? r.pos : 0;
             const done: TagRun[] =
-                doneCount > 0 ? [{ ...cur, files: files.slice(0, doneCount), arrived: true }] : [];
+                doneCount > 0 ? [{ ...cur, files: files.slice(0, doneCount), arrived: true, dropped: undefined, fullOrder: undefined }] : [];
             const restPart: TagRun = {
                 id: nextId.current++,
                 tagId: cur.tagId,
@@ -562,6 +678,8 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
                 files: cur.files ? files.slice(doneCount) : null,
                 rest: true,
                 arrived: false,
+                dropped: cur.dropped,
+                fullOrder: cur.fullOrder,
             };
             const others = r.tags.filter((_, i) => i > r.t && i !== c);
             const before = [...r.tags.slice(0, r.t), ...done];
@@ -607,8 +725,9 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
             back,
             pickTag,
             replaceFile,
+            folderNoAdded,
         }),
-        [lobby, openLobby, updateLobby, closeLobby, run, runActive, startRun, resumeRun, leaveRun, forward, back, pickTag, replaceFile],
+        [lobby, openLobby, updateLobby, closeLobby, run, runActive, startRun, resumeRun, leaveRun, forward, back, pickTag, replaceFile, folderNoAdded],
     );
     return (
         <PassContext.Provider value={value}>

@@ -118,6 +118,31 @@ export function prunePassList(slot: PassSlot, fileIds: number[], which: PassWhic
     return fileIds.filter((id) => stmt.get(id, ...need.params) !== undefined);
 }
 
+/** Of these files, the ones a folder no takes out of the slot's pass: the
+ *  folder rules out its tag (or one of its pair) and the pass no longer
+ *  keeps the file. None in a full audit. */
+export function passFolderRuled(slot: PassSlot, fileIds: number[], which: PassWhich): number[] {
+    if (which === "all" || fileIds.length === 0) return [];
+    const stmt = getDb().prepare(
+        `SELECT 1 FROM file_folder_noes WHERE file_id = ? AND tag_id IN (?, ?)`,
+    );
+    const ruled = fileIds.filter((id) => stmt.get(id, slot.tagId, slot.upperId ?? slot.tagId) !== undefined);
+    const keep = new Set(prunePassList(slot, ruled, which));
+    return ruled.filter((id) => !keep.has(id));
+}
+
+/** A collection's files with no firm answer for the tag, whatever the
+ *  pass's own scope (a folder no covers them all). */
+export function unansweredInFolder(folderPath: string, tagId: number): DbFile[] {
+    return getDb()
+        .prepare(
+            `SELECT f.* FROM files f JOIN folders d ON d.id = f.folder_id
+             WHERE d.path = ? AND f.status = 'active' AND ${NEEDS_FIRM}
+             ORDER BY f.filename`,
+        )
+        .all(folderPath, tagId, tagId, tagId) as DbFile[];
+}
+
 /** Active files in a scope (the lobby shows it beside the scope). */
 export function countScope(folderPrefixes: string[] | null, filter: FilterNode | null): number {
     const scope = scopeSql(folderPrefixes, filter);

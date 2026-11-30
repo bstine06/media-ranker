@@ -81,3 +81,32 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] Lossy or bigger: one warning first
 [ ] Bake to a new format: the file gets the new extension (clip.webm →
     clip.mp4) and keeps its tags / score; ⌘Z puts the original back
+
+
+3. BLACK VIDEOS + FOLDER NOES IN PASS (2026-11-30)
+--------------------------------------------------
+   Black videos (the player leak)
+[ ] A long Sweep (past where it went black before): videos keep playing,
+    and so do ones seen earlier
+[ ] Nothing blanks by mistake: G and back, hover zoom, Compare picks,
+    replacing / baking a video, switching views and back; sound still works
+[ ] Pass with two short tags sharing files: stepping across the tag card
+    and back, no black tile
+   N in a pass
+[ ] Each file shows its collection (icon + name) at the top right
+[ ] N opens the collection's unanswered files (stills), over the lane;
+    Esc backs out with nothing changed (in full screen too)
+[ ] N again, nothing to lose: applied at once, a note says how many files
+    were answered, the collection's files ahead are gone
+[ ] 1 still goes back through the files already passed
+[ ] ⌘Z: the files come back, and you're on the file you pressed N on
+    (also when the no had emptied the rest of the tag)
+[ ] Files with the tag: red and first in the grid; N again asks with
+    Confirm / Cancel / Manage
+[ ] A file outside any collection, or a no already there: violet flash
+    and the reason
+[ ] A pair: N is the lower tag, ⇧N the upper; a file stays while the
+    other tag still needs an answer
+[ ] Full audit: the no applies, no files leave
+[ ] A folder no added in Browse mid-pass: Resume leaves its files out
+[ ] Browse's folder panel: adding a folder no works as before
