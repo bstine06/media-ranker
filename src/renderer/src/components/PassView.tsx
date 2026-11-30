@@ -40,6 +40,10 @@ export default function PassView({
         [],
     );
 
+    // The same over a pass's look at a collection (N): that one closes it.
+    const [peekFile, setPeekFile] = useState<{ close: () => void } | null>(null);
+    const onPeekFile = useCallback((close: (() => void) | null) => setPeekFile(close && { close }), []);
+
     // Leaving the view parks the run; coming back opens the lobby.
     useEffect(() => {
         if (!active) {
@@ -74,8 +78,8 @@ export default function PassView({
         immersive,
         setImmersive,
         pickingRef,
-        inspected: !!inspect,
-        closeInspected,
+        inspected: !!inspect || !!peekFile,
+        closeInspected: peekFile?.close ?? closeInspected,
     });
 
     const running = !!run && runActive && !lobby;
@@ -94,6 +98,9 @@ export default function PassView({
                         rootPath={rootPath}
                         onInspect={openInspected}
                         onCompare={toCompare}
+                        setView={setView}
+                        peekFileOpen={!!peekFile}
+                        onPeekFile={onPeekFile}
                         liftFade={liftFade}
                     />
                 </div>

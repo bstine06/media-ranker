@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useHistoryVersion } from "@renderer/hooks/useHistoryVersion";
-import type { DbFile, DbTag, DbTagWithCategory } from "@renderer/shared/types/types";
+import type { DbFile, DbTag, DbTagWithCategory, View } from "@renderer/shared/types/types";
 import {
     usePass,
     itemAt,
@@ -27,7 +27,7 @@ import { useFileTags, publishFileTags } from "@renderer/hooks/useFileTags";
 import { isTyping } from "@renderer/lib/keys";
 import { PointerLabel, MediaFlash } from "./TagPointer";
 import { measureAspect } from "./lane";
-import { MediaSpot } from "@renderer/media/MediaLayer";
+import { MediaScope, MediaSpot } from "@renderer/media/MediaLayer";
 import { Liftable } from "@renderer/media/Liftable";
 import { INSPECT_OUT_MS } from "@renderer/lib/inspect";
 import { turnedAspect } from "@renderer/lib/turn";
@@ -35,7 +35,7 @@ import { TagPill } from "./TagPill";
 import { CollectionChip } from "./ScopeSummary";
 import { RichText } from "./InlineRefs";
 import ThumbnailImage from "@renderer/shared/components/ThumbnailImage";
-import FolderNoPeek, { type PeekData } from "./FolderNoPeek";
+import FolderNoPeek, { loadPeek, type PeekData } from "./FolderNoPeek";
 import { usePendingChange } from "@renderer/contexts/PendingChangeContext";
 import { folderNoChange } from "@renderer/lib/folderNoChange";
 import { plural } from "@renderer/lib/pending";
@@ -75,14 +75,22 @@ const itemKey = (run: Run, it: PassItem) =>
           : `file-${run.tags[it.t].tagId}-${it.file.id}`;
 
 export default function PassRun({
-    active,
+    active: showing,
     rootPath,
+    setView,
+    peekFileOpen,
+    onPeekFile,
     onInspect,
     onCompare,
     liftFade,
 }: {
     active: boolean;
     rootPath: string;
+    setView: (view: View) => void;
+    /** A file is open over the look at a collection (N). */
+    peekFileOpen: boolean;
+    /** One opened (and how to close it), or it's gone (null). */
+    onPeekFile: (close: (() => void) | null) => void;
     onInspect: (file: DbFile) => void;
     onCompare: (file: DbFile) => void;
     /** A file view is up over the run: its pieces on the current tile (the
@@ -93,6 +101,9 @@ export default function PassRun({
     const { tagMap, refreshTags } = useTags();
     const { requestChange } = usePendingChange();
     const { setTarget, clearTarget, setPassMode, pickingRef, picking } = useTagPointer();
+    // A file open over the look at a collection: the run's keys and pointer
+    // are off, as under its own file view.
+    const active = showing && !peekFileOpen;
     useTagPointerSurface(active);
     const cursorClass = usePointerCursorClass(active);
 
@@ -489,17 +500,12 @@ export default function PassRun({
                 if (!folder) return refuse("This file isn't in a collection");
                 const noes = await window.api.getFolderNoes(folder);
                 if (noes.some((x) => x.id === t.id)) return refuse(`«${folder}» already has a no for "${t.name}"`);
-                const preview = await window.api.previewFolderNo(folder, t.name);
-                if ("error" in preview) return refuse(preview.error);
-                const loses = new Set((preview.affected ?? []).map((a) => a.fileId));
-                const [losing, open] = await Promise.all([
-                    window.api.getFilesByIds([...loses]),
-                    window.api.unansweredInFolder(folder, t.id),
-                ]);
+                const found = await loadPeek(folder, t);
+                if ("error" in found) return refuse(found.error);
                 // Stepped on while it loaded: not this file's any more.
                 if (state.current.currentKey !== key) return;
                 peekFrom.current = file.id;
-                setPeek({ folder, tag: t, upper, preview, losing, unanswered: open.filter((f) => !loses.has(f.id)) });
+                setPeek({ folder, tag: t, upper, ...found });
             } catch (err) {
                 console.error("Couldn't look at the collection:", err);
             } finally {
@@ -510,7 +516,10 @@ export default function PassRun({
     );
     const applyPeek = useCallback(async () => {
         const p = peek;
-        const from = peekFrom.current;
+        // The file on screen (the one it was opened on may have been deleted
+        // from its file view).
+        const now = state.current.current;
+        const from = now?.kind === "file" ? now.file.id : peekFrom.current;
         if (!p || from == null) return;
         setPeek(null);
         const commit = async () => {
@@ -538,9 +547,43 @@ export default function PassRun({
     runFiles.current = run?.tags[run.t]?.files?.map((f) => f.id) ?? [];
     // Gone from the screen, or an undo under it: no longer what it showed.
     useEffect(() => {
-        if (!active) setPeek(null);
-    }, [active]);
-    useEffect(() => setPeek(null), [historyVersion, currentKey]);
+        if (!showing) setPeek(null);
+    }, [showing]);
+    // With a file open over it, it waits: brought up to date on closing.
+    const peekFileOpenRef = useRef(peekFileOpen);
+    peekFileOpenRef.current = peekFileOpen;
+    useEffect(() => {
+        if (!peekFileOpenRef.current) setPeek(null);
+    }, [currentKey]);
+    const peekRef = useRef(peek);
+    peekRef.current = peek;
+    // As things are now (a file tagged, moved, deleted…). False: there's
+    // nothing to ask any more (the folder has the no, or is gone).
+    const refreshPeek = useCallback(async (): Promise<boolean> => {
+        const p = peekRef.current;
+        if (!p) return false;
+        try {
+            const noes = await window.api.getFolderNoes(p.folder);
+            if (noes.some((x) => x.id === p.tag.id)) return false;
+            const fresh = await loadPeek(p.folder, p.tag);
+            if ("error" in fresh) return false;
+            setPeek((now) => now && { ...now, ...fresh });
+            for (const id of new Set([tagId, upperId])) {
+                if (id != null) void loadNoes(id, runFiles.current);
+            }
+            return true;
+        } catch (err) {
+            console.error("Couldn't look at the collection again:", err);
+            return false;
+        }
+    }, [tagId, upperId, loadNoes]);
+    useEffect(() => {
+        if (!peekRef.current || peekFileOpenRef.current) return;
+        void refreshPeek().then((ok) => {
+            if (!ok) setPeek(null);
+        });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [historyVersion]);
 
     // ── Keys ──
     const state = useRef({ current, tagId, tagged: !!onFile, upperTag, upperTagged: !!onFileUpper, currentKey });
@@ -781,7 +824,23 @@ export default function PassRun({
                         </div>
                     </div>
                 )}
-                {peek && <FolderNoPeek data={peek} onApply={() => void applyPeek()} onClose={() => setPeek(null)} />}
+                {/* A view of its own to the media layer: its players (hover
+                    zoom, file view) are never taken from the lane. */}
+                {peek && (
+                    <MediaScope name="pass-peek">
+                        <FolderNoPeek
+                            data={peek}
+                            active={showing}
+                            rootPath={rootPath}
+                            setView={setView}
+                            onCompare={onCompare}
+                            onRefresh={refreshPeek}
+                            onFileView={onPeekFile}
+                            onApply={() => void applyPeek()}
+                            onClose={() => setPeek(null)}
+                        />
+                    </MediaScope>
+                )}
 
                 {/* The strip: tag, place, keys, and the run's progress */}
                 <div

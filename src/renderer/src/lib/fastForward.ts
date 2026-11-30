@@ -21,7 +21,7 @@ function install(): void {
     installed = true;
     window.addEventListener("keydown", (e) => {
         if (e.code !== "Digit4" || e.repeat || e.metaKey || e.ctrlKey || e.altKey || isTyping()) return;
-        if (document.querySelector("[data-modal]")) return;
+        if (document.querySelector('[data-modal]:not([data-modal="peek"])')) return;
         set(true);
     });
     window.addEventListener("keyup", (e) => {

@@ -96,7 +96,7 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] Each file shows its collection (icon + name) at the top right
 [ ] N opens the collection's unanswered files (stills), over the lane;
     Esc backs out with nothing changed (in full screen too)
-[ ] N again, nothing to lose: applied at once, a note says how many files
+[y] N again, nothing to lose: applied at once, a note says how many files
     were answered, the collection's files ahead are gone
 [ ] 1 still goes back through the files already passed
 [ ] ⌘Z: the files come back, and you're on the file you pressed N on
@@ -110,3 +110,17 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] Full audit: the no applies, no files leave
 [ ] A folder no added in Browse mid-pass: Resume leaves its files out
 [ ] Browse's folder panel: adding a folder no works as before
+   N's preview: whole pictures, hover zoom, file view
+[ ] Thumbnails show whole pictures (tall, wide, turned, cropped), in rows
+[ ] Hover zoom plays, with sound; Q / E, P, hold 4 and Z work; the pass's
+    own video behind is still fine after Esc
+[ ] G opens the file under the mouse, growing from its zoom or thumbnail;
+    1 / 3 step through the preview's files; G, Esc or Back shrinks it back
+    (fades if its thumbnail is gone or scrolled out of sight)
+[ ] N does nothing while a file is open; full screen stays on
+[ ] Tag a file yes in there: after closing it's first, outlined red, with
+    the "Will remove" line; N then asks before removing anything
+[ ] Mark one no, move one, delete one: each has left the list on closing,
+    the count is right, and the scroll stayed put
+[ ] ⌘Z in the file view: the preview is right on closing
+[ ] ⇧N's preview (a pair's upper tag): all the same

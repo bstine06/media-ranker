@@ -555,7 +555,7 @@ export function MediaPlayer({
         if (!live) return;
         const onKey = (e: KeyboardEvent) => {
             if (e.metaKey || e.ctrlKey || e.altKey || isTyping()) return;
-            if (document.querySelector("[data-modal]")) return;
+            if (document.querySelector('[data-modal]:not([data-modal="peek"])')) return;
             // P play / pause, Q / ← back, E / → forward (lib/keys.ts); hold 4
             // fast-forward (lib/fastForward).
             if (e.code === "KeyP") {
