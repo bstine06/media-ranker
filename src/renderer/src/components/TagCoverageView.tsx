@@ -15,7 +15,7 @@ import { useFolders } from "@renderer/contexts/FolderContext";
 import { filterKey } from "@renderer/lib/tagFilters";
 import { ScopeSummary } from "./ScopeSummary";
 import { TagRef } from "./InlineRefs";
-import { inTagPointer } from "@renderer/contexts/TagPointerContext";
+import { fullCoverage } from "@renderer/lib/fullCoverage";
 import { PendingState, usePendingChange } from "@renderer/contexts/PendingChangeContext";
 
 // Tag coverage: how much of the library has been checked for each tag.
@@ -238,9 +238,9 @@ export default function TagCoverageView({
         // (What's left is what isn't checked.)
         const of = (r: Row) => (sort.by === "left" ? -r.checked : r[sort.by]);
         rows.sort((a, b) => dir * (of(a) - of(b)) || a.tag.name.localeCompare(b.tag.name));
-        const swept = rows.filter((r) => inTagPointer(r.tag));
-        const off = rows.filter((r) => !inTagPointer(r.tag));
-        // Total: every checked file/tag pair over every pair, tag pointer
+        const swept = rows.filter((r) => fullCoverage(r.tag));
+        const off = rows.filter((r) => !fullCoverage(r.tag));
+        // Total: every checked file/tag pair over every pair, full coverage
         // tags only (the average of their shares).
         const checked = swept.reduce((s, r) => s + r.checked, 0);
         const yes = swept.reduce((s, r) => s + r.yes, 0);
@@ -341,7 +341,7 @@ export default function TagCoverageView({
                     className="mt-2 h-2"
                 />
                 <p className="mt-2 text-[11px] text-neutral-600 tabular-nums">
-                    {num(swept.length)} tag{swept.length === 1 ? "" : "s"} in the tag pointer ×{" "}
+                    {num(swept.length)} tag{swept.length === 1 ? "" : "s"} with full coverage on ×{" "}
                     {num(files)} file{files === 1 ? "" : "s"}
                 </p>
             </div>
@@ -361,7 +361,7 @@ export default function TagCoverageView({
                 </div>
 
                 {swept.length === 0 && (
-                    <p className="px-2 py-2 text-xs text-neutral-600">No tags are on in the tag pointer.</p>
+                    <p className="px-2 py-2 text-xs text-neutral-600">No tags have full coverage on.</p>
                 )}
                 {swept.map(renderRow)}
 
@@ -369,7 +369,7 @@ export default function TagCoverageView({
                     <>
                         <div className="mt-5 px-2 pb-1 flex items-baseline gap-2 border-b border-neutral-800">
                             <span className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500">
-                                Off in the tag pointer
+                                Full coverage off
                             </span>
                             <span className="text-[11px] text-neutral-600">
                                 Not counted in the library total

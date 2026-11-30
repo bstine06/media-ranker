@@ -250,3 +250,15 @@ Tick each box as you go. Note anything odd next to the item.
    Coverage
 [ ] Bars: white tagged, red no, dark not checked; hover shows the numbers
 [ ] %, Tagged, No and Not checked sort; again flips. By No: red moves left
+
+
+8. FULL COVERAGE SWITCH (2026-11-30)
+------------------------------------
+(Takes the place of Tag Manager's "Tag pointer" switch; choices carry over.)
+[ ] Tags with it off (or their category's): never on the lobby's cards, as
+    the next tag, as a suggested pair, or random; not in "answers to go"
+    or Coverage's total (listed at its bottom)
+[ ] They're in the pointer's search, history, Tab+1 and Tab+2, and can be
+    picked for your own pass
+[ ] Tab+3 is gone (does nothing)
+[ ] Every other tag at 100% here: "Everything here is covered"

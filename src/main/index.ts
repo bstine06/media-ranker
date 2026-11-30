@@ -1648,14 +1648,14 @@ function registerIpcHandlers(): void {
         return row?.name ?? "a category";
     };
     ipcMain.handle("set-tag-sweep", (_event, tagId: number, on: boolean) =>
-        record(`${on ? "Offered" : "Stopped offering"} ${tagLabel(tagId)} in the tag pointer`, () =>
+        record(`Full coverage ${on ? "on" : "off"} for ${tagLabel(tagId)}`, () =>
             setTagSweep(tagId, on),
         ),
     );
     ipcMain.handle(
         "set-category-tags-sweep",
         (_event, categoryId: number, on: boolean) =>
-            record(`${on ? "Offered" : "Stopped offering"} ${categoryLabel(categoryId)} tags in the tag pointer`, () =>
+            record(`Full coverage ${on ? "on" : "off"} for ${categoryLabel(categoryId)} tags`, () =>
                 setCategoryTagsSweep(categoryId, on),
             ),
     );
@@ -1753,7 +1753,7 @@ function registerIpcHandlers(): void {
                 updates.name && updates.name.trim() !== before
                     ? `Renamed category ${before} to ${updates.name.trim()}`
                     : updates.sweep != null && Object.keys(updates).length === 1
-                      ? `${updates.sweep ? "Offered" : "Stopped offering"} ${before} in the tag pointer`
+                      ? `Full coverage ${updates.sweep ? "on" : "off"} for ${before}`
                       : `Edited category ${before}`,
                 () => updateTagCategory(id, updates),
             );

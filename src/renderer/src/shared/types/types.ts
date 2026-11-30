@@ -63,7 +63,7 @@ export interface DbTag {
     category_id: number | null;
     /** Position within its category (Tag Manager, quick tags). */
     order_index: number;
-    /** 1: offered in Sweep (if its category is too). */
+    /** 1: meant for full coverage (if its category is too). */
     sweep: number;
     /** On a file's (or folder's) tag list: it comes from the file's folder
      *  or is implied by another tag, so it can only be removed at its source. */
@@ -147,7 +147,7 @@ export interface DbTagCategory {
     color: string;
     icon: string;
     order_index: number;
-    /** 1: its tags can be offered in Sweep (0 overrides theirs). */
+    /** 1: its tags can be meant for full coverage (0 overrides theirs). */
     sweep: number;
 }
 

@@ -1,4 +1,5 @@
 import type { DbTagWithCategory, FilterNode, TagCoverageRaw } from "@renderer/shared/types/types";
+import { fullCoverage } from "./fullCoverage";
 
 // What a pass suggests: the three kinds of tag to work on (the lobby's
 // cards, and what comes next in a suggested run), and a second tag to answer
@@ -26,10 +27,11 @@ export interface TagLeft {
     libraryYes: number;
 }
 
+/** (Only the tags meant for full coverage.) */
 export function tagLefts(tags: Iterable<DbTagWithCategory>, here: TagCoverageRaw, library: TagCoverageRaw): TagLeft[] {
     const hereBy = new Map(here.tags.map((t) => [t.tagId, t]));
     const libraryBy = new Map(library.tags.map((t) => [t.tagId, t]));
-    return [...tags].map((tag) => {
+    return [...tags].filter(fullCoverage).map((tag) => {
         const h = hereBy.get(tag.id);
         const l = libraryBy.get(tag.id);
         return {
@@ -68,11 +70,18 @@ export async function findPartner(
     tagId: number,
     tagMap: Map<number, DbTagWithCategory>,
 ): Promise<{ tagId: number; shared: number } | null> {
-    const related = (await window.api.getRelatedTags(tagId)).map((r) => r.id).slice(0, TRIES);
+    const meant = (id: number) => {
+        const t = tagMap.get(id);
+        return !!t && fullCoverage(t);
+    };
+    const related = (await window.api.getRelatedTags(tagId))
+        .map((r) => r.id)
+        .filter(meant)
+        .slice(0, TRIES);
     const category = tagMap.get(tagId)?.category_id;
     const same =
         category == null
             ? []
-            : [...tagMap.values()].filter((t) => t.category_id === category && !related.includes(t.id)).map((t) => t.id);
+            : [...tagMap.values()].filter((t) => t.category_id === category && meant(t.id) && !related.includes(t.id)).map((t) => t.id);
     return window.api.findPassPartner(scope.folderPrefixes, scope.filter, tagId, [...related, ...same.slice(0, TRIES)]);
 }

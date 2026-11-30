@@ -1,7 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import type { DbTag, DbTagWithCategory } from "@renderer/shared/types/types";
 import {
-    SEARCH_CARD,
     useTagPointer,
     type MediaFlashState,
 } from "@renderer/contexts/TagPointerContext";
@@ -105,7 +104,6 @@ export function PointerLabel({
         closePicker,
         query,
         searchMode,
-        setSearchMode,
         highlight,
         setHighlight,
         matches,
@@ -170,15 +168,13 @@ export function PointerLabel({
                     </div>
                 )}
                 <div className={`relative flex flex-col items-stretch ${upper && !picking ? "mt-1" : "mt-2"}`}>
-                    {/* Held + 1 / 2 / 3: which list is showing. Hidden when 3's
-                        results open upward, over where it sits. */}
-                    {picking && listMode && !(listMode === "excluded" && searchMode && resultsAbove) && (
+                    {/* Held + 1 / 2: which list is showing. */}
+                    {picking && listMode && (
                         <div className="pointer-events-none absolute bottom-full left-1/2 mb-[62px] flex -translate-x-1/2 gap-1 whitespace-nowrap rounded-full bg-black/80 px-2 py-0.5 text-[10px] shadow">
                             {(
                                 [
                                     ["category", "1 same category"],
                                     ["related", "2 related"],
-                                    ["excluded", "3 excluded"],
                                 ] as const
                             ).map(([m, label]) => (
                                 <span
@@ -198,9 +194,7 @@ export function PointerLabel({
                             className="pointer-events-none absolute left-1/2 top-0 min-w-[5rem] whitespace-nowrap rounded-full bg-neutral-900 px-3 py-1 text-xs text-neutral-400 shadow-lg"
                             style={stackSlotStyle(1)}
                         >
-                            {listMode === "excluded"
-                                ? "No tags are excluded from the tag pointer"
-                                : listMode === "category"
+                            {listMode === "category"
                                   ? "No other tags in this category"
                                   : related === null
                                     ? "Finding related tags…"
@@ -216,22 +210,18 @@ export function PointerLabel({
                             const slot = i - (inList ? listIndex : cursor);
                             if (slot < -STACK_SHOWN - 1 || slot > STACK_SHOWN + 1) return null;
                             const isCurrent =
-                                i === 0 && listMode !== "excluded" && tag != null && t.id === tag.id;
-                            const isSearchCard = t.id === SEARCH_CARD.id;
+                                i === 0 && tag != null && t.id === tag.id;
                             return (
                                 <div
                                     key={t.id}
                                     onMouseDown={(e) => {
                                         e.preventDefault();
                                         e.stopPropagation();
-                                        // The current one just lets go; "search…" waits for typing.
-                                        if (isSearchCard) setSearchMode(true);
-                                        else closePicker(isCurrent ? undefined : t);
+                                        // The current one just lets go.
+                                        closePicker(isCurrent ? undefined : t);
                                     }}
                                     title={
-                                        isSearchCard
-                                            ? "Type to search tags not offered in the tag pointer"
-                                            : isCurrent
+                                        isCurrent
                                               ? "Keep this tag"
                                               : inList
                                                 ? "Use this tag"
@@ -260,13 +250,7 @@ export function PointerLabel({
                                             {t.category.icon}
                                         </span>
                                     )}
-                                    {isSearchCard ? (
-                                        <span className="text-neutral-500">search…</span>
-                                    ) : isCurrent && onFile ? (
-                                        `✓ ${t.name}`
-                                    ) : (
-                                        t.name
-                                    )}
+                                    {isCurrent && onFile ? `✓ ${t.name}` : t.name}
                                 </div>
                             );
                         })}
@@ -295,9 +279,6 @@ export function PointerLabel({
                         {picking && searchMode ? (
                             // What's typed, live (the pill is the search).
                             <span className="relative flex items-center">
-                                {!query && listMode === "excluded" && (
-                                    <span className="text-neutral-500">excluded tags…</span>
-                                )}
                                 <span className="whitespace-pre">{query}</span>
                                 <span className="ml-0.5 inline-block h-3.5 w-px animate-pulse bg-neutral-200" />
                             </span>
@@ -354,7 +335,7 @@ export function PointerLabel({
             </div>
 
             {/* Suggestions, while something's typed */}
-            {picking && searchMode && (query || listMode === "excluded") && (
+            {picking && searchMode && query && (
                 <div
                     className={`pointer-events-auto absolute left-1/2 min-w-[12rem] -translate-x-1/2 overflow-hidden rounded-md border border-neutral-700 bg-neutral-950/95 text-xs shadow-xl backdrop-blur ${
                         resultsAbove ? "bottom-full mb-2" : "top-full mt-2"
@@ -382,9 +363,7 @@ export function PointerLabel({
                         ))
                     ) : (
                         <div className="px-3 py-2 text-neutral-500">
-                            {listMode === "excluded" && !query
-                                ? "No tags are excluded from the tag pointer"
-                                : "No tags match"}
+                            No tags match
                         </div>
                     )}
                 </div>

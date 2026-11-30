@@ -288,11 +288,12 @@ function CategoryEditor({
                         <div className="flex items-start justify-between gap-4">
                             <div className="flex flex-col gap-0.5">
                                 <label className="text-[11px] font-medium uppercase tracking-wider text-neutral-500">
-                                    Tag pointer
+                                    Full coverage
                                 </label>
                                 <p className="text-[11px] text-neutral-600">
-                                    Offer this category's tags in the tag pointer (its tag list and
-                                    random picks). Off overrides each tag's own setting.
+                                    Every file should get an answer for this category's tags. Off: never
+                                    random or suggested, and not counted in coverage. Off overrides each
+                                    tag's own setting.
                                 </p>
                             </div>
                             <OnOff
@@ -656,12 +657,12 @@ function TagEditor({
                     <div className="flex items-start justify-between gap-4">
                         <div className="flex flex-col gap-0.5">
                             <label className="text-[11px] font-medium uppercase tracking-wider text-neutral-500">
-                                Tag pointer
+                                Full coverage
                             </label>
                             <p className="text-[11px] text-neutral-600">
                                 {locked
-                                    ? `Can't be changed: its category "${category!.name}" is off in the tag pointer. Turn the category on to choose for this tag.`
-                                    : "Offer this tag in the tag pointer (its tag list and random picks)."}
+                                    ? `Can't be changed: its category "${category!.name}" has full coverage off. Turn it on there to choose for this tag.`
+                                    : "Every file should get an answer for this tag. Off: never random or suggested, and not counted in coverage."}
                             </p>
                         </div>
                         <OnOff

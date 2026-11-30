@@ -12,6 +12,7 @@ import { useTags } from "./TagsContext";
 import { useSettings } from "./SettingsContext";
 import { publishFileTags } from "@renderer/hooks/useFileTags";
 import { isTyping } from "@renderer/lib/keys";
+import { fullCoverage } from "@renderer/lib/fullCoverage";
 import { byTagOrder } from "@renderer/lib/tagGroups";
 
 // The tag pointer: one tag carried on the cursor wherever it's over media
@@ -20,18 +21,13 @@ import { byTagOrder } from "@renderer/lib/tagGroups";
 //   Space  toggle the tag on the file under the pointer
 //   Tab / T (or right click on media)  hold: the picker. Tab steps back
 //     through earlier tags, Shift+Tab forward, Space picks; or type to
-//     search. Tab (or T) held + 1 / 2 / 3: same category / related / not
-//     offered. Esc (or right click) lets go.
+//     search. Tab (or T) held + 1 / 2: same category / related.
+//     Esc (or right click) lets go.
 //   `  new random tag, in the picker too until something's typed (and, with Random on, a new one every interval)
 //   H  put the pointer away (no pointer, nothing counted) / bring it back
 // Coverage: while a tag is up, time a file is really looked at with it
 // counts toward a "no" (see sweep coverage). Only Sweep counts it (its lanes
 // report their own time); the other views count nothing.
-
-/** Offered in the tag pointer: on itself, and its category (if any) too. */
-export function inTagPointer(t: DbTagWithCategory): boolean {
-    return !!t.sweep && (!t.category || !!t.category.sweep);
-}
 
 export type FlashKind = "on" | "already" | "denied";
 
@@ -51,16 +47,15 @@ export interface PointerTarget {
     pointAt?: { x: number; y: number };
 }
 
-type ListMode = "category" | "related" | "excluded";
+type ListMode = "category" | "related";
 
 /** Stepping through the history rolodex, resting this long (ms) on an
  *  earlier tag picks it (Space picks at once). So Tab, Tab goes back to
  *  the previous tag. */
 const HISTORY_PICK_MS = 2000;
-/** The same in the Tab + 1 / 2 / 3 lists. */
+/** The same in the Tab + 1 / 2 lists. */
 const LIST_PICK_MS = HISTORY_PICK_MS;
-/** Tab+3's front card: "search…" (typing there searches the excluded tags). */
-export const SEARCH_CARD = { id: -1, name: "search…" } as DbTagWithCategory;
+
 
 /** Coverage: time seen is saved this often (and on tag change, leaving or
  *  the window losing focus). */
@@ -150,9 +145,6 @@ interface TagPointerValue {
     enabled: boolean;
     /** The tag being carried (null: none picked). */
     tag: DbTagWithCategory | null;
-    /** Tags offered in the pointer, and the rest (Tab+3 reaches them). */
-    offeredTags: DbTagWithCategory[];
-    excludedTags: DbTagWithCategory[];
     /** H: put away. No pointer drawn, nothing counted, nothing tagged, no
      *  rerolls (random pauses). Tab / T / right click bring it back. */
     hidden: boolean;
@@ -327,11 +319,11 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
         sweepInterval,
     } = useSettings();
 
-    const offeredTags = useMemo(() => everyTag.filter(inTagPointer), [everyTag]);
-    const excludedTags = useMemo(() => everyTag.filter((t) => !inTagPointer(t)), [everyTag]);
+    // Random only lands on tags meant for full coverage; any tag can be picked.
+    const randomTags = useMemo(() => everyTag.filter(fullCoverage), [everyTag]);
 
     // A running pass: its tag is carried instead of Sweep's, and there's
-    // no picker, no randomness (no `, no rerolls), no H, no Tab+1/2/3.
+    // no picker, no randomness (no `, no rerolls), no H, no Tab+1/2.
     const [passMode, setPassModeState] = useState<PassPointer | null>(null);
     const passRef = useRef<PassPointer | null>(null);
     passRef.current = passMode;
@@ -404,7 +396,7 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
     const [rollSeq, setRollSeq] = useState(0);
     const reroll = useCallback(() => {
         if (passRef.current) return;
-        const pool = offeredTags.filter((t) => t.id !== sweepTagId);
+        const pool = randomTags.filter((t) => t.id !== sweepTagId);
         if (pool.length === 0) return;
         // A full countdown, also from the open picker (which paused it).
         pausedLeft.current = null;
@@ -412,12 +404,12 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
         setSweepTagId(pool[Math.floor(Math.random() * pool.length)].id);
         setRolledAt(Date.now());
         setRollSeq((n) => n + 1);
-    }, [offeredTags, sweepTagId, setSweepTagId]);
+    }, [randomTags, sweepTagId, setSweepTagId]);
 
     // Random on with nothing (or a deleted tag) to carry: pick one now.
     useEffect(() => {
-        if (sweepRandom && !passMode && !tag && offeredTags.length > 0) reroll();
-    }, [sweepRandom, passMode, tag, offeredTags.length, reroll]);
+        if (sweepRandom && !passMode && !tag && randomTags.length > 0) reroll();
+    }, [sweepRandom, passMode, tag, randomTags.length, reroll]);
 
     // Random toggled or the interval changed: count from now.
     const firstRandom = useRef(true);
@@ -475,7 +467,7 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
         for (let i = h.length - 1; i >= 0 && out.length < 50; i--) {
             if (seenIds.has(h[i])) continue;
             seenIds.add(h[i]);
-            // Any tag still there, including one picked through Tab+3.
+            // Any tag still there.
             const t = tagMap.get(h[i]);
             if (t) out.push(t);
         }
@@ -490,7 +482,7 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
     const shownTag = useRef(tag);
     const firstRoll = useRef(rollSeq);
     useEffect(() => {
-        if (rollSeq === firstRoll.current || offeredTags.length < 2) return;
+        if (rollSeq === firstRoll.current || randomTags.length < 2) return;
         setRollFrom(shownTag.current);
         const steps = [40, 45, 50, 60, 70, 85, 105, 130, 160];
         const timers: ReturnType<typeof setTimeout>[] = [];
@@ -499,7 +491,7 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
             at += delay;
             timers.push(
                 setTimeout(
-                    () => setRolling(offeredTags[Math.floor(Math.random() * offeredTags.length)]),
+                    () => setRolling(randomTags[Math.floor(Math.random() * randomTags.length)]),
                     at - delay,
                 ),
             );
@@ -574,7 +566,7 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
     }, [toggleTagOn]);
 
     // ── Picker ───────────────────────────────────────────────────────────
-    // Typing replaces the pill's text, searching the offered tags
+    // Typing replaces the pill's text, searching every tag
     // (forgiving small typos), with suggestions (8 at most): Tab or ↓
     // steps down, round to the top after the last, Shift+Tab or ↑ up; Enter,
     // two spaces in a row or a click picks (one space types). Before typing, the history rolodex: Tab back,
@@ -590,14 +582,14 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
     const stack = useMemo(() => (tag ? [tag, ...pastTags] : pastTags), [tag, pastTags]);
     // Holding Tab (or T), a digit opens a list, a rolodex of its own that
     // stays open: 1 the current tag's category, 2 tags often on the same
-    // files, 3 the tags not offered (with a "search…" card). In it, Tab /
+    // files. In it, Tab /
     // Shift+Tab move, resting on a tag or Space picks, Esc leaves as it was.
     const [listMode, setListMode] = useState<ListMode | null>(null);
     const listModeRef = useRef<ListMode | null>(null);
     listModeRef.current = listMode;
     const [listIndex, setListIndex] = useState(0);
     // Hold keys down right now (Tab, or the T that opened it): with one
-    // held, 1 / 2 / 3 open the lists.
+    // held, 1 / 2 open the lists.
     const heldKeys = useRef(new Set<string>());
     // Resting on an earlier tag in the rolodex picks it when this fires.
     const doubleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -617,25 +609,19 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
         setPickFill(null);
     }, []);
     // 1: the current tag's category (no category: the other uncategorized
-    // tags), in Tag Manager order, starting after the current tag. A tag
-    // that isn't offered (picked through Tab+3) gets its whole category,
-    // excluded ones too: often the category itself is excluded.
+    // tags), in Tag Manager order, starting after the current tag.
     const categoryList = useMemo(() => {
         if (!tag) return [];
-        const offered = offeredTags.some((t) => t.id === tag.id);
-        const pool = offered ? offeredTags : [...offeredTags, ...excludedTags];
-        const same = pool
+        const same = [...everyTag]
             .filter((t) => (t.category_id ?? null) === (tag.category_id ?? null))
             .sort(byTagOrder);
         const at = same.findIndex((t) => t.id === tag.id);
         const from = at >= 0 ? [...same.slice(at + 1), ...same.slice(0, at)] : same;
         return from.filter((t) => t.id !== tag.id);
-    }, [tag, offeredTags, excludedTags]);
+    }, [tag, everyTag]);
     // Fetched when the picker opens: tag ids most often on the same files as
-    // the current tag (null while loading), and every tag by how many files
-    // have it.
+    // the current tag (null while loading).
     const [relatedIds, setRelatedIds] = useState<number[] | null>(null);
-    const [usageIds, setUsageIds] = useState<number[]>([]);
     useEffect(() => {
         if (!picking) return;
         let stale = false;
@@ -645,56 +631,28 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
                 if (!stale) setRelatedIds(rows.map((r) => r.id).filter((id) => id !== tag.id));
             });
         }
-        window.api.getMostUsedTags().then((rows) => {
-            if (!stale) setUsageIds(rows.map((r) => r.id));
-        });
         return () => {
             stale = true;
         };
     }, [picking, tag]);
-    // 2: the related ones that are offered.
+    // 2: the related ones.
     const related = useMemo(() => {
         if (relatedIds === null) return null;
-        const offered = new Map(offeredTags.map((t) => [t.id, t]));
         return relatedIds
-            .map((id) => offered.get(id))
+            .map((id) => tagMap.get(id))
             .filter((t): t is DbTagWithCategory => !!t)
             .slice(0, 30);
-    }, [relatedIds, offeredTags]);
-    // 3: the excluded ones, related to the current tag first, then the most
-    // used, then the rest alphabetically.
-    const excludedRanked = useMemo(() => {
-        const rank = new Map<number, number>();
-        (relatedIds ?? []).forEach((id, i) => rank.set(id, i));
-        const used = new Map<number, number>();
-        usageIds.forEach((id, i) => used.set(id, i));
-        return [...excludedTags].sort((a, b) => {
-            const ra = rank.get(a.id) ?? Infinity;
-            const rb = rank.get(b.id) ?? Infinity;
-            if (ra !== rb) return ra - rb;
-            const ua = used.get(a.id) ?? Infinity;
-            const ub = used.get(b.id) ?? Infinity;
-            if (ua !== ub) return ua - ub;
-            return a.name.localeCompare(b.name);
-        });
-    }, [excludedTags, relatedIds, usageIds]);
+    }, [relatedIds, tagMap]);
     // Like the history rolodex, the current tag stays in front (0) and the
-    // list rises behind it. Tab+3 the same way, with a "search…" card in
-    // front of the excluded tags; typing there searches them.
+    // list rises behind it.
     const listItems = useMemo(() => {
-        if (listMode === "excluded") return [SEARCH_CARD, ...excludedRanked];
         const list =
             listMode === "category" ? categoryList : listMode === "related" ? (related ?? []) : [];
         return tag && listMode ? [tag, ...list] : list;
-    }, [listMode, categoryList, related, tag, excludedRanked]);
+    }, [listMode, categoryList, related, tag]);
     // Results open above the pointer when it's in the lower half.
     const [resultsAbove, setResultsAbove] = useState(false);
-    const matches = useMemo(() => {
-        if (listMode !== "excluded") return searchTags(query.trim(), offeredTags);
-        // Tab+3: the excluded tags, best suggestions first, until typing.
-        if (!query.trim()) return excludedRanked.slice(0, 8);
-        return searchTags(query.trim(), excludedTags);
-    }, [query, offeredTags, excludedTags, excludedRanked, listMode]);
+    const matches = useMemo(() => searchTags(query.trim(), everyTag), [query, everyTag]);
     // (Only a space added or removed: the same search, the highlight stays.)
     const searched = query.trim();
     useEffect(() => setHighlight(0), [searched]);
@@ -915,14 +873,14 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
             if (e.code === "KeyT" && heldKeys.current.has("KeyT")) return;
             if (e.code === "Tab") heldKeys.current.add("Tab");
             const listKey =
-                e.code === "Digit1" ? "category" : e.code === "Digit2" ? "related" : e.code === "Digit3" ? "excluded" : null;
+                e.code === "Digit1" ? "category" : e.code === "Digit2" ? "related" : null;
+            // (Held + 3 does nothing: not a search for "3" by a slip.)
+            if (e.code === "Digit3" && heldKeys.current.size > 0) return;
             if (listKey && heldKeys.current.size > 0) {
-                // Tab (or T) held + 1 / 2 / 3: open that list, or step down it.
+                // Tab (or T) held + 1 / 2: open that list, or step down it.
                 if (e.repeat) return;
                 cancelDouble();
-                if (listKey === "excluded" && mode === "excluded" && searching) {
-                    step(1);
-                } else if (mode === listKey) {
+                if (mode === listKey) {
                     setListIndex((i) => (listItems.length ? (i + 1) % listItems.length : 0));
                 } else {
                     setListMode(listKey);
@@ -945,10 +903,10 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
                 closePicker();
                 actions.current.reroll();
             } else if (mode && !searching && (e.code === "Space" || e.key === "Enter")) {
-                // On the front card: 1 / 2 keep the current tag; 3 waits for typing.
+                // On the front card: keeps the current tag.
                 if (e.repeat) return;
                 if (listIndex > 0) closePicker(listItems[listIndex]);
-                else if (mode !== "excluded") closePicker();
+                else closePicker();
             } else if (e.code === "Tab" && !searching && !mode) {
                 // The history stack: Tab further back, Shift+Tab toward now.
                 const next = e.shiftKey
@@ -973,14 +931,13 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
                     : Math.min(listIndex + 1, Math.max(0, listItems.length - 1));
                 setListIndex(next);
                 cancelDouble();
-                // Stepping back onto the current tag (1 / 2) lets go after the
-                // rest too; 3's "search…" card waits for typing.
-                if (next > 0 || (listIndex > 0 && mode !== "excluded")) {
+                // Stepping back onto the current tag lets go after the rest too.
+                if (next > 0 || listIndex > 0) {
                     startRest(LIST_PICK_MS, () => {
                         const { listItems, listIndex } = stackState.current;
                         if (!listModeRef.current || searchModeRef.current) return;
                         if (listIndex > 0) closePicker(listItems[listIndex]);
-                        else if (listModeRef.current !== "excluded") closePicker();
+                        else closePicker();
                     });
                 }
             } else if (e.code === "Tab") {
@@ -1012,21 +969,15 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
                 // Past the last letter: back to the history stack.
                 if (query) setQuery((q) => q.slice(0, -1));
                 else if (searching) {
-                    // Back to the excluded cards (from 3), else the history.
                     setSearchMode(false);
-                    if (mode !== "excluded") setListMode(null);
+                    setListMode(null);
                 }
             } else if (e.key.length === 1) {
                 if (searching) setQuery((q) => q + e.key.toLowerCase());
-                else if (mode === "excluded") {
-                    // Typing on Tab+3's cards searches the excluded tags.
-                    cancelDouble();
-                    setQuery(e.key.toLowerCase());
-                    setSearchMode(true);
-                } else startSearch(e.key.toLowerCase());
+                else startSearch(e.key.toLowerCase());
             }
         };
-        // The hold key is only tracked as held (held + 1 / 2 / 3 opens a
+        // The hold key is only tracked as held (held + 1 / 2 opens a
         // list, which then stays open until a pick or Esc).
         const onKeyUp = (e: KeyboardEvent) => {
             heldKeys.current.delete(e.code);
@@ -1049,8 +1000,6 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
     const value: TagPointerValue = {
         enabled,
         tag,
-        offeredTags,
-        excludedTags,
         hidden,
         applyTag,
         rolling,

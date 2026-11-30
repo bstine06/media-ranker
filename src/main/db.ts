@@ -62,7 +62,7 @@ export interface DbTag {
     category_id: number | null;
     /** Position within its category (Tag Manager, quick tags). */
     order_index: number;
-    /** 1: offered in Sweep (if its category is too). */
+    /** 1: meant for full coverage (if its category is too). */
     sweep: number;
 }
 
@@ -72,7 +72,7 @@ export interface DbTagCategory {
     color: string;
     icon: string;
     order_index: number;
-    /** 1: its tags can be offered in Sweep (0 overrides theirs). */
+    /** 1: its tags can be meant for full coverage (0 overrides theirs). */
     sweep: number;
 }
 
@@ -1635,7 +1635,7 @@ export function setTagCategory(tagId: number, categoryId: number | null): void {
         .run({ categoryId, tagId });
 }
 
-// Whether a tag is offered in Sweep.
+// Whether a tag is meant for full coverage.
 export function setTagSweep(tagId: number, on: boolean): void {
     getDb().prepare(`UPDATE tags SET sweep = ? WHERE id = ?`).run(on ? 1 : 0, tagId);
 }

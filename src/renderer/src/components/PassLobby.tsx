@@ -180,6 +180,8 @@ export default function PassLobby({ active }: { active: boolean }): JSX.Element 
                 {coverage &&
                     (coverage.here.files === 0 ? (
                         <p className="text-neutral-500">No files in the selected collections and filter.</p>
+                    ) : lefts.length === 0 ? (
+                        <p className="text-neutral-500">No tags have full coverage on.</p>
                     ) : totalLeft === 0 ? (
                         <p className="text-neutral-300">Everything here is covered.</p>
                     ) : (

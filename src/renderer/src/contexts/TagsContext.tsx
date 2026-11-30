@@ -96,7 +96,7 @@ interface Tags {
     /** Puts these tags first in the category, in this order (moving any
      *  from other categories into it). */
     reorderTags: (categoryId: number | null, tagIds: number[]) => Promise<void>;
-    /** Whether a tag is offered in Sweep. */
+    /** Whether a tag is meant for full coverage. */
     setTagSweep: (tagId: number, on: boolean) => Promise<void>;
     /** Every tag in a category in or out of Sweep. */
     setCategoryTagsSweep: (categoryId: number, on: boolean) => Promise<void>;
