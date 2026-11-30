@@ -215,3 +215,5 @@ Tick each box as you go. Note anything odd next to the item.
     (Coverage, Sweep) adds to it; Start empties it
 [ ] Start stays in view with many entries; warns over an unfinished pass
 [ ] A pass saved before this version still resumes, same files
+[ ] The suggested pair looks like a suggestion: dashed, faded, + inside,
+    "Suggested pair:" in front; fills in under the mouse

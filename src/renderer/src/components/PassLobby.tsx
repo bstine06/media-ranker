@@ -539,13 +539,28 @@ function Entry({
                     ) : (
                         <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-neutral-500">
                             {partnerTag && partner && (
-                                <button
-                                    onClick={() => onPatch({ upperId: partnerTag.id })}
-                                    title="Answer both tags in one trip through the files"
-                                    className="flex items-center gap-1.5 tabular-nums hover:text-neutral-200"
-                                >
-                                    + <TagRef name={partnerTag.name} /> {num(partner.shared)} of the same files
-                                </button>
+                                // An empty slot, not a tag yet: dashed and
+                                // faded, filling in under the mouse.
+                                <span className="flex flex-wrap items-center gap-1.5">
+                                    Suggested pair:
+                                    <button
+                                        onClick={() => onPatch({ upperId: partnerTag.id })}
+                                        title="Answer both tags in one trip through the files"
+                                        className="group/pair flex items-center gap-1 rounded-full border border-dashed border-neutral-600 px-2 py-0.5 text-neutral-500 hover:border-solid hover:border-neutral-500 hover:bg-neutral-800 hover:text-neutral-300"
+                                    >
+                                        <span>+</span>
+                                        {partnerTag.category && (
+                                            <span
+                                                className="text-[10px] leading-none opacity-50 group-hover/pair:opacity-100"
+                                                style={{ color: partnerTag.category.color }}
+                                            >
+                                                {partnerTag.category.icon}
+                                            </span>
+                                        )}
+                                        {partnerTag.name}
+                                    </button>
+                                    <span className="tabular-nums">{num(partner.shared)} of the same files</span>
+                                </span>
                             )}
                             <button
                                 onClick={() => setPairing(true)}
