@@ -246,7 +246,7 @@ export default function SweepView({
                             onPassTag: tag
                                 ? () => {
                                       setView("pass");
-                                      openLobby([tag.id]);
+                                      openLobby(tag.id);
                                   }
                                 : null,
                         }}

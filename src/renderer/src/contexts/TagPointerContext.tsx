@@ -207,16 +207,8 @@ interface TagPointerValue {
 
 /** What a running pass hands the pointer. */
 export interface PassPointer {
-    /** The tag being passed on (null: on the end card). */
+    /** The tag being passed on. */
     tagId: number | null;
-    /** The job's tags still to come, in order. */
-    upcoming: number[];
-    /** A pair's upper tag (V), by its lower tag, for the current tag and
-     *  those to come: the picker shows both. */
-    partners: Record<number, number>;
-    /** Picked in the picker: that tag comes up now, the current one goes
-     *  to the end of the queue. */
-    onPick: (tagId: number) => void;
 }
 
 const TagPointerContext = createContext<TagPointerValue | null>(null);
@@ -339,7 +331,7 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
     const excludedTags = useMemo(() => everyTag.filter((t) => !inTagPointer(t)), [everyTag]);
 
     // A running pass: its tag is carried instead of Sweep's, and there's
-    // no randomness (no `, no rerolls), no H, no Tab+1/2/3.
+    // no picker, no randomness (no `, no rerolls), no H, no Tab+1/2/3.
     const [passMode, setPassModeState] = useState<PassPointer | null>(null);
     const passRef = useRef<PassPointer | null>(null);
     passRef.current = passMode;
@@ -463,12 +455,8 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
 
     const pickTag = useCallback(
         (t: DbTagWithCategory) => {
-            // In a pass, picking reorders the job (the run decides the tag).
-            const pass = passRef.current;
-            if (pass) {
-                if (t.id !== pass.tagId) pass.onPick(t.id);
-                return;
-            }
+            // In a pass the run decides the tag.
+            if (passRef.current) return;
             pausedLeft.current = null;
             if (sweepTagId != null && sweepTagId !== t.id) tagHistory.current.push(sweepTagId);
             setSweepTagId(t.id);
@@ -481,12 +469,6 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
     // one and any since deleted: the picker's history stack. Read while
     // rendering (it only changes with the tag).
     const pastTags = (() => {
-        // In a pass, the "history" is the job's tags still to come.
-        if (passMode) {
-            return passMode.upcoming
-                .map((id) => tagMap.get(id))
-                .filter((t): t is DbTagWithCategory => !!t);
-        }
         const out: DbTagWithCategory[] = [];
         const seenIds = new Set<number>(sweepTagId != null ? [sweepTagId] : []);
         const h = tagHistory.current;
@@ -707,45 +689,18 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
     }, [listMode, categoryList, related, tag, excludedRanked]);
     // Results open above the pointer when it's in the lower half.
     const [resultsAbove, setResultsAbove] = useState(false);
-    const passTags = useMemo(
-        () =>
-            passMode
-                ? passMode.upcoming
-                      .map((id) => tagMap.get(id))
-                      .filter((t): t is DbTagWithCategory => !!t)
-                : [],
-        [passMode, tagMap],
-    );
     const matches = useMemo(() => {
-        // In a pass, search finds only the job's tags still to come (a pair
-        // by either of its tags).
-        if (passMode) {
-            const uppers = passTags
-                .map((t) => {
-                    const up = passMode.partners[t.id];
-                    const ut = up != null ? tagMap.get(up) : undefined;
-                    return ut ? { ...ut, lower: t } : null;
-                })
-                .filter((x): x is DbTagWithCategory & { lower: DbTagWithCategory } => !!x);
-            const hits = searchTags(query.trim(), [...passTags, ...uppers]);
-            const out: DbTagWithCategory[] = [];
-            for (const h of hits) {
-                const lower = (h as { lower?: DbTagWithCategory }).lower ?? h;
-                if (!out.some((x) => x.id === lower.id)) out.push(lower);
-            }
-            return out;
-        }
         if (listMode !== "excluded") return searchTags(query.trim(), offeredTags);
         // Tab+3: the excluded tags, best suggestions first, until typing.
         if (!query.trim()) return excludedRanked.slice(0, 8);
         return searchTags(query.trim(), excludedTags);
-    }, [query, offeredTags, excludedTags, excludedRanked, listMode, passMode, passTags, tagMap]);
+    }, [query, offeredTags, excludedTags, excludedRanked, listMode]);
     // (Only a space added or removed: the same search, the highlight stays.)
     const searched = query.trim();
     useEffect(() => setHighlight(0), [searched]);
 
     const openPicker = useCallback(() => {
-        if (pickingRef.current) return;
+        if (pickingRef.current || passRef.current) return;
         // Opening it (Tab / T, right click) brings a put-away pointer back.
         if (hiddenRef.current) setHidden(false);
         setQuery("");
@@ -914,8 +869,8 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
                 // A dialog over the view (Settings, a confirm) keeps its keys.
                 if (isTyping() || document.querySelector("[data-modal]")) return;
                 // Only over media (a target): elsewhere the keys are the
-                // page's (T types, Tab moves focus). In a pass, Tab works on
-                // a tag card too (to pick the next tag).
+                // page's (T types, Tab moves focus). In a pass, Tab is
+                // kept from the page everywhere.
                 const pass = passRef.current;
                 if (!targetRef.current && !(pass && isHoldKey(e.code))) return;
                 const claim = () => {
@@ -929,8 +884,8 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
                 if (isHoldKey(e.code)) {
                     claim();
                     if (e.repeat) return;
-                    // A one-tag job (or its last tag): nothing to pick.
-                    if (pass && pass.upcoming.length === 0) return;
+                    // Nothing to pick in a pass.
+                    if (pass) return;
                     heldKeys.current.add(e.code);
                     openPicker();
                 } else if (e.code === "Space") {
@@ -963,8 +918,7 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
                 e.code === "Digit1" ? "category" : e.code === "Digit2" ? "related" : e.code === "Digit3" ? "excluded" : null;
             if (listKey && heldKeys.current.size > 0) {
                 // Tab (or T) held + 1 / 2 / 3: open that list, or step down it.
-                // Not in a pass: its picker only holds the job's tags.
-                if (e.repeat || passRef.current) return;
+                if (e.repeat) return;
                 cancelDouble();
                 if (listKey === "excluded" && mode === "excluded" && searching) {
                     step(1);
@@ -986,8 +940,8 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
                 closePicker();
             } else if (e.code === "Backquote" && !e.shiftKey && !(searching && query)) {
                 // Nothing typed (no tag starts with `): a new random tag, as
-                // outside the picker. None in a pass.
-                if (e.repeat || passRef.current) return;
+                // outside the picker.
+                if (e.repeat) return;
                 closePicker();
                 actions.current.reroll();
             } else if (mode && !searching && (e.code === "Space" || e.key === "Enter")) {

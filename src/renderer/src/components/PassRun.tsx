@@ -1,15 +1,15 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useHistoryVersion } from "@renderer/hooks/useHistoryVersion";
+import { useDataVersion, useHistoryVersion } from "@renderer/hooks/useHistoryVersion";
 import type { DbFile, DbTag, DbTagWithCategory, View } from "@renderer/shared/types/types";
 import {
     usePass,
     itemAt,
     nextSpot,
     prevSpot,
-    runProgress,
-    tagPosition,
     snapCoverage,
-    slotTagIds,
+    roundTagIds,
+    END,
+    isUnfinished,
     type CoverageSnap,
     type PassItem,
     type PassRun as Run,
@@ -22,7 +22,6 @@ import {
     type FlashKind,
 } from "@renderer/contexts/TagPointerContext";
 import { useTags } from "@renderer/contexts/TagsContext";
-import { useSettings } from "@renderer/contexts/SettingsContext";
 import { useFileTags, publishFileTags } from "@renderer/hooks/useFileTags";
 import { isTyping } from "@renderer/lib/keys";
 import { PointerLabel, MediaFlash } from "./TagPointer";
@@ -33,7 +32,9 @@ import { INSPECT_OUT_MS } from "@renderer/lib/inspect";
 import { turnedAspect } from "@renderer/lib/turn";
 import { TagPill } from "./TagPill";
 import { CollectionChip } from "./ScopeSummary";
-import { RichText } from "./InlineRefs";
+import { RichText, TagRef } from "./InlineRefs";
+import { CoverageBar } from "./CoverageBar";
+import { kindName } from "@renderer/lib/passSuggest";
 import ThumbnailImage from "@renderer/shared/components/ThumbnailImage";
 import FolderPeek, { loadPeek, type PeekData, type PeekMode } from "./FolderPeek";
 import { usePendingChange } from "@renderer/contexts/PendingChangeContext";
@@ -49,13 +50,16 @@ import { plural } from "@renderer/lib/pending";
 //
 //   Space  toggle the tag on the current file   3  next (untagged: a no)
 //   2  skip: next, no answer (clears a no)      1  back
-//   Tab    pick another of the job's tags (the current one goes last)
+//   On a start card, V adds the suggested second tag; on the last end card
+//   3 goes on to the next tag (a suggested run), Space back to the lobby.
 //   N  a no for the file's whole collection (⇧N: a pair's upper tag): a
 //      look at its files first, N again applies it
 //   Y  the same, giving the whole collection the tag (⇧Y: the upper tag)
 //   Q / E  scrub   hold 4  fast-forward (2–10×, a setting)
 //   R  rotate left   G  file view   K  to Compare   F  full screen
 
+/** Space on the end card waits this long after it comes up. */
+const END_GUARD_MS = 500;
 /** Spots drawn on each side of the current one (most are off screen). */
 const NEIGHBOURS = 6;
 /** The strip under the lane. */
@@ -70,11 +74,9 @@ const GLIDE_EASE = "cubic-bezier(0.25, 0.8, 0.3, 1)";
 /** A tile's key: the same element across steps (and across a reorder of
  *  the job's tags), so it can glide. */
 const itemKey = (run: Run, it: PassItem) =>
-    it.kind === "end"
-        ? "end"
-        : it.kind === "card"
-          ? `card-${run.tags[it.t].id}`
-          : `file-${run.tags[it.t].tagId}-${it.file.id}`;
+    it.kind === "file"
+        ? `file-${run.tags[it.t].id}-${it.file.id}`
+        : `${it.kind}-${run.tags[it.t].id}`;
 
 export default function PassRun({
     active: showing,
@@ -99,7 +101,7 @@ export default function PassRun({
      *  no-ring, the pointer) sit above the flying player, at this opacity. */
     liftFade: { opacity: number; ms: number } | null;
 }): JSX.Element | null {
-    const { run, forward, back, pickTag, replaceFile, folderRuleAdded, exitRun } = usePass();
+    const { run, forward, back, togglePartner, replaceFile, folderRuleAdded, exitRun } = usePass();
     const { tagMap, refreshTags } = useTags();
     const { requestChange } = usePendingChange();
     const { setTarget, clearTarget, setPassMode, pickingRef, picking } = useTagPointer();
@@ -174,42 +176,17 @@ export default function PassRun({
             : 1;
 
     // ── The tag being passed on, and the pointer ──
-    const tagId = run && run.t < run.tags.length ? run.tags[run.t].tagId : null;
+    const tagId = run ? (run.tags[run.t]?.tagId ?? null) : null;
     const tag = tagId != null ? (tagMap.get(tagId) ?? null) : null;
     // A pair: the upper tag (V), answered alongside the lower one (Space).
-    const upperId = run && run.t < run.tags.length ? run.tags[run.t].upperId : null;
+    const upperId = run ? (run.tags[run.t]?.upperId ?? null) : null;
     const upperTag = upperId != null ? (tagMap.get(upperId) ?? null) : null;
     const paired = upperTag != null;
-    // The job's tags still to come, each once, not the current one (its own
-    // set-aside rest may be among them).
-    const upcomingKey = run
-        ? [...new Set(run.tags.slice(run.t + 1).map((x) => x.tagId))]
-              .filter((id) => id !== tagId)
-              .join(",")
-        : "";
-    // Pairs' upper tags by lower tag (current and to come), for the picker.
-    const partnersKey = run
-        ? run.tags
-              .slice(run.t)
-              .filter((x) => x.upperId != null)
-              .map((x) => `${x.tagId}:${x.upperId}`)
-              .join(",")
-        : "";
     useEffect(() => {
         if (!active) return;
-        const partners: Record<number, number> = {};
-        for (const pair of partnersKey ? partnersKey.split(",") : []) {
-            const [lower, upper] = pair.split(":").map(Number);
-            if (partners[lower] == null) partners[lower] = upper;
-        }
-        setPassMode({
-            tagId,
-            upcoming: upcomingKey ? upcomingKey.split(",").map(Number) : [],
-            partners,
-            onPick: (id) => void pickTag(id),
-        });
+        setPassMode({ tagId });
         return () => setPassMode(null);
-    }, [active, tagId, upcomingKey, partnersKey, pickTag, setPassMode]);
+    }, [active, tagId, setPassMode]);
 
     // Flashes: on the current tile (Space), and the whole lane (2: skip).
     const [tileFlash, setTileFlash] = useState<{
@@ -308,7 +285,6 @@ export default function PassRun({
     useEffect(() => {
         if (!run) return;
         for (const tr of run.tags) {
-            if (!tr.files) continue;
             const sig = `${tr.id}:${tr.files.length}`;
             if (loadedLists.current.has(sig)) continue;
             loadedLists.current.add(sig);
@@ -321,7 +297,6 @@ export default function PassRun({
     useEffect(() => {
         if (!run || historyVersion === 0) return;
         for (const tr of run.tags) {
-            if (!tr.files) continue;
             void loadNoes(tr.tagId, tr.files.map((f) => f.id));
             if (tr.upperId != null) void loadNoes(tr.upperId, tr.files.map((f) => f.id));
         }
@@ -331,7 +306,6 @@ export default function PassRun({
     useEffect(() => {
         if (!showing || !run) return;
         for (const tr of run.tags) {
-            if (!tr.files) continue;
             void loadNoes(tr.tagId, tr.files.map((f) => f.id));
             if (tr.upperId != null) void loadNoes(tr.upperId, tr.files.map((f) => f.id));
         }
@@ -346,9 +320,9 @@ export default function PassRun({
     }, [fileTags]);
 
     // ── Layout: the current spot in the middle, all the room it needs ──
-    // The strip is two lines in a run with a pair (all run long, so the lane
-    // never changes height between stretches).
-    const hasPairs = !!run?.tags.some((x) => x.upperId != null);
+    // The strip is two lines where there's a pair or one may be offered (all
+    // run long, so the lane never changes height between rounds).
+    const hasPairs = !!run?.tags.some((x) => x.upperId != null || x.which === "needs-firm");
     const stripPx = STRIP_PX + (hasPairs ? 22 : 0);
     const laneH = Math.max(0, H - stripPx);
     // Every tile's size is fixed wherever it is in the lane: full height,
@@ -599,7 +573,7 @@ export default function PassRun({
         } else await commit();
     }, [peek, folderRuleAdded, refreshTags, requestChange, say, tagId, upperId, loadNoes]);
     const runFiles = useRef<number[]>([]);
-    runFiles.current = run?.tags[run.t]?.files?.map((f) => f.id) ?? [];
+    runFiles.current = run?.tags[run.t]?.files.map((f) => f.id) ?? [];
     // Gone from the screen, or an undo under it: no longer what it showed.
     useEffect(() => {
         if (!showing) setPeek(null);
@@ -643,6 +617,12 @@ export default function PassRun({
     // ── Keys ──
     const state = useRef({ current, tagId, tagged: !!onFile, upperTag, upperTagged: !!onFileUpper, currentKey });
     state.current = { current, tagId, tagged: !!onFile, upperTag, upperTagged: !!onFileUpper, currentKey };
+    const isLastEnd = useRef(false);
+    isLastEnd.current = !!run && !isUnfinished(run);
+    const arrivedAt = useRef(0);
+    useEffect(() => {
+        arrivedAt.current = performance.now();
+    }, [currentKey, showing]);
     // Turned here or elsewhere (or a turn undone): the run shows the fresh record.
     useEffect(() => window.api.onMediaUpdated(({ file }) => file && replaceFile(file)), [replaceFile]);
     useEffect(() => {
@@ -659,7 +639,7 @@ export default function PassRun({
             switch (e.code) {
                 case "Digit3":
                     e.preventDefault();
-                    if (e.repeat || !current || current.kind === "end") return;
+                    if (e.repeat || !current) return;
                     // Stepping past is a firm no for each tag asked about
                     // that the file doesn't have (main skips tagged ones).
                     if (file) {
@@ -714,7 +694,20 @@ export default function PassRun({
                     if (!e.repeat && file && t) void openPeek(file, t, e.shiftKey, e.code === "KeyN" ? "no" : "yes");
                     break;
                 }
+                case "Space":
+                    // The end card: back to the lobby (a Space meant for the
+                    // last file doesn't count). Elsewhere it's the pointer's.
+                    e.preventDefault();
+                    if (e.repeat || current?.kind !== "end" || !isLastEnd.current) return;
+                    if (performance.now() - arrivedAt.current > END_GUARD_MS) void exitRun();
+                    break;
                 case "KeyV":
+                    // The start card: the suggested second tag on / off.
+                    if (current?.kind === "card") {
+                        e.preventDefault();
+                        if (!e.repeat) void togglePartner();
+                        return;
+                    }
                     // A pair: V toggles the upper tag (flashing the top edge).
                     if (!upperTag) return;
                     e.preventDefault();
@@ -745,13 +738,13 @@ export default function PassRun({
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [active, forward, back, replaceFile, onInspect, onCompare, pickingRef, loadNoes, toggleUpper, tag, openPeek]);
+    }, [active, forward, back, replaceFile, onInspect, onCompare, pickingRef, loadNoes, toggleUpper, tag, openPeek, exitRun, togglePartner]);
 
     if (!run) return null;
-    const tr = run.t < run.tags.length ? run.tags[run.t] : null;
-    const listLen = tr?.files?.length ?? 0;
-    const { done, total } = runProgress(run);
-    const tp = tagPosition(run);
+    const tr = run.tags[run.t];
+    const total = tr.files.length;
+    const done = run.pos === END ? total : Math.max(0, run.pos);
+    const ended = run.pos === END;
 
     return (
         <div className="flex flex-1 flex-col overflow-hidden bg-neutral-950">
@@ -907,7 +900,7 @@ export default function PassRun({
                     {/* A pair: the upper tag (V) on its own line, over the lower (Space). */}
                     {hasPairs && (
                         <div className="flex h-[22px] items-center gap-3 px-3 text-[11px] text-neutral-500">
-                            {upperTag && (
+                            {upperTag && !ended && (
                                 <span className="flex origin-left scale-90 items-center gap-1.5">
                                     <kbd className="w-10 rounded bg-neutral-800 px-1 text-center text-[10px] text-neutral-400">
                                         V
@@ -927,7 +920,7 @@ export default function PassRun({
                         >
                             Exit
                         </button>
-                        {tag ? (
+                        {tag && !ended ? (
                             <span className="flex origin-left scale-90 items-center gap-1.5">
                                 {upperTag && (
                                     <kbd className="w-10 rounded bg-neutral-800 px-1 text-center text-[10px] text-neutral-400">
@@ -937,17 +930,11 @@ export default function PassRun({
                                 <TagPill tag={tag} applied />
                             </span>
                         ) : (
-                            <span className="text-neutral-400">Pass complete</span>
+                            <span className="text-neutral-400">Done</span>
                         )}
-                        {tr && (
+                        {!ended && (
                             <span className="tabular-nums text-neutral-300">
-                                {Math.max(0, run.pos + 1)} / {listLen}
-                            </span>
-                        )}
-                        {tp && (tp.of > 1 || tp.rest) && (
-                            <span className="tabular-nums">
-                                tag {tp.n} of {tp.of}
-                                {tp.rest && " (rest)"}
+                                {Math.max(0, run.pos + 1)} / {total}
                             </span>
                         )}
                         <span className="ml-auto truncate">
@@ -1059,11 +1046,13 @@ function PassCard({
     current: boolean;
 }): JSX.Element {
     const { tagMap } = useTags();
-    if (item.kind === "end") return <EndCard run={run} current={current} />;
+    const { togglePartner } = usePass();
+    if (item.kind === "end") return <EndCard run={run} t={item.t} current={current} />;
     const tr = run.tags[item.t];
     const tag = tagMap.get(tr.tagId);
     const upper = tr.upperId != null ? tagMap.get(tr.upperId) : undefined;
-    const left = tr.files ? tr.files.length : (run.estimates[tr.id] ?? null);
+    const left = tr.files.length;
+    const partner = tr.partner && !tr.started ? tagMap.get(tr.partner.tagId) : undefined;
     const big = (t: DbTagWithCategory) => (
         <span className="flex items-center gap-2 rounded-full bg-neutral-200 px-5 py-2 text-3xl font-semibold text-neutral-900">
             {t.category && (
@@ -1095,10 +1084,39 @@ function PassCard({
                     {big(tag)}
                 </span>
             )}
-            {left != null && (
-                <span className="text-base text-neutral-300 tabular-nums">
-                    {left.toLocaleString()} file{left === 1 ? "" : "s"}
-                </span>
+            <span className="text-base text-neutral-300 tabular-nums">
+                {left.toLocaleString()} file{left === 1 ? "" : "s"}
+            </span>
+            {partner && tr.partner && (
+                <button
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => current && void togglePartner()}
+                    className="group/pair flex flex-col items-center gap-1.5 text-xs text-neutral-500"
+                >
+                    {upper ? (
+                        <span className="flex items-center gap-2 group-hover/pair:text-neutral-200">
+                            {key("V")} Take {partner.name} off
+                        </span>
+                    ) : (
+                        <>
+                            <span className="flex items-center gap-2">
+                                {key("V")}
+                                <span className="flex items-center gap-1.5 rounded-full border border-dashed border-neutral-600 px-3 py-1 text-base text-neutral-500 group-hover/pair:border-solid group-hover/pair:border-neutral-500 group-hover/pair:bg-neutral-800 group-hover/pair:text-neutral-300">
+                                    <span>+</span>
+                                    {partner.category && (
+                                        <span className="text-sm leading-none" style={{ color: partner.category.color }}>
+                                            {partner.category.icon}
+                                        </span>
+                                    )}
+                                    {partner.name}
+                                </span>
+                            </span>
+                            <span className="tabular-nums">
+                                Suggested pair: {tr.partner.shared.toLocaleString()} of the same files
+                            </span>
+                        </>
+                    )}
+                </button>
             )}
             <span className="text-xs text-neutral-500">
                 {upper
@@ -1167,14 +1185,18 @@ function pct(checked: number, files: number): string {
     return `${Math.floor(p)}%`;
 }
 
-/** The end of the run: each tag's coverage before → after, for the run's
- *  files (big) and the library (small). */
-function EndCard({ run, current }: { run: Run; current: boolean }): JSX.Element {
+/** A round's end card: its tags' answers before → after, for the run's
+ *  files (big) and the library (small), and what 3 goes on to. */
+function EndCard({ run, t, current }: { run: Run; t: number; current: boolean }): JSX.Element {
     const { tagMap } = useTags();
-    // Every tag the run asked about (a pair's upper tags too).
-    const tagIds = useMemo(() => slotTagIds(run.tags), [run.tags]);
-    const files = run.tags.reduce((s, x) => s + (x.files?.length ?? 0), 0);
+    const { exitRun, forward } = usePass();
+    const round = run.tags[t];
+    const tagIds = useMemo(
+        () => roundTagIds({ tagId: round.tagId, upperId: round.upperId }),
+        [round.tagId, round.upperId],
+    );
     const [after, setAfter] = useState<Record<number, CoverageSnap> | null>(null);
+    const version = useDataVersion();
     // Read once it's reached (as the next tile over, the last answer
     // isn't in yet).
     useEffect(() => {
@@ -1186,40 +1208,83 @@ function EndCard({ run, current }: { run: Run; current: boolean }): JSX.Element 
         return () => {
             gone = true;
         };
-    }, [current, run.scope, tagIds]);
+    }, [current, run.scope, tagIds, version]);
+    const last = t === run.tags.length - 1;
+    // Stepped back to an earlier end card: the round after it.
+    const nextTag = last ? (run.next ? tagMap.get(run.next.id) : undefined) : tagMap.get(run.tags[t + 1].tagId);
+    const checked = (a: CoverageSnap["scope"]) => a.yes + a.no;
+    const key = (k: string) => (
+        <kbd className="rounded bg-neutral-800 px-2 py-0.5 text-xs text-neutral-300">{k}</kbd>
+    );
     return (
-        <div className="flex h-full w-full flex-col items-center justify-center gap-4 overflow-y-auto bg-neutral-900 p-6 text-center">
-            <span className="text-2xl font-semibold text-neutral-100">Pass complete</span>
+        <div className="flex h-full w-full flex-col items-center justify-center gap-5 overflow-y-auto bg-neutral-900 p-6 text-center">
+            <span className="text-2xl font-semibold text-neutral-100">Done</span>
             <span className="text-sm text-neutral-400 tabular-nums">
-                {tagIds.length} tag{tagIds.length === 1 ? "" : "s"} · {files.toLocaleString()} file
-                {files === 1 ? "" : "s"}
+                {round.files.length.toLocaleString()} file{round.files.length === 1 ? "" : "s"}
             </span>
-            <div className="flex flex-col gap-2">
+            <div className="flex w-full max-w-sm flex-col gap-4">
                 {tagIds.map((id) => {
                     const tag = tagMap.get(id);
-                    const b = run.before[id];
+                    const b = round.before[id];
                     const a = after?.[id];
                     return (
-                        <div key={id} className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
-                            {tag && <TagPill tag={tag} applied />}
-                            {b && a ? (
-                                <>
-                                    <span className="text-base text-neutral-100 tabular-nums">
-                                        {pct(b.scope.checked, b.scope.files)} → {pct(a.scope.checked, a.scope.files)}{" "}
-                                        <span className="text-xs text-neutral-500">here</span>
-                                    </span>
-                                    <span className="text-xs text-neutral-500 tabular-nums">
-                                        library {pct(b.library.checked, b.library.files)} →{" "}
-                                        {pct(a.library.checked, a.library.files)}
-                                    </span>
-                                </>
-                            ) : (
-                                <span className="text-xs text-neutral-600">{b ? "…" : ""}</span>
-                            )}
+                        <div key={id} className="flex flex-col items-center gap-1.5">
+                            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+                                {tag && <TagPill tag={tag} applied />}
+                                {a && (
+                                    <>
+                                        <span className="text-base text-neutral-100 tabular-nums">
+                                            {b && `${pct(checked(b.scope), b.scope.files)} → `}
+                                            {pct(checked(a.scope), a.scope.files)}{" "}
+                                            <span className="text-xs text-neutral-500">here</span>
+                                        </span>
+                                        <span className="text-xs text-neutral-500 tabular-nums">
+                                            library {b && `${pct(checked(b.library), b.library.files)} → `}
+                                            {pct(checked(a.library), a.library.files)}
+                                        </span>
+                                    </>
+                                )}
+                            </div>
+                            {b && <CoverageBar {...bar(b.scope)} className="w-full opacity-50" />}
+                            {a && <CoverageBar {...bar(a.scope)} className="h-2 w-full" />}
                         </div>
                     );
                 })}
             </div>
+            {nextTag ? (
+                <button
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => current && void forward()}
+                    className="flex w-full max-w-sm flex-col items-center gap-2 rounded-md px-3 py-2 text-sm text-neutral-300 hover:bg-neutral-800"
+                >
+                    <span className="flex flex-wrap items-center justify-center gap-2">
+                        {key("3")} continue to <TagRef name={nextTag.name} />
+                        {last && run.next && (
+                            <span className="tabular-nums text-neutral-500">{run.next.left.toLocaleString()} left</span>
+                        )}
+                    </span>
+                    {last && run.next && (
+                        <CoverageBar yes={run.next.yes} no={run.next.no} total={run.next.files} className="w-full" />
+                    )}
+                </button>
+            ) : (
+                last &&
+                run.kind &&
+                run.next === null && (
+                    <span className="text-sm text-neutral-500">Nothing left in {kindName(run.kind)}</span>
+                )
+            )}
+            {last && (
+                <button
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => current && void exitRun()}
+                    className="flex items-center gap-2 rounded bg-neutral-800 px-4 py-2 text-sm text-neutral-200 hover:bg-neutral-700"
+                >
+                    {key("Space")} Return to lobby
+                </button>
+            )}
         </div>
     );
 }
+
+const bar = (a: CoverageSnap["scope"]) => ({ yes: a.yes, no: a.no, total: a.files });

@@ -1,3 +1,4 @@
+import { CoverageBar } from "./CoverageBar";
 import { useDataVersion } from "@renderer/hooks/useHistoryVersion";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type {
@@ -81,21 +82,6 @@ function pctText(checked: number, files: number): string {
 
 const num = (n: number) => n.toLocaleString();
 
-const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
-
-/** The share checked (a yes or a firm no), of the whole. */
-function Bar({ checked, className = "" }: { checked: number; className?: string }) {
-    const f = clamp01(checked);
-    return (
-        <div className={`relative h-1.5 overflow-hidden rounded bg-neutral-800 ${className}`}>
-            <div
-                className="absolute inset-y-0 left-0 bg-neutral-300"
-                style={{ width: `${f * 100}%` }}
-            />
-        </div>
-    );
-}
-
 // ─── In the tag editor ────────────────────────────────────────────────────────
 
 export function TagCoverageSummary({
@@ -116,10 +102,7 @@ export function TagCoverageSummary({
             ) : (
                 <>
                     <div className="flex items-center gap-3">
-                        <Bar
-                            checked={coverage.files ? (row.yes + row.no) / coverage.files : 0}
-                            className="flex-1"
-                        />
+                        <CoverageBar yes={row.yes} no={row.no} total={coverage.files} className="flex-1" />
                         <span className="text-sm text-neutral-200 tabular-nums">
                             {pctText(row.yes + row.no, coverage.files)} checked
                         </span>
@@ -145,6 +128,8 @@ type Row = {
     /** Files where a no and a yes disagree. */
     conflicts: number;
 };
+
+type SortBy = "checked" | "yes" | "firmNo" | "left";
 
 const GRID =
     "grid grid-cols-[minmax(8rem,14rem)_minmax(6rem,1fr)_3rem_4.5rem_4rem_7rem] items-center gap-x-4";
@@ -177,8 +162,29 @@ export default function TagCoverageView({
     const coverage = bySelection ? selectionCoverage : libraryCoverage;
     const feedName =
         loadedFeed && filterKey(loadedFeed.tree) === filterKey(filter) ? loadedFeed.name : null;
-    // Sorted by % checked, lowest first unless flipped.
-    const [lowestFirst, setLowestFirst] = useState(true);
+    // Sorted by a column (% checked, lowest first, to begin with); clicking
+    // it again flips it.
+    const [sort, setSort] = useState<{ by: SortBy; lowestFirst: boolean }>({ by: "checked", lowestFirst: true });
+    const sortBy = (by: SortBy) =>
+        setSort((x) =>
+            x.by === by
+                ? { by, lowestFirst: !x.lowestFirst }
+                : { by, lowestFirst: by === "checked" || by === "yes" },
+        );
+    const noFirst = sort.by === "firmNo";
+    const arrow = (by: SortBy) => (sort.by === by ? (sort.lowestFirst ? " ↑" : " ↓") : "");
+    const head = (by: SortBy, label: string, title: string, className = "text-right") => (
+        <button
+            onClick={() => sortBy(by)}
+            title={title}
+            className={`whitespace-nowrap uppercase tracking-wider transition-colors hover:text-neutral-200 ${className} ${
+                sort.by === by ? "text-neutral-300" : ""
+            }`}
+        >
+            {label}
+            {arrow(by)}
+        </button>
+    );
     // The row whose menu is open.
     const [menuFor, setMenuFor] = useState<number | null>(null);
     // The tag whose conflicts are listed, and a file opened from the list.
@@ -228,16 +234,19 @@ export default function TagCoverageView({
                 conflicts: r?.conflicts ?? 0,
             };
         });
-        const dir = lowestFirst ? 1 : -1;
-        rows.sort((a, b) => dir * (a.checked - b.checked) || a.tag.name.localeCompare(b.tag.name));
+        const dir = sort.lowestFirst ? 1 : -1;
+        // (What's left is what isn't checked.)
+        const of = (r: Row) => (sort.by === "left" ? -r.checked : r[sort.by]);
+        rows.sort((a, b) => dir * (of(a) - of(b)) || a.tag.name.localeCompare(b.tag.name));
         const swept = rows.filter((r) => inTagPointer(r.tag));
         const off = rows.filter((r) => !inTagPointer(r.tag));
         // Total: every checked file/tag pair over every pair, tag pointer
         // tags only (the average of their shares).
         const checked = swept.reduce((s, r) => s + r.checked, 0);
+        const yes = swept.reduce((s, r) => s + r.yes, 0);
         const pairs = swept.length * files;
-        return { swept, off, total: { checked, pairs } };
-    }, [allTags, coverage, lowestFirst, files]);
+        return { swept, off, total: { checked, yes, pairs } };
+    }, [allTags, coverage, sort, files]);
 
     const scopeSwitch = (
         <div className="flex items-center gap-1 rounded-md bg-neutral-900 p-0.5">
@@ -283,6 +292,7 @@ export default function TagCoverageView({
             key={r.tag.id}
             row={r}
             files={files}
+            noFirst={noFirst}
             menuOpen={menuFor === r.tag.id}
             onToggleMenu={() => setMenuFor((m) => (m === r.tag.id ? null : r.tag.id))}
             onCloseMenu={() => setMenuFor(null)}
@@ -323,7 +333,13 @@ export default function TagCoverageView({
                         {pctText(total.checked, total.pairs)}
                     </span>
                 </div>
-                <Bar checked={total.pairs ? total.checked / total.pairs : 0} className="mt-2 h-2" />
+                <CoverageBar
+                    yes={total.yes}
+                    no={total.checked - total.yes}
+                    total={total.pairs}
+                    title={`${num(total.yes)} tagged · ${num(total.checked - total.yes)} no · ${num(total.pairs - total.checked)} not checked yet`}
+                    className="mt-2 h-2"
+                />
                 <p className="mt-2 text-[11px] text-neutral-600 tabular-nums">
                     {num(swept.length)} tag{swept.length === 1 ? "" : "s"} in the tag pointer ×{" "}
                     {num(files)} file{files === 1 ? "" : "s"}
@@ -336,20 +352,12 @@ export default function TagCoverageView({
                 >
                     <span>Tag</span>
                     <span className="flex items-center gap-3">
-                        <button
-                            onClick={() => setLowestFirst((v) => !v)}
-                            title="Sort by % checked (a yes or a firm no)"
-                            className="uppercase tracking-wider text-neutral-300 transition-colors"
-                        >
-                            Checked{lowestFirst ? " ↑" : " ↓"}
-                        </button>
+                        Checked
                     </span>
-                    <span className="text-right">%</span>
-                    <span className="text-right">Tagged</span>
-                    <span className="text-right" title="Firm noes: the tag was taken off or marked no, stepped past in a pass, or not allowed in the folder">
-                        No
-                    </span>
-                    <span className="text-right">Not checked</span>
+                    {head("checked", "%", "Sort by % checked (a yes or a firm no)")}
+                    {head("yes", "Tagged", "Sort by files that have the tag")}
+                    {head("firmNo", "No", "Sort by firm noes: the tag was taken off or marked no, stepped past in a pass, or not allowed in the folder")}
+                    {head("left", "Not checked", "Sort by files with no answer")}
                 </div>
 
                 {swept.length === 0 && (
@@ -378,6 +386,7 @@ export default function TagCoverageView({
 function CoverageRow({
     row,
     files,
+    noFirst,
     menuOpen,
     onToggleMenu,
     onCloseMenu,
@@ -387,6 +396,8 @@ function CoverageRow({
 }: {
     row: Row;
     files: number;
+    /** Sorted by no: the red on the left. */
+    noFirst: boolean;
     menuOpen: boolean;
     onToggleMenu: () => void;
     onCloseMenu: () => void;
@@ -445,7 +456,7 @@ function CoverageRow({
                         </span>
                     )}
                 </span>
-                <Bar checked={files ? checked / files : 0} />
+                <CoverageBar yes={yes} no={firmNo} total={files} noFirst={noFirst} />
                 <span className="text-right text-neutral-200 tabular-nums">
                     {pctText(checked, files)}
                 </span>

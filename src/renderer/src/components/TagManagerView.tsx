@@ -1206,7 +1206,7 @@ export default function TagManagerView({
     // Coverage's "Pass with this tag": the pass lobby, with it added.
     const passTag = (tagId: number) => {
         setView("pass");
-        openLobby([tagId]);
+        openLobby(tagId);
     };
 
     const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {

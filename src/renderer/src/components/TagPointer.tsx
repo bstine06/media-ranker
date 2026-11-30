@@ -6,7 +6,6 @@ import {
     type MediaFlashState,
 } from "@renderer/contexts/TagPointerContext";
 import { useFileTags } from "@renderer/hooks/useFileTags";
-import { useTags } from "@renderer/contexts/TagsContext";
 
 // The tag pointer's drawing: the pill with the tag, the picker's rolodex,
 // lists and search results, the countdown, and the triangle whose tip is
@@ -113,7 +112,6 @@ export function PointerLabel({
         stack,
         cursor,
         listMode,
-        passMode,
         listItems,
         listIndex,
         related,
@@ -269,7 +267,6 @@ export function PointerLabel({
                                     ) : (
                                         t.name
                                     )}
-                                    <PairChip lowerId={t.id} partners={passMode?.partners} />
                                 </div>
                             );
                         })}
@@ -381,7 +378,6 @@ export function PointerLabel({
                                     {t.category?.icon ?? ""}
                                 </span>
                                 {t.name}
-                                <PairChip lowerId={t.id} partners={passMode?.partners} />
                             </button>
                         ))
                     ) : (
@@ -451,27 +447,6 @@ export function CursorPointer(): JSX.Element | null {
         >
             <PointerLabel onFile={onFile} />
         </div>
-    );
-}
-
-/** In a pass, a pair's upper tag (V) beside its lower one in the picker. */
-function PairChip({
-    lowerId,
-    partners,
-}: {
-    lowerId: number;
-    partners: Record<number, number> | undefined;
-}): JSX.Element | null {
-    const { tagMap } = useTags();
-    const upperId = partners?.[lowerId];
-    const upper = upperId != null ? tagMap.get(upperId) : undefined;
-    if (!upper) return null;
-    return (
-        <span className="flex items-center gap-1 rounded-full bg-neutral-800 px-1.5 py-0.5 text-[10px] text-neutral-300">
-            <span className="text-neutral-500">V</span>
-            {upper.category && <span style={{ color: upper.category.color }}>{upper.category.icon}</span>}
-            {upper.name}
-        </span>
     );
 }
 
