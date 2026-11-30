@@ -163,3 +163,24 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] With letters typed, ` types. In a pass's picker it does nothing
 [ ] ` can't be typed (or pasted) first in: the file's and folder's tag
     boxes, Tag Manager's new tag, rename and tag link boxes
+
+
+5. PASS STAYS OPEN, EXIT (2026-11-30)
+-------------------------------------
+[ ] Leave a pass for another view and come back (sidebar's Pass button):
+    same file, video where it was, no setup screen; silent meanwhile
+[ ] Clicking Pass while in the pass does nothing
+[ ] A file open (G) or N / Y's preview up, leave and come back: on the
+    pass's file, nothing left open
+[ ] A folder no / tag added in Browse meanwhile: its files are gone from
+    the pass on coming back; noes given elsewhere show on the tiles
+[ ] Undo in another view doesn't move your place
+[ ] Full screen: leaving turns it off, coming back doesn't turn it on
+[ ] Manage (pending changes), open a file, close it: back in the pass
+[ ] Exit (left end of the strip, the mouse shows there): setup, with
+    Resume; leaving and coming back stays on setup; Resume goes on
+[ ] Space right after Exit / Resume clicks doesn't press a button
+[ ] The end card: Exit, or the Pass button, goes to setup
+[ ] Quit and reopen: Pass opens straight on the pass; after Exit, on setup
+[ ] Tag Manager's / Sweep's pass on a tag: setup with that tag; leave
+    without starting, click Pass: the running pass. Start still warns

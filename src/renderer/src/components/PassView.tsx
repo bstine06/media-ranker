@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { DbFile, View } from "@renderer/shared/types/types";
 import { useFolders } from "@renderer/contexts/FolderContext";
-import { usePass } from "@renderer/contexts/PassContext";
+import { isRunning, usePass } from "@renderer/contexts/PassContext";
 import { useTagPointer } from "@renderer/contexts/TagPointerContext";
 import { useKingOfHill } from "@renderer/contexts/KingOfHillContext";
 import { useLaneFullscreen } from "./lane";
@@ -11,9 +11,10 @@ import SingleFileView from "./SingleFileView";
 import { INSPECT_MS, INSPECT_OUT_MS } from "@renderer/lib/inspect";
 
 // Pass: going through a fixed list of files, one tag at a time (see
-// PassContext). Its own view, next to Sweep. Coming to it always starts in
-// the lobby, which offers to resume an unfinished pass; Start or Resume
-// shows the run.
+// PassContext). Its own view, next to Sweep. With a pass under way, leaving
+// pauses it where it is (still mounted) and coming back goes on; otherwise it
+// opens the lobby. Exit (in the strip) goes to the lobby, which offers to
+// resume it.
 
 export default function PassView({
     active,
@@ -28,7 +29,7 @@ export default function PassView({
     setImmersive: (on: boolean) => void;
 }): JSX.Element {
     const { rootPath } = useFolders();
-    const { lobby, run, runActive, openLobby, leaveRun } = usePass();
+    const { lobby, run, runActive, enterPass, leaveRun, loaded } = usePass();
     const { pickingRef } = useTagPointer();
     const { crown } = useKingOfHill();
     // G: a file open in the file view over the run, as an inspection (as
@@ -44,15 +45,16 @@ export default function PassView({
     const [peekFile, setPeekFile] = useState<{ close: () => void } | null>(null);
     const onPeekFile = useCallback((close: (() => void) | null) => setPeekFile(close && { close }), []);
 
-    // Leaving the view parks the run; coming back opens the lobby.
+    // Leaving the view pauses the run; coming back goes on with it (or opens
+    // the lobby), once the library's saved one has been read.
     useEffect(() => {
         if (!active) {
             leaveRun();
             setInspect(null);
-        } else if (!lobby && !runActive) {
-            openLobby();
+        } else if (loaded && !lobby && !runActive) {
+            enterPass();
         }
-    }, [active, lobby, runActive, openLobby, leaveRun]);
+    }, [active, lobby, runActive, enterPass, leaveRun, loaded]);
 
     const toCompare = useCallback(
         (file: DbFile) => {
@@ -82,7 +84,14 @@ export default function PassView({
         closeInspected: peekFile?.close ?? closeInspected,
     });
 
-    const running = !!run && runActive && !lobby;
+    // Once it's been on screen it stays mounted, also while another view is
+    // up (a saved run isn't, before Pass is first opened).
+    const going = !!run && !lobby && (runActive || isRunning(run));
+    const [openedFor, setOpenedFor] = useState<string | null>(null);
+    useEffect(() => {
+        if (active && going) setOpenedFor(rootPath);
+    }, [active, going, rootPath]);
+    const running = going && (active || openedFor === rootPath);
     return (
         <div className="relative flex flex-1 flex-col overflow-hidden bg-neutral-950">
             {!running && !inspect && <PassLobby />}

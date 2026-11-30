@@ -828,7 +828,7 @@ export default function Sidebar({
         }
     };
     const { rootPath, folders, checkedFolders, toggleFolder, activeFolder, setActiveFolder, folderMetaVersion, refreshFolders, setAllChecked } = useFolders();
-    const { openLobby } = usePass();
+    const { enterPass } = usePass();
     const { showUnsorted, setShowUnsorted } = useFolders();
     const { alwaysShowUnsorted } = useSettings();
 
@@ -1469,7 +1469,7 @@ export default function Sidebar({
                     active={view === "pass"}
                     onClick={() => {
                         setView("pass");
-                        openLobby();
+                        enterPass();
                     }}
                 />
                 <NavItem

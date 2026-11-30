@@ -80,7 +80,12 @@ export interface PassRun {
     estimates: Record<number, number>;
     /** Coverage when the run started, per tag, for the end card. */
     before: Record<number, CoverageSnap>;
+    /** Left with Exit: Pass opens the lobby, where it can be resumed. */
+    exited?: boolean;
 }
+
+/** Whether this is the run Pass goes to: unfinished, and not exited. */
+export const isRunning = (r: PassRun | null): r is PassRun => !!r && !r.exited && r.t < r.tags.length;
 
 /** Files checked for a tag in the run's scope and in the library. */
 export interface CoverageSnap {
@@ -134,6 +139,7 @@ interface SavedRun {
     pos: number;
     estimates: Record<number, number>;
     before: Record<number, CoverageSnap>;
+    exited?: boolean;
 }
 
 const toSaved = (r: PassRun): SavedRun => ({
@@ -154,6 +160,7 @@ const toSaved = (r: PassRun): SavedRun => ({
     pos: r.pos,
     estimates: r.estimates,
     before: r.before,
+    exited: r.exited,
 });
 
 /** A saved run back as a run: files that are gone (deleted, missing) drop
@@ -190,6 +197,7 @@ async function fromSaved(json: string): Promise<PassRun | null> {
         pos,
         estimates: saved.estimates ?? {},
         before: saved.before ?? {},
+        exited: saved.exited,
     };
 }
 
@@ -214,6 +222,12 @@ interface PassContextValue {
     runActive: boolean;
     startRun: () => Promise<void>;
     resumeRun: () => void;
+    /** Opening Pass: the running pass, or the lobby if there's none. */
+    enterPass: () => void;
+    /** Out of the run to the lobby (it can still be resumed there). */
+    exitRun: () => Promise<void>;
+    /** The library's saved run (if any) has been read. */
+    loaded: boolean;
     /** Back to free sweep; the run is kept for resuming. */
     leaveRun: () => void;
     /** 3 / 2: the next spot (building the next tag's list on its card). */
@@ -239,6 +253,9 @@ const PassContext = createContext<PassContextValue>({
     runActive: false,
     startRun: async () => {},
     resumeRun: noop,
+    enterPass: noop,
+    exitRun: async () => {},
+    loaded: false,
     leaveRun: noop,
     forward: async () => {},
     back: noop,
@@ -302,11 +319,13 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
     const nextId = useRef(1);
 
     // The unfinished run belongs to the library: a library opening loads
-    // its saved one (not shown until resumed).
+    // its saved one (Pass opens on it, unless it was exited).
+    const [loaded, setLoaded] = useState(false);
     useEffect(() => {
         setRun(null);
         setRunActive(false);
         setLobby(null);
+        setLoaded(false);
         if (!rootPath) return;
         let gone = false;
         window.api
@@ -319,7 +338,10 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
                 if (r.t < r.tags.length) setRun(r);
                 else window.api.clearPassRun().catch(() => {});
             })
-            .catch(() => {});
+            .catch(() => {})
+            .finally(() => {
+                if (!gone) setLoaded(true);
+            });
         return () => {
             gone = true;
         };
@@ -557,12 +579,28 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
     }, [startNow]);
 
     const resumeRun = useCallback(() => {
-        if (!runRef.current) return;
+        const r = runRef.current;
+        if (!r) return;
+        if (r.exited) setRun({ ...r, exited: false });
         setLobby(null);
         setRunActive(true);
         // Folder noes and tags added meanwhile (in Browse).
         void refreshRuled({ current: true });
-    }, [refreshRuled]);
+    }, [refreshRuled, setRun]);
+    const enterPass = useCallback(() => {
+        // Already on screen: stays as it is (a finished one gives way).
+        if (isRunning(runRef.current)) {
+            if (!runActiveRef.current) resumeRun();
+        } else if (loaded) openLobby();
+        else setLobby(null);
+    }, [resumeRun, openLobby, loaded]);
+    const exitRun = useCallback(async () => {
+        // A step may be loading the next list (and would undo this).
+        for (let i = 0; busy.current && i < 100; i++) await new Promise((res) => setTimeout(res, 20));
+        const r = runRef.current;
+        if (r) setRun({ ...r, exited: true });
+        openLobby();
+    }, [setRun, openLobby]);
     const leaveRun = useCallback(() => setRunActive(false), []);
 
     const forward = useCallback(async () => {
@@ -720,6 +758,9 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
             runActive,
             startRun,
             resumeRun,
+            enterPass,
+            exitRun,
+            loaded,
             leaveRun,
             forward,
             back,
@@ -727,7 +768,7 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
             replaceFile,
             folderRuleAdded,
         }),
-        [lobby, openLobby, updateLobby, closeLobby, run, runActive, startRun, resumeRun, leaveRun, forward, back, pickTag, replaceFile, folderRuleAdded],
+        [lobby, openLobby, updateLobby, closeLobby, run, runActive, startRun, resumeRun, enterPass, exitRun, loaded, leaveRun, forward, back, pickTag, replaceFile, folderRuleAdded],
     );
     return (
         <PassContext.Provider value={value}>

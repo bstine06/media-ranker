@@ -63,3 +63,13 @@ html, body, #root {
 @keyframes sweep-flash-twice { 0% { opacity: 0; } 12% { opacity: 1; } 35% { opacity: 0.1; } 50% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes sweep-ending { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 .sweep-countdown-fill[data-ending="1"] { animation: sweep-ending 0.7s ease-in-out infinite; }
+
+/* A pass's strip: the mouse shows over it (the lane hides it: the tag pointer
+   is drawn there instead), to find Exit. Doubled to win over the lane's. */
+.pass-strip.pass-strip,
+.pass-strip.pass-strip * {
+  cursor: default !important;
+}
+.pass-strip.pass-strip .pass-exit {
+  cursor: pointer !important;
+}

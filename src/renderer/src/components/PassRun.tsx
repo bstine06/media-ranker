@@ -99,7 +99,7 @@ export default function PassRun({
      *  no-ring, the pointer) sit above the flying player, at this opacity. */
     liftFade: { opacity: number; ms: number } | null;
 }): JSX.Element | null {
-    const { run, forward, back, pickTag, replaceFile, folderRuleAdded } = usePass();
+    const { run, forward, back, pickTag, replaceFile, folderRuleAdded, exitRun } = usePass();
     const { tagMap, refreshTags } = useTags();
     const { requestChange } = usePendingChange();
     const { setTarget, clearTarget, setPassMode, pickingRef, picking } = useTagPointer();
@@ -115,7 +115,10 @@ export default function PassRun({
     useLayoutEffect(() => {
         const el = boxRef.current;
         if (!el) return;
-        const ro = new ResizeObserver(() => setBox({ width: el.clientWidth, height: el.clientHeight }));
+        // (Hidden with the view, it keeps its size: nothing jumps on coming back.)
+        const ro = new ResizeObserver(() => {
+            if (el.clientWidth > 0) setBox({ width: el.clientWidth, height: el.clientHeight });
+        });
         ro.observe(el);
         setBox({ width: el.clientWidth, height: el.clientHeight });
         return () => ro.disconnect();
@@ -324,6 +327,16 @@ export default function PassRun({
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [historyVersion]);
+    // Back from another view: noes may have changed there.
+    useEffect(() => {
+        if (!showing || !run) return;
+        for (const tr of run.tags) {
+            if (!tr.files) continue;
+            void loadNoes(tr.tagId, tr.files.map((f) => f.id));
+            if (tr.upperId != null) void loadNoes(tr.upperId, tr.files.map((f) => f.id));
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [showing]);
     // The current file's tags changed (Space added or took off the tag):
     // its marker follows (taking it off is a hard no; having it, none).
     useEffect(() => {
@@ -872,7 +885,7 @@ export default function PassRun({
 
                 {/* The strip: tag, place, keys, and the run's progress */}
                 <div
-                    className="absolute inset-x-0 bottom-0 flex flex-col justify-end border-t border-neutral-800 bg-neutral-950"
+                    className="pass-strip absolute inset-x-0 bottom-0 flex flex-col justify-end border-t border-neutral-800 bg-neutral-950"
                     style={{ height: stripPx }}
                 >
                     {/* A pair: the upper tag (V) on its own line, over the lower (Space). */}
@@ -889,6 +902,15 @@ export default function PassRun({
                         </div>
                     )}
                     <div className="flex items-center gap-3 px-3 pb-1 text-[11px] text-neutral-500">
+                        <button
+                            className="pass-exit shrink-0 rounded px-1.5 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
+                            title="Exit this pass (it can be resumed)"
+                            // Never takes the focus (Space is the pointer's).
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={() => void exitRun()}
+                        >
+                            Exit
+                        </button>
                         {tag ? (
                             <span className="flex origin-left scale-90 items-center gap-1.5">
                                 {upperTag && (
