@@ -446,9 +446,25 @@ export default function PassRun({
     const rect = useRef({ left: curLeft, top: curTop, right: curLeft + curW, bottom: curTop + curH });
     rect.current = { left: curLeft, top: curTop, right: curLeft + curW, bottom: curTop + curH };
     const [hasMouse, setHasMouse] = useState(false);
+    // The mouse itself shows wherever the pointer isn't right at it: off the
+    // current file, too near its top for the label, or on a card.
+    const [mouseShown, setMouseShown] = useState(true);
+    const onFileSpot = useRef(false);
+    onFileSpot.current = current?.kind === "file";
     // Glides with the lane on a step; follows the mouse at once.
     const placePointer = useCallback((glide = false) => {
         const el = pointerRef.current;
+        const at = mouse.current;
+        const edge = rect.current;
+        setMouseShown(
+            !el ||
+                !at ||
+                !onFileSpot.current ||
+                at.x < edge.left ||
+                at.x > edge.right ||
+                at.y < edge.top + el.offsetHeight ||
+                at.y > edge.bottom,
+        );
         if (!el) return;
         el.style.transition = glide
             ? "left 280ms cubic-bezier(0.25, 0.8, 0.3, 1), top 280ms cubic-bezier(0.25, 0.8, 0.3, 1)"
@@ -741,7 +757,7 @@ export default function PassRun({
         <div className="flex flex-1 flex-col overflow-hidden bg-neutral-950">
             <div
                 ref={boxRef}
-                className={`relative flex-1 overflow-hidden ${peek ? "" : cursorClass}`}
+                className={`relative flex-1 overflow-hidden ${peek ? "" : mouseShown ? "[&_[data-layer-player]_*]:!cursor-default" : cursorClass}`}
             >
                 {/* The lane: one row of tiles edge to edge, moving as one */}
                 <div
@@ -885,7 +901,7 @@ export default function PassRun({
 
                 {/* The strip: tag, place, keys, and the run's progress */}
                 <div
-                    className="pass-strip absolute inset-x-0 bottom-0 flex flex-col justify-end border-t border-neutral-800 bg-neutral-950"
+                    className="absolute inset-x-0 bottom-0 flex flex-col justify-end border-t border-neutral-800 bg-neutral-950"
                     style={{ height: stripPx }}
                 >
                     {/* A pair: the upper tag (V) on its own line, over the lower (Space). */}
@@ -903,7 +919,7 @@ export default function PassRun({
                     )}
                     <div className="flex items-center gap-3 px-3 pb-1 text-[11px] text-neutral-500">
                         <button
-                            className="pass-exit shrink-0 rounded px-1.5 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
+                            className="shrink-0 cursor-pointer rounded px-1.5 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
                             title="Exit this pass (it can be resumed)"
                             // Never takes the focus (Space is the pointer's).
                             onMouseDown={(e) => e.preventDefault()}

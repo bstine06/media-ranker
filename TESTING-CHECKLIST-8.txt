@@ -184,3 +184,10 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] Quit and reopen: Pass opens straight on the pass; after Exit, on setup
 [ ] Tag Manager's / Sweep's pass on a tag: setup with that tag; leave
     without starting, click Pass: the running pass. Start still warns
+   The mouse in a pass
+[ ] Off the current file (neighbours, black bars, strip): the mouse shows,
+    the tag pointer follows along the file's edge
+[ ] On the file: only the tag pointer, right at the mouse; near the top,
+    where the label can't follow, the mouse shows
+[ ] Tag cards and the end card: the mouse shows
+[ ] Stepping without moving the mouse: right for the new file at once
