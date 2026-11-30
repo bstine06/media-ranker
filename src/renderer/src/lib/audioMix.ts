@@ -114,6 +114,18 @@ export function detach(el: HTMLMediaElement): void {
     rebalance();
 }
 
+/** Ends a video's route for good (its element is gone, see lib/releaseVideo):
+ *  while the route is plugged in, the browser keeps the element and its
+ *  player alive. The element can't join the mix again. */
+export function dropRoute(el: HTMLMediaElement): void {
+    detach(el);
+    const r = routes.get(el);
+    if (!r) return;
+    r.node.disconnect();
+    r.gain.disconnect();
+    routes.delete(el);
+}
+
 export function setAudible(el: HTMLMediaElement, audible: boolean): void {
     const s = sources.get(el);
     if (!s || s.audible === audible) return;

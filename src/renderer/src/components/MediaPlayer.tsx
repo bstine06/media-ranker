@@ -11,6 +11,7 @@ import React, {
 import { isImageReady, preloadImage } from "@renderer/lib/imageCache";
 import { useSettings } from "@renderer/contexts/SettingsContext";
 import { attach, detach, setAudible, setMasterVolume } from "@renderer/lib/audioMix";
+import { holdVideo } from "@renderer/lib/releaseVideo";
 import { isTyping } from "@renderer/lib/keys";
 import { fastForwardHeld, onFastForward } from "@renderer/lib/fastForward";
 import { cropLayer, cropWindow, parseCrop, turnedAspect, type Crop } from "@renderer/lib/turn";
@@ -361,6 +362,13 @@ export function MediaPlayer({
     // Tried and failed: its own mute and volume from then on.
     const [mixFailed, setMixFailed] = useState(false);
     const mixedRef = useRef(mixed);
+    // Each element's player is dropped once it's done with (the outgoing
+    // version of a hand-off too).
+    useLayoutEffect(() => (videoEl ? holdVideo(videoEl) : undefined), [videoEl]);
+    useLayoutEffect(
+        () => (handoff && handoffElRef.current ? holdVideo(handoffElRef.current) : undefined),
+        [handoff],
+    );
     useLayoutEffect(() => {
         if (!mixedRef.current || !videoEl) return;
         const ok = attach(videoEl);
@@ -704,6 +712,10 @@ export function MediaPlayer({
                             if (v) finishHandoff(v);
                         }}
                         onLoadedData={reportReady}
+                        onError={(e) => {
+                            const err = e.currentTarget.error;
+                            console.error(`Video failed to load: ${file.path} (${err?.code}) ${err?.message ?? ""}`);
+                        }}
                         onPlay={() => setPlaying(true)}
                         onPause={() => {
                             // The old version pausing for the hand-off isn't
