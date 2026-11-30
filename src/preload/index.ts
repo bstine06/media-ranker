@@ -105,6 +105,10 @@ const api = {
 
     fileRotationByHash: (hash: string): Promise<number> =>
         ipcRenderer.invoke("file:rotation-by-hash", hash),
+    listPlayableCopies: (): Promise<{ hash: string; stage: "sound" | "silent"; path: string }[]> =>
+        ipcRenderer.invoke("list-playable-copies"),
+    makePlayableCopy: (hash: string, stage: "sound" | "silent"): Promise<string | null> =>
+        ipcRenderer.invoke("make-playable-copy", hash, stage),
     getThumbnailPath: (hash: string): Promise<string | null> =>
         ipcRenderer.invoke("get-thumbnail-path", hash),
 

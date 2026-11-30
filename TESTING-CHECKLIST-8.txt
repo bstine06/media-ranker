@@ -262,3 +262,13 @@ Tick each box as you go. Note anything odd next to the item.
     picked for your own pass
 [ ] Tab+3 is gone (does nothing)
 [ ] Every other tag at 100% here: "Everything here is covered"
+
+
+9. VIDEOS THAT WON'T PLAY (2026-11-30)
+--------------------------------------
+[ ] The video that was black: "Making a playable copy…" over its
+    thumbnail, then it plays (which one: with sound / "No sound" / "Can't
+    play this video"?)
+[ ] After that it plays at once, in every view, also after a restart
+[ ] Turned / cropped / baked / deleted + undone: as any other video
+[ ] Other videos: nothing changed

@@ -11,10 +11,11 @@ import React, {
 import { isImageReady, preloadImage } from "@renderer/lib/imageCache";
 import { useSettings } from "@renderer/contexts/SettingsContext";
 import { attach, detach, setAudible, setMasterVolume } from "@renderer/lib/audioMix";
+import { playableUrl, playbackFailed, usePlayable } from "@renderer/lib/playable";
 import { holdVideo } from "@renderer/lib/releaseVideo";
 import { isTyping } from "@renderer/lib/keys";
 import { fastForwardHeld, onFastForward } from "@renderer/lib/fastForward";
-import { cropLayer, cropWindow, parseCrop, turnedAspect, type Crop } from "@renderer/lib/turn";
+import { cropLayer, cropWindow, parseCrop, TurnedImg, turnedAspect, type Crop } from "@renderer/lib/turn";
 
 /** A turn's length; then a moment more of following the box (a Sweep tile
  *  easing to its new shape takes a little longer). */
@@ -124,6 +125,27 @@ export function MediaPlayer({
     const fullUrl = toMediaUrl(rootPath, file.path, file.content_hash);
     const cropRaw = crop === undefined ? file.crop : crop;
     const cropRect = parseCrop(cropRaw);
+
+    // A video that doesn't play as it is: a copy in its place (lib/playable).
+    const plays = usePlayable(rootPath, fullUrl);
+    const playsUrl = playableUrl(fullUrl);
+    const covered = isVideo && (plays === "making" || plays === "unplayable");
+    const [coverThumb, setCoverThumb] = useState<string | null>(null);
+    useEffect(() => {
+        setCoverThumb(null);
+        if (!covered) return;
+        let gone = false;
+        window.api
+            .getThumbnailPath(file.content_hash)
+            .then((p) => !gone && p && setCoverThumb(toThumbnailUrl(p)))
+            .catch(() => {});
+        // Something's there to show, as far as the view's concerned.
+        reportReady();
+        return () => {
+            gone = true;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [covered, file.content_hash]);
 
     // Preloaded images show straight away: no blurred thumbnail, no fade.
     const preloaded = useMemo(() => isImageReady(fullUrl), [fullUrl]);
@@ -657,7 +679,7 @@ export function MediaPlayer({
                         <video
                             key={handoff.url}
                             crossOrigin={mixed ? "anonymous" : undefined}
-                            src={handoff.url}
+                            src={playableUrl(handoff.url)}
                             className="pointer-events-none absolute object-contain"
                             style={pictureLayer(handoff.crop, handoff.turns, false)}
                             muted={muted}
@@ -676,7 +698,7 @@ export function MediaPlayer({
                         // Before src, or the mixer hears silence (media://
                         // sends the CORS header).
                         crossOrigin={mixed ? "anonymous" : undefined}
-                        src={fullUrl}
+                        src={playsUrl}
                         className="absolute object-contain"
                         style={pictureLayer(cropRect, turnsNow, animateTurn)}
                         data-turning={animateTurn ? "" : undefined}
@@ -711,10 +733,27 @@ export function MediaPlayer({
                             const v = videoRef.current;
                             if (v) finishHandoff(v);
                         }}
-                        onLoadedData={reportReady}
+                        onLoadedData={(e) => {
+                            reportReady();
+                            // A copy taking over from a video that failed
+                            // (which may have been told to play already).
+                            if (playsUrl !== fullUrl && !disabled && !resumeRef.current) {
+                                e.currentTarget.play().catch(() => {});
+                            }
+                        }}
                         onError={(e) => {
                             const err = e.currentTarget.error;
                             console.error(`Video failed to load: ${file.path} (${err?.code}) ${err?.message ?? ""}`);
+                            // Couldn't be decoded (3) or used at all (4): once
+                            // more, then a copy that plays (lib/playable).
+                            const v = e.currentTarget;
+                            const src = v.getAttribute("src");
+                            if (!src || (err?.code !== 3 && err?.code !== 4)) return;
+                            if (playbackFailed(fullUrl, src)) {
+                                setTimeout(() => {
+                                    if (v.isConnected && v.getAttribute("src") === src) v.load();
+                                }, 500);
+                            }
                         }}
                         onPlay={() => setPlaying(true)}
                         onPause={() => {
@@ -805,6 +844,33 @@ export function MediaPlayer({
                 </>
             )}
             </div>
+
+            {covered && (
+                <div className="pointer-events-none absolute inset-0 z-[3] flex items-center justify-center bg-black">
+                    {coverThumb && (
+                        <TurnedImg
+                            rotation={rotation}
+                            crop={cropRaw}
+                            src={coverThumb}
+                            alt=""
+                            className="absolute inset-0 h-full w-full object-contain"
+                            draggable={false}
+                            onLoad={(e) => {
+                                const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
+                                if (w && h) onAspect?.(w / h);
+                            }}
+                        />
+                    )}
+                    <span className="relative rounded-full bg-black/75 px-3 py-1 text-xs text-neutral-200">
+                        {plays === "making" ? "Making a playable copy…" : "Can't play this video"}
+                    </span>
+                </div>
+            )}
+            {isVideo && plays === "silent" && (
+                <div className="pointer-events-none absolute bottom-8 left-2 rounded bg-black/60 px-1.5 py-0.5 text-xs text-white">
+                    No sound
+                </div>
+            )}
 
             {isGif && (
                 <div className="absolute right-2 top-2 rounded bg-black/60 px-1.5 py-0.5 text-xs text-white">

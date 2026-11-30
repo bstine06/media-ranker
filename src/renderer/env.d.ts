@@ -109,6 +109,10 @@ declare global {
                 callback: (data: { relativePath: string }) => void,
             ) => () => void;
 
+            /** Copies of videos that don't play as they are (main/playableCopy). */
+            listPlayableCopies: () => Promise<{ hash: string; stage: "sound" | "silent"; path: string }[]>;
+            /** Its path; "missing": the file isn't there; null: can't be made. */
+            makePlayableCopy: (hash: string, stage: "sound" | "silent") => Promise<string | null>;
             getThumbnailPath: (hash: string) => Promise<string | null>;
             /** Rotation setting of the file with this content (0 if none). */
             fileRotationByHash: (hash: string) => Promise<number>;

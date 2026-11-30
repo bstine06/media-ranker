@@ -100,6 +100,7 @@ import { initExports, startExport, cancelJob, clearJobs, listJobs, EXPORTS_DIR }
 import { scanFolder, getThumbnailPath, getFolderTree, type ScanResult } from "./scanner";
 import { getMimeType, isBrowserNative, SUPPORTED_EXTENSIONS } from "./formats";
 import { getDisplayCopy } from "./displayCopy";
+import { listPlayableCopies, makePlayableCopy, originalExists } from "./playableCopy";
 import {
     readFileSync,
     writeFileSync,
@@ -453,6 +454,14 @@ function registerIpcHandlers(): void {
         if (!rootPath) return null;
         const thumbPath = getThumbnailPath(rootPath, hash);
         return existsSync(thumbPath) ? thumbPath : null;
+    });
+
+    // Videos the app can't play as they are (see playableCopy.ts).
+    ipcMain.handle("list-playable-copies", () => (rootPath ? listPlayableCopies(rootPath) : []));
+    ipcMain.handle("make-playable-copy", (_event, hash: unknown, stage: unknown) => {
+        if (!rootPath || typeof hash !== "string" || !/^[0-9a-f]+$/i.test(hash)) return null;
+        if (!originalExists(rootPath, hash)) return "missing";
+        return makePlayableCopy(rootPath, hash, stage === "silent" ? "silent" : "sound");
     });
 
     // The rotation setting of the file with this content (folder pictures
