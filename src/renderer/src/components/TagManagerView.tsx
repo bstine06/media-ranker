@@ -11,6 +11,7 @@ import {
 import { useSettings } from "@renderer/contexts/SettingsContext";
 import { usePass } from "@renderer/contexts/PassContext";
 import TagCoverageView, { TagCoverageSummary, useTagCoverage } from "./TagCoverageView";
+import { typedTagName } from "@renderer/lib/tagName";
 import ConfirmDialog from "./ConfirmDialog";
 import { PendingState, usePendingChange } from "@renderer/contexts/PendingChangeContext";
 import { affectedItems, plural, removesCount } from "@renderer/lib/pending";
@@ -437,7 +438,7 @@ function NewTagEditor({ onDone }: { onDone: () => void }) {
                     value={name}
                     // Force lowercase as-typed so it matches how TagPanel /
                     // FolderTagPanel create and compare tag names.
-                    onChange={(e) => setName(e.target.value.toLowerCase())}
+                    onChange={(e) => setName(typedTagName(e.target.value.toLowerCase()))}
                     onKeyDown={(e) => e.key === "Enter" && handleSave()}
                     placeholder="Tag name"
                 />
@@ -588,7 +589,7 @@ function TagEditor({
                 <input
                     className="bg-neutral-800 border border-neutral-700 rounded-md px-3 py-1.5 text-sm text-neutral-200 outline-none focus:border-neutral-500"
                     value={name}
-                    onChange={(e) => setName(e.target.value.toLowerCase())}
+                    onChange={(e) => setName(typedTagName(e.target.value.toLowerCase()))}
                     onKeyDown={(e) => e.key === "Enter" && saveName()}
                 />
                 {nameChanged && (
@@ -982,7 +983,7 @@ function TagLinksEditor({ tag }: { tag: DbTagWithCategory }) {
             <div className="relative">
                 <input
                     value={input}
-                    onChange={(e) => setInput(e.target.value.toLowerCase())}
+                    onChange={(e) => setInput(typedTagName(e.target.value.toLowerCase()))}
                     onKeyDown={(e) => {
                         if (e.key === "ArrowDown") {
                             e.preventDefault();

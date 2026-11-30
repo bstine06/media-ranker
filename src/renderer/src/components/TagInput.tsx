@@ -1,4 +1,5 @@
 import { useTags } from "@renderer/contexts/TagsContext";
+import { typedTagName } from "@renderer/lib/tagName";
 import { DbTag } from "@renderer/shared/types/types";
 import { useEffect, useMemo, useState } from "react";
 
@@ -104,7 +105,7 @@ export function TagInput({
         <div className={`${className} relative`}>
             <input
                 value={input}
-                onChange={(e) => setInput(e.target.value)}
+                onChange={(e) => setInput(typedTagName(e.target.value))}
                 onFocus={() => setFocused(true)}
                 onBlur={() => setTimeout(() => setFocused(false), 120)}
                 onKeyDown={(e) => {

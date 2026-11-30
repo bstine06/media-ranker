@@ -22,7 +22,7 @@ import { byTagOrder } from "@renderer/lib/tagGroups";
 //     through earlier tags, Shift+Tab forward, Space picks; or type to
 //     search. Tab (or T) held + 1 / 2 / 3: same category / related / not
 //     offered. Esc (or right click) lets go.
-//   `  new random tag (and, with Random on, a new one every interval)
+//   `  new random tag, in the picker too until something's typed (and, with Random on, a new one every interval)
 //   H  put the pointer away (no pointer, nothing counted) / bring it back
 // Coverage: while a tag is up, time a file is really looked at with it
 // counts toward a "no" (see sweep coverage). Only Sweep counts it (its lanes
@@ -414,6 +414,8 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
         if (passRef.current) return;
         const pool = offeredTags.filter((t) => t.id !== sweepTagId);
         if (pool.length === 0) return;
+        // A full countdown, also from the open picker (which paused it).
+        pausedLeft.current = null;
         if (sweepTagId != null) tagHistory.current.push(sweepTagId);
         setSweepTagId(pool[Math.floor(Math.random() * pool.length)].id);
         setRolledAt(Date.now());
@@ -982,6 +984,12 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
                 if (!e.repeat) cancelDouble();
             } else if (e.key === "Escape") {
                 closePicker();
+            } else if (e.code === "Backquote" && !e.shiftKey && !(searching && query)) {
+                // Nothing typed (no tag starts with `): a new random tag, as
+                // outside the picker. None in a pass.
+                if (e.repeat || passRef.current) return;
+                closePicker();
+                actions.current.reroll();
             } else if (mode && !searching && (e.code === "Space" || e.key === "Enter")) {
                 // On the front card: 1 / 2 keep the current tag; 3 waits for typing.
                 if (e.repeat) return;

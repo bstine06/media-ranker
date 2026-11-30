@@ -157,3 +157,9 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] Before typing: history and Tab+1 / 2 / 3 as before (Space picks, Tab
     moves, resting picks). Same in a pass's picker
 [ ] A new tag, or a rename, with two spaces inside: saved with one
+   ` (random) in the picker
+[ ] Tab, then `: the picker closes and a new random tag rolls, full
+    countdown if Random is on; also from Tab+1 / 2 / 3, and right click
+[ ] With letters typed, ` types. In a pass's picker it does nothing
+[ ] ` can't be typed (or pasted) first in: the file's and folder's tag
+    boxes, Tag Manager's new tag, rename and tag link boxes
