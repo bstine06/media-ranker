@@ -1416,9 +1416,10 @@ export function setFolderProfileImageByPath(
 
 // ── Tag queries ──────────────────────────────────────────────────────────────
 
-// Tag names are compared lowercased and trimmed ("Cat " is "cat").
+// Tag names are lowercased and trimmed, with single spaces inside ("Big  Cat "
+// is "big cat"): the tag pointer's search takes two spaces in a row as a pick.
 export function normalizeTagName(name: string): string {
-    return name.trim().toLowerCase();
+    return name.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 // The order_index that puts a tag last in category `?`.

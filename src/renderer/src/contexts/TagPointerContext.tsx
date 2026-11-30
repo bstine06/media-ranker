@@ -591,9 +591,9 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
 
     // ── Picker ───────────────────────────────────────────────────────────
     // Typing replaces the pill's text, searching the offered tags
-    // (forgiving small typos), with suggestions (8 at most): Shift+Tab or ↓
-    // steps down, round to the top after the last, ↑ up; Tab, Space, Enter
-    // or a click picks. Before typing, the history rolodex: Tab back,
+    // (forgiving small typos), with suggestions (8 at most): Tab or ↓
+    // steps down, round to the top after the last, Shift+Tab or ↑ up; Enter,
+    // two spaces in a row or a click picks (one space types). Before typing, the history rolodex: Tab back,
     // Shift+Tab forward, Space picks. Esc lets go (the tag stays). While
     // it's open, letters and digits type, so every other key waits.
     const [query, setQuery] = useState("");
@@ -738,7 +738,9 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
         if (!query.trim()) return excludedRanked.slice(0, 8);
         return searchTags(query.trim(), excludedTags);
     }, [query, offeredTags, excludedTags, excludedRanked, listMode, passMode, passTags, tagMap]);
-    useEffect(() => setHighlight(0), [query]);
+    // (Only a space added or removed: the same search, the highlight stays.)
+    const searched = query.trim();
+    useEffect(() => setHighlight(0), [searched]);
 
     const openPicker = useCallback(() => {
         if (pickingRef.current) return;
@@ -1019,10 +1021,17 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
                         else if (listModeRef.current !== "excluded") closePicker();
                     });
                 }
-            } else if (e.code === "Tab" && e.shiftKey) {
-                // Next suggestion, round to the top after the last.
-                step(1);
-            } else if (e.key === "Enter" || e.code === "Space" || e.code === "Tab") {
+            } else if (e.code === "Tab") {
+                // Searching: the next suggestion (Shift: the one before),
+                // round at the ends. It never picks.
+                step(e.shiftKey ? -1 : 1);
+            } else if (e.code === "Space" && searching) {
+                // A space types (never first); a second one right after it
+                // picks. Held down it's one press.
+                if (e.repeat || !query) return;
+                if (!query.endsWith(" ")) setQuery((q) => `${q} `);
+                else if (matches[highlight]) closePicker(matches[highlight]);
+            } else if (e.key === "Enter" || e.code === "Space") {
                 if (e.repeat) return;
                 if (searching) {
                     if (matches[highlight]) closePicker(matches[highlight]);

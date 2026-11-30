@@ -46,8 +46,8 @@ import { filterKey, pruneFilter } from "@renderer/lib/tagFilters";
 //   Tab / right click / T  hold: the strip stops and the pointer grows,
 //     with earlier tags stacked above it (smaller and smaller, 3 at a time):
 //     Tab steps back through them, Shift+Tab forward again, Space (or a
-//     click) picks one. Or type to search (suggestions below: Shift+Tab or ↓
-//     step down, wrapping; Tab, Space, Enter or a click picks). Esc or right
+//     click) picks one. Or type to search (suggestions below: Tab or ↓
+//     step down, wrapping; Enter, two spaces or a click picks). Esc or right
 //     click lets go.
 //   + / −  add a lane below / remove the bottom one (1 to 3 lanes; the
 //          pointer's lane is the one the keys act on)

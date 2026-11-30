@@ -301,7 +301,7 @@ export function PointerLabel({
                                 {!query && listMode === "excluded" && (
                                     <span className="text-neutral-500">excluded tags…</span>
                                 )}
-                                <span>{query}</span>
+                                <span className="whitespace-pre">{query}</span>
                                 <span className="ml-0.5 inline-block h-3.5 w-px animate-pulse bg-neutral-200" />
                             </span>
                         ) : (

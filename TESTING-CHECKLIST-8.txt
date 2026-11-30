@@ -143,3 +143,17 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] Full audit: added, no files leave. A folder tag added in Browse
     mid-pass: Resume leaves its files out
 [ ] Browse's folder panel: adding a folder tag asks as before
+
+
+4. TAG POINTER SEARCH: SPACES (2026-11-30)
+------------------------------------------
+[ ] Typing a search: Space types a space ("big cat" can be typed); a
+    second Space right after it picks the highlighted suggestion
+[ ] Enter picks too. Tab: next suggestion, Shift+Tab: the one before,
+    round at the ends; Tab never picks
+[ ] Move to another suggestion, then Space Space: picks that one
+[ ] Space with nothing typed, or held down: nothing picked; no
+    suggestions: a second Space does nothing
+[ ] Before typing: history and Tab+1 / 2 / 3 as before (Space picks, Tab
+    moves, resting picks). Same in a pass's picker
+[ ] A new tag, or a rename, with two spaces inside: saved with one
