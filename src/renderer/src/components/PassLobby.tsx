@@ -182,7 +182,7 @@ export default function PassLobby({ active }: { active: boolean }): JSX.Element 
                     (a, b) => a.libraryYes - b.libraryYes || b.left - a.left,
                 ),
                 detail: (x: Left) =>
-                    `${num(x.libraryYes)} yes${x.libraryYes === 1 ? "" : "es"} · ${num(x.left)} left`,
+                    `${num(x.left)} left - Only ${files(x.libraryYes)} ${x.libraryYes === 1 ? "has" : "have"} this tag`,
             },
         ].filter((r) => r.tags.length > 0);
     }, [lefts, coverage, usedKey]);
