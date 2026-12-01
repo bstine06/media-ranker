@@ -469,3 +469,9 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] 6: two marks, then two by two; one dropped there: a row of three, with
     the scale; Tab back through all of it
 [ ] R rotates and F is full screen again; T opens the tag picker again
+
+
+21. COMPARE: W A S D (replaces the file keys in 19 and 20)
+[ ] W A S D move the lens one file, stopping at the edges; holding keeps going
+[ ] Space marks / unmarks / drops / picks; moving never does anything
+[ ] The mouse and the keys mixed

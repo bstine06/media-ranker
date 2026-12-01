@@ -16,7 +16,7 @@ import { toMediaUrl } from "../lib/media";
 import { preloadImage } from "../lib/imageCache";
 import { MediaSpot, playerSelector, useMediaScope } from "@renderer/media/MediaLayer";
 import { Liftable } from "@renderer/media/Liftable";
-import { KEYS, gridKey, isGridKey, claimSpaceAndTab, isTyping } from "@renderer/lib/keys";
+import { KEYS, moveKey, type Direction, claimSpaceAndTab, isTyping } from "@renderer/lib/keys";
 import { isEditable, setUndoOverride } from "@renderer/lib/undoOverride";
 import { useTags } from "@renderer/contexts/TagsContext";
 import { useFolders } from "@renderer/contexts/FolderContext";
@@ -200,9 +200,12 @@ export default function CompareView({
     const [removed, setRemovedState] = useState<number[]>([]);
     const outRef = useRef(out);
     const removedRef = useRef(removed);
+    /** The lens went between rows here (see moveLens). */
+    const cameFrom = useRef<{ from: number; to: number } | null>(null);
     const setOut = (ids: number[], gone: number[]): void => {
         outRef.current = ids;
         removedRef.current = gone;
+        cameFrom.current = null;
         setOutState(ids);
         setRemovedState(gone);
     };
@@ -669,7 +672,6 @@ export default function CompareView({
     const pairSince = useRef(0);
     // What moved the focus last, and where the mouse was last over Compare.
     const lastInput = useRef<"keys" | "mouse">("keys");
-    const tapped = useRef<number | null>(null);
     const mouseAt = useRef<{ x: number; y: number; sx: number; sy: number } | null>(null);
     useEffect(() => {
         if (!active) return;
@@ -710,7 +712,6 @@ export default function CompareView({
             });
             lensAlong.current = false;
             focusRef.current = i;
-            tapped.current = null;
             setFocusAt(i);
         };
         // (Raw: as the mouse reports, not held back to the next frame.)
@@ -803,7 +804,6 @@ export default function CompareView({
         else if (after === "row") startMoving();
         setUnder(after === "row" && before === "row" ? came : []);
         setGoing(left);
-        tapped.current = null;
         setOut(ids, gone);
         if ((before !== after && left.length > 0) || p.length - ids.length === 2) pairSince.current = performance.now();
     };
@@ -881,7 +881,6 @@ export default function CompareView({
             arriving.current = new Set(files.filter((f) => !p.some((x) => x.id === f.id)).map((f) => f.id));
             pushTimer.current = setTimeout(endPage, arriving.current.size > 0 ? 1200 : 32);
         }
-        tapped.current = null;
         setOut([], []);
         setPair(files);
     };
@@ -1037,8 +1036,6 @@ export default function CompareView({
     scaleRef.current = scale;
     const [losing, setLosing] = useState(false);
     const cutRef = useRef<(() => void) | null>(null);
-    /** A file's key pressed meanwhile: the focus for the next set. */
-    const focusNext = useRef<string | null>(null);
     /** The look is on the loser's own player, not its spot: the player stays
      *  up over the spot until the next file is there, and would flash back
      *  to normal. It's put right only if its file is still in the pair. */
@@ -1073,7 +1070,6 @@ export default function CompareView({
     const showPick = (loser: DbFile): Promise<void> => {
         const ms = transitionMs.current * SHOW_SHARE;
         if (ms <= 0 || !activeRef.current) return Promise.resolve();
-        focusNext.current = null;
         setLosing(true);
         let endStop: (() => void) | null = null;
         const el = rootOf(loser.id);
@@ -1111,8 +1107,7 @@ export default function CompareView({
     useEffect(() => {
         if (!active) cutRef.current?.();
     }, [active]);
-    // Meanwhile: any key goes straight to the next pair. A file's key also
-    // focuses there; the keys that would act on the pair going away only skip.
+    // Meanwhile: any key goes straight to the next pair. The keys that would act on the pair going away only skip.
     useEffect(() => {
         if (!losing) return;
         const onKey = (e: KeyboardEvent) => {
@@ -1120,8 +1115,7 @@ export default function CompareView({
             if (["Meta", "Control", "Alt", "Shift"].includes(e.key) || e.repeat) return;
             cutRef.current();
             if (e.metaKey || e.ctrlKey || e.altKey) return;
-            if (isGridKey(e.code)) focusNext.current = e.code;
-            else if (!["Space", "ArrowDown", "Tab", "KeyG", "KeyK", KEYS.rotate].includes(e.code)) return;
+            if (!moveKey(e.code) && !["Space", "ArrowDown", "Tab", "KeyG", "KeyK", KEYS.rotate].includes(e.code)) return;
             e.preventDefault();
             e.stopImmediatePropagation();
         };
@@ -1165,14 +1159,11 @@ export default function CompareView({
                 if (!(res && (await playReplay(files)))) await loadPair();
                 // The focus stays on its side.
                 const n = shownCount.current;
-                const asked = focusNext.current ? gridKey(focusNext.current, layoutOf(n, [], []).rows) : null;
-                if (asked !== null) tapped.current = asked;
-                setFocusAt(asked ?? (onLeft ? 0 : n - 1));
+                setFocusAt(onLeft ? 0 : n - 1);
             } finally {
                 scale.saving = false;
                 enterRef.current = null;
                 afterPick.current = false;
-                focusNext.current = null;
                 setLosing(false);
                 setComparing(false);
             }
@@ -1331,20 +1322,34 @@ export default function CompareView({
         if (performance.now() - pairShownAtRef.current < PICK_LOCKOUT_MS) return;
         act(pairRef.current?.[focus]);
     };
-    /** Focused by its key (again acts on it); not if the mouse, or a change
-     *  of what's on screen, came between. */
     const focusKey = (i: number): void => {
         lastInput.current = "keys";
         setFocusAt(i);
     };
-    const tap = (code: string): void => {
-        const i = lay && gridKey(code, lay.rows.map((row) => row.filter((k) => lay.places[k].live)));
-        if (i === null || i === undefined) return;
-        if (tapped.current === i && focus === i) return submit();
-        tapped.current = i;
-        focusKey(i);
+    /** To the next file that way; at an edge it stays. */
+    const moveLens = (dir: Direction): void => {
+        if (!lay) return;
+        const rows = lay.rows.map((row) => row.filter((i) => lay.places[i].live));
+        const y = rows.findIndex((row) => row.includes(focus));
+        if (y < 0) return;
+        const x = rows[y].indexOf(focus);
+        let to: number | undefined;
+        if (dir === "left") to = rows[y][x - 1];
+        else if (dir === "right") to = rows[y][x + 1];
+        else {
+            // (Rows of different lengths: back to the one it came from.)
+            const there = rows[dir === "up" ? y - 1 : y + 1] ?? [];
+            const middle = (i: number): number => lay.places[i].left + lay.places[i].width / 2;
+            const back = cameFrom.current;
+            to =
+                back?.to === focus && there.includes(back.from)
+                    ? back.from
+                    : [...there].sort((a, b) => Math.abs(middle(a) - middle(focus)) - Math.abs(middle(b) - middle(focus)))[0];
+            if (to !== undefined) cameFrom.current = { from: focus, to };
+        }
+        if (to !== undefined) focusKey(to);
     };
-    const keys = { submit, tap, focus, stepCount };
+    const keys = { submit, moveLens, focus, stepCount };
     const keysRef = useRef(keys);
     keysRef.current = keys;
 
@@ -1367,10 +1372,10 @@ export default function CompareView({
             // Physical keys, so the left-hand layout holds on any keyboard
             // layout. The scheme is in lib/keys.ts.
             const keys = keysRef.current;
-            if (isGridKey(e.code)) {
-                // The file it stands for: focuses it, and again acts on it.
+            const dir = moveKey(e.code);
+            if (dir) {
                 e.preventDefault();
-                if (!e.repeat) keys.tap(e.code);
+                keys.moveLens(dir);
                 return;
             }
             switch (e.code) {
@@ -1591,7 +1596,6 @@ export default function CompareView({
                                 onReady={leaving ? undefined : () => onCardReady(f.id)}
                                 onFocus={() => {
                                     lensAlong.current = false;
-                                    tapped.current = null;
                                     setFocusAt(i);
                                 }}
                                 onPick={leaving ? undefined : () => actRef.current(f)}
@@ -1729,7 +1733,7 @@ export default function CompareView({
                     </button>
                 </div>
                 <span className="ml-auto truncate">
-                    Q W E / A S D focus, again or Space {onMarked ? "unmark" : grid && layout.order.length > ORDERED ? "mark to drop" : dropping ? "drop" : "pick"}
+                    W A S D move · Space {onMarked ? "unmark" : grid && layout.order.length > ORDERED ? "mark to drop" : dropping ? "drop" : "pick"}
                     {dropped.length > 0 && " · Tab bring back"} · K pin · G file view · R rotate · X audio · H hide info · F full screen
                 </span>
             </div>

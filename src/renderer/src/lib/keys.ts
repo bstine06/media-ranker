@@ -1,8 +1,7 @@
 // The keyboard scheme, in one place: every view takes its keys from here (by
 // where they are on the keyboard, so it holds on any layout). The left hand
 // rests on Q W E / A S D; the right is on the mouse.
-//   Q W E / A S D   Compare: the files, as they're laid out (gridKey).
-//                       Once focuses, again acts (as Space)
+//   W A S D     Compare: move the lens; Space acts on the file it's on
 //   Q / W / E   a pass: back / skip / no. The file view, Exports: Q previous,
 //               E next. Sweep: Q / E direction, W next lane
 //   1 / 2 / 3   the focused video: back, play / pause, forward (also ← P →);
@@ -34,22 +33,10 @@ export const isPlayPause = (code: string): boolean => code === KEYS.playPause ||
 export const isVideoKey = (code: string): boolean =>
     isScrubBack(code) || isScrubForward(code) || isPlayPause(code) || code === KEYS.fastForward;
 
-const GRID_KEYS = [
-    ["KeyQ", "KeyW", "KeyE"],
-    ["KeyA", "KeyS", "KeyD"],
-];
-export const isGridKey = (code: string): boolean => GRID_KEYS.some((row) => row.includes(code));
-/** Which of these files (in rows, left to right) a key stands for, if any.
- *  Two rows: one each. One row: either row of keys; of two, the outer
- *  ones. */
-export function gridKey(code: string, rows: number[][]): number | null {
-    const y = GRID_KEYS.findIndex((row) => row.includes(code));
-    if (y < 0) return null;
-    const x = GRID_KEYS[y].indexOf(code);
-    if (rows.length > 1) return rows[y][x] ?? null;
-    const row = rows[0] ?? [];
-    return (row.length === 2 ? [row[0], undefined, row[1]][x] : row[x]) ?? null;
-}
+export type Direction = "left" | "right" | "up" | "down";
+const MOVE_KEYS: Record<string, Direction> = { KeyA: "left", KeyD: "right", KeyW: "up", KeyS: "down" };
+/** Compare: which way a key moves the lens, if it does. */
+export const moveKey = (code: string): Direction | undefined => MOVE_KEYS[code];
 
 /** True while the user is typing somewhere keys should be left alone. A
  *  dropdown doesn't count: once picked from, keys go back to the viewer. */
