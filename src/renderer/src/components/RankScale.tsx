@@ -3,8 +3,8 @@ import type { DbFile } from "@renderer/shared/types/types";
 import { makeLens, mix, placeOn, posOf, type Lens, type Pos } from "@renderer/lib/rankScale";
 
 // Compare's scale, on the line between the two sides (lib/rankScale): each
-// file's mark on its own side, with its number: a block along the line,
-// shrinking to a tick as it settles. On a pick they glide to
+// file's mark on its own side, with its number: a bar along the line that
+// shrinks, and a tick across it that grows, as it settles. On a pick they glide to
 // their new places; the lens holds still meanwhile and is made anew for the
 // next pair.
 
@@ -130,10 +130,9 @@ const HALF = 100;
  *  there moves in so it isn't cut off.) */
 const PAD = 5;
 const LABEL_ROOM = 12;
-/** A mark's width at its longest, and settled; a settled one's height (px). */
+/** A mark's lines' thickness, and its tick's width once settled (px). */
 const THIN = 1;
 const FAT = 12;
-const TICK = 1;
 /** The longest a mark gets, of the whole height. */
 const MAX_BLOCK = 0.1;
 
@@ -177,19 +176,26 @@ export function RankScale({ state }: { state: ScaleState }): JSX.Element {
                 const dir = i === 0 ? -1 : 1;
                 const y = yOf(p.rank);
                 ctx.globalAlpha = appear;
-                // A block against the line: the further from settled the longer
-                // and thinner, down to a short, fat tick. Fainter if it has never
-                // been compared.
-                const half = (TICK + Math.max(0, inner * MAX_BLOCK - TICK) * p.toGo) / 2;
-                const top = Math.max(0, y - half);
-                const bottom = Math.min(h, y + half);
-                // (Steep: thin for long, fat mostly near the end.)
+                // A bar along the line that shrinks as the file settles, and a
+                // tick across it that grows (steeply: mostly near the end),
+                // drawn as one shape (one edge, one fill: no overlap shows).
+                // Fainter if it has never been compared.
+                const length = THIN + Math.max(0, inner * MAX_BLOCK - THIN) * p.toGo;
                 const wide = THIN + (FAT - THIN) * (1 - p.toGo) ** 12;
-                const x0 = dir < 0 ? HALF - 1 - wide : HALF + 1;
+                const top = Math.max(0, y - length / 2);
+                const bottom = Math.min(h, y + length / 2);
+                const shape = (grow: number): void => {
+                    const box = (w: number, t: number, b: number): void =>
+                        ctx.rect((dir < 0 ? HALF - 1 - w : HALF + 1) - grow, t - grow, w + grow * 2, b - t + grow * 2);
+                    ctx.beginPath();
+                    box(THIN, top, bottom);
+                    box(wide, y - THIN / 2, y + THIN / 2);
+                    ctx.fill();
+                };
                 ctx.fillStyle = "rgba(0,0,0,0.5)";
-                ctx.fillRect(x0 - 1, top - 1, wide + 2, bottom - top + 2);
+                shape(1);
                 ctx.fillStyle = `rgba(255,255,255,${0.35 + 0.65 * p.tick})`;
-                ctx.fillRect(x0, top, wide, bottom - top);
+                shape(0);
                 if (p.tick > 0.01) {
                     ctx.globalAlpha = appear * p.tick;
                     const text = `${p.unsure > 0.5 ? "~" : ""}#${Math.max(1, Math.round(p.rank)).toLocaleString()}`;

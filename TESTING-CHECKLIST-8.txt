@@ -375,3 +375,5 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] A mark shrinks on every pick, gradually, into a tick (no jump at the end)
 [ ] A mark gets fatter (1 to 6 px) as it gets shorter
 [ ] (Latest:) a losing video slows to a stop, its sound just fades (no pitch)
+[ ] (Latest:) the bar (1 px) shrinks as a tick (1 px) grows across it; one
+    shape, no darker overlap
