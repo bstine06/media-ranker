@@ -40,6 +40,7 @@ import FolderPeek, { loadPeek, type PeekData, type PeekMode } from "./FolderPeek
 import { usePendingChange } from "@renderer/contexts/PendingChangeContext";
 import { folderNoChange } from "@renderer/lib/folderNoChange";
 import { folderTagChange } from "@renderer/lib/folderTagChange";
+import { batchState, folderBatchChange } from "@renderer/lib/batchChange";
 import { plural } from "@renderer/lib/pending";
 
 // A Sweep pass, running: one lane that only moves when you step. The
@@ -54,6 +55,8 @@ import { plural } from "@renderer/lib/pending";
 //   3 goes on to the next tag (a suggested run), Space back to the lobby.
 //   N  a no for the file's whole collection (⇧N: a pair's upper tag): a
 //      look at its files first, N again applies it
+//   B  (in that look) the answer goes on each of its files instead: no rule,
+//      and files added to the collection later don't get it
 //   Y  the same, giving the whole collection the tag (⇧Y: the upper tag)
 //   Q / E  scrub   hold 4  fast-forward (2–10×, a setting)
 //   R  rotate left   G  file view   K  to Compare   F  full screen
@@ -572,6 +575,39 @@ export default function PassRun({
             );
         } else await commit();
     }, [peek, folderRuleAdded, refreshTags, requestChange, say, tagId, upperId, loadNoes]);
+    // B in the look: the answer on each of the files there now.
+    const batchPeek = useCallback(async () => {
+        const p = peek;
+        const now = state.current.current;
+        const from = now?.kind === "file" ? now.file.id : peekFrom.current;
+        if (!p || from == null) return;
+        setPeek(null);
+        const commit = async (keep: boolean) => {
+            const res = await window.api.batchFolder(p.folder, p.tag.id, p.mode, keep);
+            await folderRuleAdded(from, { tagId: p.tag.id, fileIds: res.changedIds });
+            await refreshTags();
+            publishFileTags(from, await window.api.getTags(from));
+            say(
+                `${p.mode === "no" ? "Not " : ""}"${p.tag.name}" on ${plural(res.changedIds.length, "file")} in «${p.folder}»`,
+            );
+            for (const id of new Set([tagId, upperId])) {
+                if (id != null) void loadNoes(id, [...runFiles.current]);
+            }
+        };
+        try {
+            const preview = await window.api.previewBatchFolder(p.folder, p.tag.id, p.mode);
+            const { items, changes } = batchState([preview.result], p.mode);
+            if (items.length > 0) {
+                await requestChange(folderBatchChange(p.folder, p.tag, p.mode, preview, commit));
+            } else if (changes?.kept) await commit(true);
+            else if (preview.result.blocked.length > 0) {
+                const { tag: ruleTag } = preview.result.blocked[0];
+                say(p.mode === "no" ? `«${p.folder}» gives its files "${ruleTag}"` : `«${p.folder}» has a no for "${ruleTag}"`);
+            } else say(`Every file in «${p.folder}» already has that answer`);
+        } catch (err) {
+            console.error("Couldn't answer for the collection's files:", err);
+        }
+    }, [peek, folderRuleAdded, refreshTags, requestChange, say, tagId, upperId, loadNoes]);
     const runFiles = useRef<number[]>([]);
     runFiles.current = run?.tags[run.t]?.files.map((f) => f.id) ?? [];
     // Gone from the screen, or an undo under it: no longer what it showed.
@@ -886,6 +922,7 @@ export default function PassRun({
                             onRefresh={refreshPeek}
                             onFileView={onPeekFile}
                             onApply={() => void applyPeek()}
+                            onBatch={() => void batchPeek()}
                             onSwitch={(mode) => void switchPeek(mode)}
                             onClose={() => setPeek(null)}
                         />

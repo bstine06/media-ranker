@@ -78,6 +78,8 @@ import {
     clearFileNo,
     previewBatchApply,
     batchApply,
+    batchFolder,
+    previewBatchFolder,
     convertFolderRule,
     countFolderFiles,
     getConflictFiles,
@@ -1437,11 +1439,44 @@ function registerIpcHandlers(): void {
     );
     ipcMain.handle(
         "batch-apply",
-        (_event, selected: number[], rest: number[], tags: string[], mode: "yes" | "no") => {
-            const what = mode === "yes" ? `Tagged ${filesLabel(selected)} ${tagsLabel(tags)}` : `Marked ${filesLabel(selected)} as no for ${tagsLabel(tags)}`;
-            const label = rest.length > 0 ? `${what} (and the opposite on ${plural(rest.length, "other file")})` : what;
-            return record(label, () => batchApply(selected, rest, batchTagIds(tags), mode));
-        },
+        (
+            _event,
+            selected: number[],
+            rest: number[],
+            tags: string[],
+            mode: "yes" | "no",
+            keep: boolean,
+        ) =>
+            record(
+                (res) => {
+                    const ids = [...new Set(res.flatMap((r) => r.changedIds))];
+                    const files = filesLabel(ids.length > 0 ? ids : selected);
+                    const others = Math.max(0, ...res.map((r) => r.restChanged));
+                    const what =
+                        mode === "yes"
+                            ? `Tagged ${files} ${tagsLabel(tags)}`
+                            : `Marked ${files} as no for ${tagsLabel(tags)}`;
+                    return others > 0 ? `${what} (and the opposite on ${plural(others, "other file")})` : what;
+                },
+                () => batchApply(selected, rest, batchTagIds(tags), mode, keep),
+            ),
+    );
+    // B in a pass: the answer on each of a collection's files now.
+    ipcMain.handle("preview-batch-folder", (_event, folderRelPath: string, tagId: number, mode: "yes" | "no") =>
+        previewBatchFolder(folderRelPath, tagId, mode),
+    );
+    ipcMain.handle(
+        "batch-folder",
+        (_event, folderRelPath: string, tagId: number, mode: "yes" | "no", keep: boolean) =>
+            record(
+                (res) => {
+                    const files = `${plural(res.changedIds.length, "file")} in ${folderLabel(folderRelPath)}`;
+                    return mode === "yes"
+                        ? `Tagged ${files} ${tagLabel(tagId)}`
+                        : `Marked ${files} as no for ${tagLabel(tagId)}`;
+                },
+                () => batchFolder(folderRelPath, tagId, mode, keep),
+            ),
     );
 
     // A folder rule turned into one on each file (the folder's files keep

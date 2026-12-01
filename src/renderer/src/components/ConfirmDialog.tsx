@@ -14,6 +14,7 @@ function ConfirmDialog({
     title,
     message,
     confirmText,
+    confirmDisabled = false,
     onConfirm,
     onCancel,
     danger = true,
@@ -24,6 +25,7 @@ function ConfirmDialog({
     title: ReactNode;
     message: ReactNode;
     confirmText: string;
+    confirmDisabled?: boolean;
     onConfirm: () => void;
     onCancel?: () => void;
     danger?: boolean;
@@ -115,7 +117,8 @@ function ConfirmDialog({
                     <button
                         ref={confirmRef}
                         onClick={onConfirm}
-                        className={`rounded px-3 py-1.5 text-xs font-medium focus:outline-none focus-visible:ring-1 transition-colors ${
+                        disabled={confirmDisabled}
+                        className={`rounded disabled:pointer-events-none disabled:opacity-40 px-3 py-1.5 text-xs font-medium focus:outline-none focus-visible:ring-1 transition-colors ${
                             danger
                                 ? "bg-red-900/60 text-red-200 hover:bg-red-800 hover:text-white focus-visible:ring-red-500"
                                 : "bg-neutral-200 text-neutral-900 hover:bg-neutral-400 focus-visible:ring-neutral-400"

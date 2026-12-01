@@ -83,19 +83,29 @@ export function Effect({
 }
 
 /** What a file loses / has cleared, as pills: Will remove [cat] · Will remove 'no' for [⊘ dog] */
-export function AffectedPills({ loses, cleared }: { loses: string[]; cleared: string[] }): JSX.Element {
+export function AffectedPills({
+    loses,
+    cleared,
+    kept = false,
+}: {
+    loses: string[];
+    cleared: string[];
+    /** It stays after all: Keeps [cat] */
+    kept?: boolean;
+}): JSX.Element {
+    const verb = kept ? "Keeps" : "Will remove";
     return (
         <span className="inline-flex flex-wrap items-center gap-x-1.5 gap-y-1">
             {loses.length > 0 && (
                 <>
-                    <span>Will remove</span>
+                    <span>{verb}</span>
                     <TagRefs names={loses} />
                 </>
             )}
             {loses.length > 0 && cleared.length > 0 && <span className="text-neutral-600">·</span>}
             {cleared.length > 0 && (
                 <>
-                    <span>Will remove 'no' for</span>
+                    <span>{verb} 'no' for</span>
                     <TagRefs names={cleared} no />
                 </>
             )}

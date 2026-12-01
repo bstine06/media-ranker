@@ -50,22 +50,31 @@ export interface PendingState {
     removes?: number;
     /** Own noes the change would clear in all, for button text. */
     clears?: number;
+    /** A batch: the checkbox's words, when some files disagree with it
+     *  (absent: none do, no checkbox). Checked, `items` stay as they are. */
+    keep?: ReactNode;
+    /** A batch: the files that change if the box is checked / unchecked. */
+    changes?: { kept: number; all: number };
+    /** A batch: other files that get the opposite. */
+    others?: number;
 }
 
 export interface PendingAction {
     /** Button text, from what the change would do right now. */
-    label: (live: PendingState) => string;
+    label: (live: PendingState, keep: boolean) => string;
     danger?: boolean;
     /** Not offered right now (e.g. no file would be moved). */
-    disabled?: (live: PendingState) => boolean;
+    disabled?: (live: PendingState, keep: boolean) => boolean;
     /** Makes the change (one undo step) and refreshes what it affects. */
-    run: () => Promise<unknown>;
+    run: (keep: boolean) => Promise<unknown>;
 }
 
 export interface PendingChangeSpec {
     title: ReactNode;
     /** The modal's text (at request time). */
-    message: ReactNode;
+    message: ReactNode | ((keep: boolean) => ReactNode);
+    /** No Manage… when no file is affected (a batch). */
+    manageOnlyFiles?: boolean;
     /** The dock's header, e.g. "Move pending: 6 files → Pets". */
     dockTitle: string;
     /** What the confirm found (the caller already previewed). */
@@ -88,6 +97,8 @@ export interface PendingChangeSpec {
 interface Current {
     spec: PendingChangeSpec;
     docked: boolean;
+    /** The checkbox (see PendingState.keep): checked to begin with. */
+    keep: boolean;
     resolve: (ran: boolean) => void;
 }
 
@@ -100,6 +111,8 @@ interface PendingChangeValue {
     /** The docked change, if any. */
     docked: Current | null;
     finish: (action: "confirm" | "secondary" | null) => Promise<void>;
+    /** The docked change's checkbox. */
+    setKeep: (keep: boolean) => void;
     /** A file opened from the dock (shown in place of the view). */
     openFile: DbFile | null;
     setOpenFile: (file: DbFile | null) => void;
@@ -114,6 +127,7 @@ export function PendingChangeProvider({ children }: { children: ReactNode }): JS
     // and its list refreshes if this one fixes some of its files.
     const [second, setSecond] = useState<{
         spec: PendingChangeSpec;
+        keep: boolean;
         resolve: (ran: boolean) => void;
     } | null>(null);
     // A list for the side panel (Coverage's conflicts) while a change is
@@ -131,12 +145,12 @@ export function PendingChangeProvider({ children }: { children: ReactNode }): JS
         (spec: PendingChangeSpec) =>
             new Promise<boolean>((resolve) => {
                 const cur = currentRef.current;
-                if (cur?.docked && cur.spec.confirm && spec.confirm) setSecond({ spec, resolve });
+                if (cur?.docked && cur.spec.confirm && spec.confirm) setSecond({ spec, keep: true, resolve });
                 else if (cur?.docked && cur.spec.confirm) setReplacing({ spec, resolve });
                 else {
                     cur?.resolve(false);
                     setOpenFile(null);
-                    setCurrent({ spec, docked: !spec.confirm, resolve });
+                    setCurrent({ spec, docked: !spec.confirm, keep: true, resolve });
                 }
             }),
         [],
@@ -155,7 +169,7 @@ export function PendingChangeProvider({ children }: { children: ReactNode }): JS
             if (!act) return;
             setBusy(true);
             try {
-                await act.run();
+                await act.run(cur.keep);
             } finally {
                 setBusy(false);
             }
@@ -164,6 +178,8 @@ export function PendingChangeProvider({ children }: { children: ReactNode }): JS
         setOpenFile(null);
         cur.resolve(action !== null);
     }, []);
+
+    const setKeep = useCallback((keep: boolean) => setCurrent((c) => c && { ...c, keep }), []);
 
     // Switching library cancels.
     const { rootPath } = useFolders();
@@ -188,7 +204,7 @@ export function PendingChangeProvider({ children }: { children: ReactNode }): JS
                 if (!act) return;
                 setBusy(true);
                 try {
-                    await act.run();
+                    await act.run(w.keep);
                 } finally {
                     setBusy(false);
                 }
@@ -200,7 +216,6 @@ export function PendingChangeProvider({ children }: { children: ReactNode }): JS
     );
 
     const modal = current && !current.docked && current.spec.confirm ? current : null;
-    const modalConfirm = modal?.spec.confirm;
 
     return (
         <PendingChangeContext.Provider
@@ -209,37 +224,21 @@ export function PendingChangeProvider({ children }: { children: ReactNode }): JS
                 showList,
                 docked: current?.docked ? current : null,
                 finish,
+                setKeep,
                 openFile,
                 setOpenFile,
             }}
         >
             {children}
             {modal && (
-                <ConfirmDialog
-                    title={modal.spec.title}
-                    message={modal.spec.message}
-                    confirmText={modalConfirm?.label(modal.spec.initial) ?? ""}
-                    danger={modalConfirm?.danger ?? true}
-                    onConfirm={() => {
-                        if (!busy) void finish("confirm");
+                <ChangeDialog
+                    spec={modal.spec}
+                    keep={modal.keep}
+                    onKeep={setKeep}
+                    onFinish={(action) => {
+                        if (!busy || action === null) void finish(action);
                     }}
-                    onCancel={() => void finish(null)}
-                    secondary={
-                        modal.spec.secondary &&
-                        !modal.spec.secondary.disabled?.(modal.spec.initial)
-                            ? {
-                                  text: modal.spec.secondary.label(modal.spec.initial),
-                                  danger: modal.spec.secondary.danger,
-                                  onClick: () => {
-                                      if (!busy) void finish("secondary");
-                                  },
-                              }
-                            : undefined
-                    }
-                    extra={{
-                        text: "Manage…",
-                        onClick: () => setCurrent({ ...modal, docked: true }),
-                    }}
+                    manage={{ text: "Manage…", onClick: () => setCurrent({ ...modal, docked: true }) }}
                 />
             )}
             {replacing && (
@@ -265,33 +264,19 @@ export function PendingChangeProvider({ children }: { children: ReactNode }): JS
                         setReplacing(null);
                         currentRef.current?.resolve(false);
                         setOpenFile(null);
-                        setCurrent({ spec: next.spec, docked: true, resolve: next.resolve });
+                        setCurrent({ spec: next.spec, docked: true, keep: true, resolve: next.resolve });
                     }}
                 />
             )}
             {second && (
-                <ConfirmDialog
-                    title={second.spec.title}
-                    message={second.spec.message}
-                    confirmText={second.spec.confirm?.label(second.spec.initial) ?? ""}
-                    danger={second.spec.confirm?.danger ?? true}
-                    onConfirm={() => {
-                        if (!busy) void finishSecond("confirm");
+                <ChangeDialog
+                    spec={second.spec}
+                    keep={second.keep}
+                    onKeep={(keep) => setSecond((w) => w && { ...w, keep })}
+                    onFinish={(action) => {
+                        if (!busy || action === null) void finishSecond(action);
                     }}
-                    onCancel={() => void finishSecond(null)}
-                    secondary={
-                        second.spec.secondary &&
-                        !second.spec.secondary.disabled?.(second.spec.initial)
-                            ? {
-                                  text: second.spec.secondary.label(second.spec.initial),
-                                  danger: second.spec.secondary.danger,
-                                  onClick: () => {
-                                      if (!busy) void finishSecond("secondary");
-                                  },
-                              }
-                            : undefined
-                    }
-                    extra={{
+                    manage={{
                         text: "Manage…",
                         onClick: () => {},
                         disabledReason:
@@ -300,6 +285,80 @@ export function PendingChangeProvider({ children }: { children: ReactNode }): JS
                 />
             )}
         </PendingChangeContext.Provider>
+    );
+}
+
+/** The box that leaves the files that disagree as they are. */
+export function KeepBox({
+    label,
+    keep,
+    onKeep,
+}: {
+    label: ReactNode;
+    keep: boolean;
+    onKeep: (keep: boolean) => void;
+}): JSX.Element {
+    return (
+        <label
+            className="flex cursor-pointer items-center gap-2 text-xs text-neutral-200"
+            // Never takes the focus (the views' keys stay theirs).
+            onMouseDown={(e) => e.preventDefault()}
+        >
+            <input
+                type="checkbox"
+                className="shrink-0"
+                checked={keep}
+                onChange={(e) => onKeep(e.target.checked)}
+            />
+            <span>{label}</span>
+        </label>
+    );
+}
+
+function ChangeDialog({
+    spec,
+    keep,
+    onKeep,
+    onFinish,
+    manage,
+}: {
+    spec: PendingChangeSpec;
+    keep: boolean;
+    onKeep: (keep: boolean) => void;
+    onFinish: (action: "confirm" | "secondary" | null) => void;
+    manage: { text: string; onClick: () => void; disabledReason?: string };
+}): JSX.Element {
+    const { initial, confirm, secondary } = spec;
+    const message = typeof spec.message === "function" ? spec.message(keep) : spec.message;
+    return (
+        <ConfirmDialog
+            title={spec.title}
+            message={
+                initial.keep ? (
+                    <div className="flex flex-col gap-4">
+                        <div>{message}</div>
+                        <KeepBox label={initial.keep} keep={keep} onKeep={onKeep} />
+                    </div>
+                ) : (
+                    message
+                )
+            }
+            confirmText={confirm?.label(initial, keep) ?? ""}
+            confirmDisabled={confirm?.disabled?.(initial, keep)}
+            danger={confirm?.danger ?? true}
+            onConfirm={() => onFinish("confirm")}
+            onCancel={() => onFinish(null)}
+            secondary={
+                secondary && !secondary.disabled?.(initial, keep)
+                    ? {
+                          text: secondary.label(initial, keep),
+                          danger: secondary.danger,
+                          onClick: () => onFinish("secondary"),
+                      }
+                    : undefined
+            }
+            extra={spec.manageOnlyFiles && initial.items.length === 0 ? undefined : manage}
+        />
     );
 }
 

@@ -272,3 +272,23 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] After that it plays at once, in every view, also after a restart
 [ ] Turned / cropped / baked / deleted + undone: as any other video
 [ ] Other videos: nothing changed
+
+
+10. BATCH A COLLECTION FROM PASS + FILES THAT DISAGREE (2026-11-30)
+-------------------------------------------------------------------
+   Pass
+[ ] N then B: each unanswered file in the collection gets a no; no rule on
+    the folder. Y then B: each gets the tag. ⇧N / ⇧Y then B: upper tag
+[ ] The answered files leave the lane. ⌘Z brings them back, to the file it
+    was pressed on; redo takes them out again
+[ ] Some files disagree: the confirm, with one checkbox (checked) worded
+    for the case. Nobody disagrees: applies at once
+[ ] Linked tag: N, B on the implied tag names the tag that implies it
+[ ] Manage…: rows say "Keeps" / "Will remove" with the box; a fixed file
+    drops off; the box there and the button's count follow
+   Browse, batch tag
+[ ] Yes with some selected files marked no, No with some tagged: the line,
+    the checkbox, and Manage… (no Manage… when nobody disagrees)
+[ ] Both buttons follow the checkbox; "already has it: unchanged" line
+[ ] Several tags: a file that disagrees on one still gets the others
+[ ] Other confirms (move, folder tag / no, tag link): as before

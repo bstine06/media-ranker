@@ -5,6 +5,7 @@ import {
     PendingChangeSpec,
     PendingFolder,
     PendingState,
+    KeepBox,
     usePendingChange,
 } from "@renderer/contexts/PendingChangeContext";
 import { useFolders } from "@renderer/contexts/FolderContext";
@@ -29,13 +30,15 @@ export function PendingDock({
     /** Opens a folder (by path) in Browse. */
     onOpenFolder: (path: string) => void;
 }): JSX.Element | null {
-    const { docked, finish, setOpenFile } = usePendingChange();
+    const { docked, finish, setKeep, setOpenFile } = usePendingChange();
     if (!docked) return null;
     return (
         <DockBody
             key={docked.spec.dockTitle}
             spec={docked.spec}
             finish={finish}
+            keep={docked.keep}
+            onKeep={setKeep}
             onOpen={setOpenFile}
             onOpenFolder={onOpenFolder}
         />
@@ -45,11 +48,15 @@ export function PendingDock({
 function DockBody({
     spec,
     finish,
+    keep,
+    onKeep,
     onOpen,
     onOpenFolder,
 }: {
     spec: PendingChangeSpec;
     finish: (action: "confirm" | "secondary" | null) => Promise<void>;
+    keep: boolean;
+    onKeep: (keep: boolean) => void;
     onOpen: (file: DbFile) => void;
     onOpenFolder: (path: string) => void;
 }): JSX.Element {
@@ -187,7 +194,7 @@ function DockBody({
                 <p className="px-3 py-2 text-[11px] text-neutral-500">
                     {summary === ""
                         ? spec.emptyText ?? "Nothing clashes any more."
-                        : `${summary} affected · click one to open it`}
+                        : `${summary} ${live.keep ? (pending === 1 ? "disagrees" : "disagree") : "affected"} · click one to open it`}
                 </p>
                 {/* A move: one flat list, each file saying where it's
                     coming from (grouping by collection would read as if
@@ -263,7 +270,7 @@ function DockBody({
                             )}
                             {expanded &&
                                 list.map((r) => (
-                                    <DockRow key={r.fileId} row={r} onOpen={onOpen} />
+                                    <DockRow key={r.fileId} row={r} onOpen={onOpen} kept={!!live.keep && keep} />
                                 ))}
                         </div>
                     );
@@ -271,9 +278,14 @@ function DockBody({
             </div>
 
             <div className="flex shrink-0 flex-col gap-1.5 border-t border-neutral-800 p-2">
+                {live.keep && (
+                    <div className="px-1 pb-1">
+                        <KeepBox label={live.keep} keep={keep} onKeep={onKeep} />
+                    </div>
+                )}
                 {spec.confirm && (
                 <button
-                    disabled={busy}
+                    disabled={busy || spec.confirm.disabled?.(live, keep) === true}
                     onClick={() => void run("confirm")}
                     className={`rounded px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 ${
                         (spec.confirm.danger ?? true)
@@ -281,12 +293,12 @@ function DockBody({
                             : "bg-neutral-200 text-neutral-900 hover:bg-neutral-400"
                     }`}
                 >
-                    {spec.confirm.label(live)}
+                    {spec.confirm.label(live, keep)}
                 </button>
                 )}
                 {spec.secondary && (
                     <button
-                        disabled={busy || spec.secondary.disabled?.(live) === true}
+                        disabled={busy || spec.secondary.disabled?.(live, keep) === true}
                         onClick={() => void run("secondary")}
                         className={`rounded px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-50 ${
                             spec.secondary.danger
@@ -294,7 +306,7 @@ function DockBody({
                                 : "bg-neutral-700 text-neutral-200 hover:bg-neutral-600"
                         }`}
                     >
-                        {spec.secondary.label(live)}
+                        {spec.secondary.label(live, keep)}
                     </button>
                 )}
                 <button
@@ -313,11 +325,14 @@ function DockRow({
     row,
     onOpen,
     from,
+    kept = false,
 }: {
     row: Row;
     onOpen: (file: DbFile) => void;
     /** Where the file is now (a move's list). */
     from?: string;
+    /** Stays as it is (the box is checked). */
+    kept?: boolean;
 }): JSX.Element {
     const { rootPath } = useFolders();
     const { file } = row;
@@ -355,8 +370,8 @@ function DockRow({
                     </span>
                     {from && <span className="truncate text-[11px] text-neutral-500">from {from}</span>}
                     {row.loses || row.cleared ? (
-                        <span className="mt-0.5 text-[11px] text-red-300/80">
-                            <AffectedPills loses={row.loses ?? []} cleared={row.cleared ?? []} />
+                        <span className={`mt-0.5 text-[11px] ${kept ? "text-neutral-400" : "text-red-300/80"}`}>
+                            <AffectedPills loses={row.loses ?? []} cleared={row.cleared ?? []} kept={kept} />
                         </span>
                     ) : (
                         <span className="text-[11px] text-red-300/80">

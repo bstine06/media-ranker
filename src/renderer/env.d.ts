@@ -212,13 +212,28 @@ declare global {
                 mode: "yes" | "no",
             ) => Promise<BatchTagResult[]>;
             /** Batch Tag: selected get the tags (yes) or noes (no); the rest
-             *  get the opposite where undecided. One undo entry. */
+             *  get the opposite where undecided. `keep`: selected files that
+             *  disagree stay as they are. One undo entry. */
             batchApply: (
                 selected: number[],
                 rest: number[],
                 tags: string[],
                 mode: "yes" | "no",
+                keep: boolean,
             ) => Promise<BatchTagResult[]>;
+            /** What batchFolder would do, leaving the files that disagree. */
+            previewBatchFolder: (
+                folderRelPath: string,
+                tagId: number,
+                mode: "yes" | "no",
+            ) => Promise<{ total: number; result: BatchTagResult }>;
+            /** The answer on each of a collection's files now (no rule). */
+            batchFolder: (
+                folderRelPath: string,
+                tagId: number,
+                mode: "yes" | "no",
+                keep: boolean,
+            ) => Promise<BatchTagResult>;
             countFolderFiles: (folderRelPath: string) => Promise<number>;
             /** Folder tag/no → each file's own tag / no; returns file count. */
             convertFolderRule: (folderRelPath: string, tag: string, kind: "tag" | "no") => Promise<number>;

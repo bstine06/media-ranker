@@ -15,7 +15,8 @@ import ScrollView, { type InspectProps } from "./ScrollView";
 import { FolderRef, TagRef } from "./InlineRefs";
 
 // A look at a collection before ruling a tag out of it (N) or giving it to
-// all of it (Y), over a pass's lane. The same key again applies, the other
+// all of it (Y), over a pass's lane. The same key again applies, B answers
+// only the files there now (no rule), the other
 // one switches to its own look, Esc goes back. Whole thumbnails, with hover zoom,
 // and G opens the one under the mouse in the full file view. Its own media
 // scope (see PassRun), so its players are never the lane's. The list keeps
@@ -90,6 +91,7 @@ export default function FolderPeek({
     onRefresh,
     onFileView,
     onApply,
+    onBatch,
     onSwitch,
     onClose,
 }: {
@@ -103,6 +105,8 @@ export default function FolderPeek({
     /** A file opened over it (and how to close it), or it's gone (null). */
     onFileView: (close: (() => void) | null) => void;
     onApply: () => void;
+    /** B: the answer on each file now, instead of a rule. */
+    onBatch: () => void;
     /** The other key: show what that would do instead. */
     onSwitch: (mode: PeekMode) => void;
     onClose: () => void;
@@ -110,8 +114,8 @@ export default function FolderPeek({
     const { folder, tag, upper, mode, preview, losing, unanswered } = data;
     const takesOff = data.mode === "no" ? data.preview.removed : data.preview.cleared;
     const keyName = (k: string) => (upper ? `⇧${k}` : k);
-    const actions = useRef({ onApply, onSwitch, onClose, onRefresh });
-    actions.current = { onApply, onSwitch, onClose, onRefresh };
+    const actions = useRef({ onApply, onBatch, onSwitch, onClose, onRefresh });
+    actions.current = { onApply, onBatch, onSwitch, onClose, onRefresh };
 
     // ── G: a file open over it ──
     const [view, setOpened] = useState<{
@@ -198,6 +202,9 @@ export default function FolderPeek({
                 const pressed: PeekMode = e.code === "KeyN" ? "no" : "yes";
                 if (pressed === mode) actions.current.onApply();
                 else actions.current.onSwitch(pressed);
+            } else if (e.code === "KeyB") {
+                e.preventDefault();
+                if (!e.repeat) actions.current.onBatch();
             } else if (e.code === "KeyG") {
                 e.preventDefault();
                 const el = e.repeat ? null : scrollRef.current?.querySelector<HTMLElement>("[data-peek-id]:hover");
@@ -285,8 +292,8 @@ export default function FolderPeek({
                 </div>
                 <div className="px-4 py-2 text-right text-[11px] text-neutral-500">
                     Esc back · G file view · {mode === "no"
-                        ? `${keyName("Y")} switch to yes · ${keyName("N")} add the no`
-                        : `${keyName("N")} switch to no · ${keyName("Y")} add the tag`}
+                        ? `${keyName("Y")} switch to yes · B no on these files only · ${keyName("N")} no for the collection, later files too`
+                        : `${keyName("N")} switch to no · B tag these files only · ${keyName("Y")} tag the collection, later files too`}
                 </div>
             </div>
         </div>

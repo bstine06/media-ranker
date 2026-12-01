@@ -2251,8 +2251,12 @@ export interface BatchTagResult {
     selectedChanged: number;
     /** Selected files a folder rule keeps out. */
     blocked: BatchBlock[];
-    /** Own tags taken off the selected files (no mode). */
-    removed: { name: string; files: number }[];
+    /** The selected files that change (or would), by id. */
+    changedIds: number[];
+    /** Selected files already answered the other way: the own tags (no
+     *  mode) or own noes (yes mode) it would take off them. With `keep`
+     *  they're left alone and aren't among the changed. */
+    disagree: AffectedFile[];
     /** The rest: files that get the opposite (only undecided ones). */
     restChanged: number;
     /** The rest: files left alone (already have it or already a no). */
@@ -2315,69 +2319,132 @@ function batchBlocks(
     };
 }
 
-// One tag of a batch. Yes: the selected files get the tag; the rest, if
-// any, get a pass no where undecided. No: the selected files get a hard no
-// (own sources of the tag come off); the rest get the tag where undecided.
-// Folder rules win: selected files they cover are skipped.
-function batchOneTag(
-    selected: number[],
-    rest: number[],
+// What each of these files says against the batch for the tag, by file:
+// yes mode, its own noes on the tag or on what the tag implies; no mode, its
+// own tags giving it (the tag itself, or one implying it).
+function batchDisagreements(
+    fileIds: number[],
     tagId: number,
     mode: "yes" | "no",
+): { file_id: number; tag_id: number }[] {
+    const sql =
+        mode === "yes"
+            ? `SELECT c.file_id, c.tag_id FROM tag_checks c
+               WHERE c.file_id IN (SELECT value FROM json_each(@ids))
+                 AND (c.rejected = 1 OR c.passed = 1)
+                 AND (c.tag_id = @tagId OR c.tag_id IN
+                      (SELECT implied_id FROM tag_implied WHERE tag_id = @tagId))
+                 AND NOT EXISTS (SELECT 1 FROM file_effective_tags e
+                                 WHERE e.file_id = c.file_id AND e.tag_id = @tagId)`
+            : `SELECT ft.file_id, ft.tag_id FROM file_tags ft
+               WHERE ft.file_id IN (SELECT value FROM json_each(@ids))
+                 AND (ft.tag_id = @tagId OR ft.tag_id IN
+                      (SELECT tag_id FROM tag_implied WHERE implied_id = @tagId))`;
+    return getDb().prepare(sql).all({ ids: JSON.stringify(fileIds), tagId }) as {
+        file_id: number;
+        tag_id: number;
+    }[];
+}
+
+const undecidedOf = (fileIds: number[], tagId: number): number[] =>
+    fileIds.length === 0
+        ? []
+        : (
+              getDb()
+                  .prepare(
+                      `SELECT f.id FROM files f
+                       WHERE f.id IN (SELECT value FROM json_each(@ids)) AND f.status = 'active'
+                         AND ${UNDECIDED}`,
+                  )
+                  .all({ ids: JSON.stringify(fileIds), tagId }) as { id: number }[]
+          ).map((r) => r.id);
+
+// One tag of a batch, with what the files said before any of it ran. Yes:
+// the selected files get the tag; the rest, if any, get a pass no where
+// undecided. No: the selected files get a hard no (own sources of the tag
+// come off); the rest get the tag where undecided. Folder rules win:
+// selected files they cover are skipped. `keep`: selected files that
+// disagree are left as they are. `passNoes`: undecided selected files get a
+// pass no instead of a hard one.
+function batchOneTag(
+    plan: BatchPlan,
+    rest: number[],
+    mode: "yes" | "no",
+    keep: boolean,
+    passNoes = false,
 ): BatchTagResult {
     const db = getDb();
-    const { fileIds: blockedIds, blocks } = batchBlocks(selected, tagId, mode);
-    const open = selected.filter((id) => !blockedIds.has(id));
+    const { tagId, open, blocks, against } = plan;
+    const againstIds = new Set(against.map((r) => r.file_id));
+    const going = keep ? open.filter((id) => !againstIds.has(id)) : open;
     const has = db.prepare(
         `SELECT 1 FROM file_effective_tags WHERE file_id = ? AND tag_id = ? LIMIT 1`,
     );
     const hardNo = db.prepare(
         `SELECT 1 FROM tag_checks WHERE file_id = ? AND tag_id = ? AND rejected = 1`,
     );
-    let selectedChanged = 0;
-    let removed: { name: string; files: number }[] = [];
-    if (mode === "yes") {
-        for (const id of open) {
-            if (has.get(id, tagId)) continue;
-            addTagToFile(id, tagId);
-            if (has.get(id, tagId)) selectedChanged++;
-        }
-    } else {
-        // Already a no from its folder: nothing changes for that file.
-        const folderNo = db.prepare(
-            `SELECT 1 FROM file_derived_noes WHERE file_id = ? AND tag_id = ? LIMIT 1`,
-        );
-        selectedChanged = open.filter(
-            (id) => has.get(id, tagId) || (!hardNo.get(id, tagId) && !folderNo.get(id, tagId)),
-        ).length;
-        removed = summarizeRemoved(applyBatchNo(open, tagId)).removed;
-    }
-    const undecided = rest.length
-        ? (
-              db
-                  .prepare(
-                      `SELECT f.id FROM files f
-                       WHERE f.id IN (SELECT value FROM json_each(@ids)) AND f.status = 'active'
-                         AND ${UNDECIDED}`,
-                  )
-                  .all({ ids: JSON.stringify(rest), tagId }) as { id: number }[]
-          ).map((r) => r.id)
-        : [];
     // (The same no as 3 in a pass, see pass.ts setPassNo.)
     const passNo = db.prepare(
         `INSERT INTO tag_checks (file_id, tag_id, passed) VALUES (?, ?, 1)
          ON CONFLICT (file_id, tag_id) DO UPDATE SET passed = 1, updated_at = datetime('now')`,
     );
+    let changedIds: number[] = [];
+    if (mode === "yes") {
+        for (const id of going) {
+            if (has.get(id, tagId)) continue;
+            addTagToFile(id, tagId);
+            if (has.get(id, tagId)) changedIds.push(id);
+        }
+    } else if (passNoes) {
+        const losing = going.filter((id) => againstIds.has(id));
+        const undecided = undecidedOf(going, tagId);
+        applyBatchNo(losing, tagId);
+        for (const id of undecided) passNo.run(id, tagId);
+        changedIds = [...losing, ...undecided];
+    } else {
+        // Already a no from its folder: nothing changes for that file.
+        const folderNo = db.prepare(
+            `SELECT 1 FROM file_derived_noes WHERE file_id = ? AND tag_id = ? LIMIT 1`,
+        );
+        changedIds = going.filter(
+            (id) => againstIds.has(id) || (!hardNo.get(id, tagId) && !folderNo.get(id, tagId)),
+        );
+        applyBatchNo(going, tagId);
+    }
+    const undecided = undecidedOf(rest, tagId);
     if (mode === "yes") for (const id of undecided) passNo.run(id, tagId);
     else for (const id of undecided) addTagToFile(id, tagId);
     return {
         tag: tagName(tagId) ?? "?",
-        selectedChanged,
+        selectedChanged: changedIds.length,
+        changedIds,
+        disagree: mode === "yes" ? affectedFiles([], against) : affectedFiles(against),
         blocked: blocks,
-        removed,
         restChanged: undecided.length,
         restUnchanged: rest.length - undecided.length,
     };
+}
+
+interface BatchPlan {
+    tagId: number;
+    /** Selected files no folder rule keeps out. */
+    open: number[];
+    blocks: BatchBlock[];
+    against: { file_id: number; tag_id: number }[];
+}
+
+function planBatch(selected: number[], tagIds: number[], mode: "yes" | "no"): BatchPlan[] {
+    const present = getDb()
+        .prepare(
+            `SELECT id FROM files WHERE status = 'active' AND id IN (SELECT value FROM json_each(?))`,
+        )
+        .all(JSON.stringify(selected)) as { id: number }[];
+    const ids = present.map((r) => r.id);
+    return tagIds.map((tagId) => {
+        const { fileIds: blocked, blocks } = batchBlocks(ids, tagId, mode);
+        const open = ids.filter((id) => !blocked.has(id));
+        return { tagId, open, blocks, against: batchDisagreements(open, tagId, mode) };
+    });
 }
 
 /** A batch over several tags (one undo step from the caller). */
@@ -2386,26 +2453,70 @@ export function batchApply(
     rest: number[],
     tagIds: number[],
     mode: "yes" | "no",
+    keep: boolean,
 ): BatchTagResult[] {
-    const db = getDb();
-    return db.transaction(() => tagIds.map((t) => batchOneTag(selected, rest, t, mode)))();
+    return getDb().transaction(() =>
+        planBatch(selected, tagIds, mode).map((p) => batchOneTag(p, rest, mode, keep)),
+    )();
 }
 
-/** What batchApply would do, worked out by doing it and rolling back. */
+// Worked out by doing it and rolling back.
+function rolledBack<T>(run: () => T): T {
+    const db = getDb();
+    db.exec("SAVEPOINT preview_batch_apply");
+    try {
+        return run();
+    } finally {
+        db.exec("ROLLBACK TO preview_batch_apply");
+        db.exec("RELEASE preview_batch_apply");
+    }
+}
+
+/** What batchApply would do, leaving the files that disagree as they are
+ *  (they're listed). */
 export function previewBatchApply(
     selected: number[],
     rest: number[],
     tagIds: number[],
     mode: "yes" | "no",
 ): BatchTagResult[] {
-    const db = getDb();
-    db.exec("SAVEPOINT preview_batch_apply");
-    try {
-        return tagIds.map((t) => batchOneTag(selected, rest, t, mode));
-    } finally {
-        db.exec("ROLLBACK TO preview_batch_apply");
-        db.exec("RELEASE preview_batch_apply");
-    }
+    return rolledBack(() => planBatch(selected, tagIds, mode).map((p) => batchOneTag(p, rest, mode, true)));
+}
+
+const filesIn = (folderPath: string): number[] =>
+    (
+        getDb()
+            .prepare(
+                `SELECT f.id FROM files f JOIN folders d ON d.id = f.folder_id
+                 WHERE d.path = ? AND f.status = 'active'`,
+            )
+            .all(folderPath) as { id: number }[]
+    ).map((r) => r.id);
+
+/** B in a pass: the answer on each file in a collection now (no rule on
+ *  the folder). Undecided files get the tag, or the same no as 3. */
+export function batchFolder(
+    folderPath: string,
+    tagId: number,
+    mode: "yes" | "no",
+    keep: boolean,
+): BatchTagResult {
+    return getDb().transaction(() =>
+        batchOneTag(planBatch(filesIn(folderPath), [tagId], mode)[0], [], mode, keep, true),
+    )();
+}
+
+/** What batchFolder would do, leaving the files that disagree. */
+export function previewBatchFolder(
+    folderPath: string,
+    tagId: number,
+    mode: "yes" | "no",
+): { total: number; result: BatchTagResult } {
+    const ids = filesIn(folderPath);
+    return rolledBack(() => ({
+        total: ids.length,
+        result: batchOneTag(planBatch(ids, [tagId], mode)[0], [], mode, true, true),
+    }));
 }
 
 // ── Turning a folder rule into one on each file ──────────────────────────────

@@ -455,8 +455,12 @@ const api = {
         ipcRenderer.invoke("clear-file-no", fileId, tagId),
     previewBatchApply: (selected: number[], rest: number[], tags: string[], mode: "yes" | "no") =>
         ipcRenderer.invoke("preview-batch-apply", selected, rest, tags, mode),
-    batchApply: (selected: number[], rest: number[], tags: string[], mode: "yes" | "no") =>
-        ipcRenderer.invoke("batch-apply", selected, rest, tags, mode),
+    batchApply: (selected: number[], rest: number[], tags: string[], mode: "yes" | "no", keep: boolean) =>
+        ipcRenderer.invoke("batch-apply", selected, rest, tags, mode, keep),
+    previewBatchFolder: (folderRelPath: string, tagId: number, mode: "yes" | "no") =>
+        ipcRenderer.invoke("preview-batch-folder", folderRelPath, tagId, mode),
+    batchFolder: (folderRelPath: string, tagId: number, mode: "yes" | "no", keep: boolean) =>
+        ipcRenderer.invoke("batch-folder", folderRelPath, tagId, mode, keep),
     countFolderFiles: (folderRelPath: string): Promise<number> =>
         ipcRenderer.invoke("folder:count-files", folderRelPath),
     convertFolderRule: (folderRelPath: string, tag: string, kind: "tag" | "no"): Promise<number> =>

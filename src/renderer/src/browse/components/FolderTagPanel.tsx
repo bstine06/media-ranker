@@ -16,6 +16,7 @@ import { Effect, FolderRef, RichText, TagRef } from "@renderer/components/Inline
 import { usePendingChange } from "@renderer/contexts/PendingChangeContext";
 import { folderNoChange } from "@renderer/lib/folderNoChange";
 import { folderTagChange } from "@renderer/lib/folderTagChange";
+import { BatchMode, batchState, changeCount, DisagreeLines } from "@renderer/lib/batchChange";
 import { affectedItems, plural, removesCount } from "@renderer/lib/pending";
 import { useFolders } from "@renderer/contexts/FolderContext";
 import { useStatus } from "@renderer/contexts/StatusContext";
@@ -28,23 +29,25 @@ function removedText(removed: { name: string; files: number }[]): string {
 
 const quoted = (names: string[]) => names.map((n) => `"${n}"`).join(", ");
 
-/** A batch about to run: the selection, the other files shown, and what
- *  it would do per tag. */
-type BatchConfirm = {
-    names: string[];
-    selected: number[];
-    rest: number[];
-    mode: "yes" | "no";
-    preview: BatchTagResult[];
-};
-
 /** A folder rule about to be turned into one on each file. */
 type ConvertConfirm = { tag: string; kind: "tag" | "no"; files: number };
 
 /** What the confirm says for one tag of a batch. */
-function BatchTagLines({ r, selected, mode }: { r: BatchTagResult; selected: number; mode: "yes" | "no" }) {
+function BatchTagLines({
+    r,
+    selected,
+    mode,
+    keep,
+}: {
+    r: BatchTagResult;
+    selected: number;
+    mode: "yes" | "no";
+    /** Files that disagree stay as they are. */
+    keep: boolean;
+}) {
     const blocked = r.blocked.reduce((n, b) => n + b.files, 0);
-    const going = selected - blocked;
+    const going = r.changedIds.length + (keep ? 0 : r.disagree.length);
+    const same = Math.max(0, selected - blocked - r.changedIds.length - r.disagree.length);
     const yes = mode === "yes";
     return (
         <div className="flex flex-col gap-1.5">
@@ -60,11 +63,12 @@ function BatchTagLines({ r, selected, mode }: { r: BatchTagResult; selected: num
                     {yes ? <TagRef name={r.tag} /> : <>a no for <TagRef name={r.tag} no /></>}
                 </Effect>
             )}
-            {r.removed.map((x) => (
-                <Effect key={x.name} mark="−">
-                    Takes <TagRef name={x.name} /> off {plural(x.files, "file")}
+            <DisagreeLines r={r} mode={mode} word="selected file" />
+            {same > 0 && (
+                <Effect tone="muted">
+                    {plural(same, "selected file")} already {yes ? (same === 1 ? "has it" : "have it") : "marked as no"}: unchanged
                 </Effect>
-            ))}
+            )}
             {r.restUnchanged > 0 && (
                 <Effect tone="muted">
                     {plural(r.restUnchanged, "other file")} shown already {r.restUnchanged === 1 ? "has" : "have"} an
@@ -121,7 +125,6 @@ export default function FolderTagPanel({
     const [folderNoes, setFolderNoes] = useState<DbTag[]>([]);
     const [error, setError] = useState<string | null>(null);
     const { requestChange } = usePendingChange();
-    const [batchConfirm, setBatchConfirm] = useState<BatchConfirm | null>(null);
     const [convert, setConvert] = useState<ConvertConfirm | null>(null);
     // A tag that just moved between the folder's tags and noes (a swap).
     const [glow, setGlow] = useState<number | null>(null);
@@ -305,34 +308,21 @@ export default function FolderTagPanel({
         setStagedTags((prev) => prev.filter((t) => t.id !== tag.id));
     }, []);
 
-    // Apply: always confirms, with what it does to the selection and to the
-    // other files shown (frozen now).
-    const executeBatch = useCallback(async () => {
-        if (stagedTags.length === 0 || selectedFiles.length === 0) return;
-        const names = stagedTags.map((t) => t.name);
-        const selected = selectedFiles.map((f) => f.id);
-        const chosen = new Set(selected);
-        const rest = shownFiles.filter((f) => !chosen.has(f.id)).map((f) => f.id);
-        const mode = batchNoMode ? "no" : "yes";
-        const preview = await window.api.previewBatchApply(selected, rest, names, mode);
-        setBatchConfirm({ names, selected, rest, mode, preview });
-    }, [stagedTags, selectedFiles, shownFiles, batchNoMode]);
-
     const runBatch = useCallback(
-        async (b: BatchConfirm, withRest: boolean) => {
-            setBatchConfirm(null);
-            const res = await window.api.batchApply(b.selected, withRest ? b.rest : [], b.names, b.mode);
+        async (b: { names: string[]; selected: number[]; rest: number[]; mode: BatchMode }, keep: boolean) => {
+            const res = await window.api.batchApply(b.selected, b.rest, b.names, b.mode, keep);
             await refreshTags();
             onAfterBatch?.();
             onFolderTagsChanged?.();
             loadNoes();
-            setStagedTags([]);
+            setStagedTags((prev) => prev.filter((t) => !b.names.includes(t.name)));
+            const changed = new Set(res.flatMap((r) => r.changedIds)).size;
             const others = Math.max(0, ...res.map((r) => r.restChanged));
             const skipped = Math.max(0, ...res.map((r) => r.blocked.reduce((n, x) => n + x.files, 0)));
             setStatus(
                 (b.mode === "yes"
-                    ? `Tagged ${plural(b.selected.length - skipped, "file")} ${quoted(b.names)}`
-                    : `Not ${quoted(b.names)} on ${plural(b.selected.length - skipped, "file")}`) +
+                    ? `Tagged ${plural(changed, "file")} ${quoted(b.names)}`
+                    : `Not ${quoted(b.names)} on ${plural(changed, "file")}`) +
                     (others > 0
                         ? b.mode === "yes"
                             ? ` · pass no on ${plural(others, "other file")}`
@@ -344,6 +334,64 @@ export default function FolderTagPanel({
         },
         [refreshTags, onAfterBatch, onFolderTagsChanged, loadNoes, setStatus, resetStatus],
     );
+
+    // Apply: always confirms, with what it does to the selection and to the
+    // other files shown (frozen now), and who in the selection disagrees.
+    const executeBatch = useCallback(async () => {
+        if (stagedTags.length === 0 || selectedFiles.length === 0) return;
+        const names = stagedTags.map((t) => t.name);
+        const selected = selectedFiles.map((f) => f.id);
+        const chosen = new Set(selected);
+        const rest = shownFiles.filter((f) => !chosen.has(f.id)).map((f) => f.id);
+        const mode: BatchMode = batchNoMode ? "no" : "yes";
+        const preview = await window.api.previewBatchApply(selected, rest, names, mode);
+        const what = mode === "yes" ? "Tag" : "No on";
+        await requestChange({
+            title: (
+                <span className="inline-flex flex-wrap items-center gap-1.5">
+                    {mode === "yes" ? "Tag" : "Mark"}
+                    {names.map((nm) => (
+                        <TagRef key={nm} name={nm} no={mode === "no"} />
+                    ))}
+                    {mode === "yes" ? "on" : "as no on"} {plural(selected.length, "file")}?
+                </span>
+            ),
+            message: (keep) => (
+                <div className="flex flex-col gap-3">
+                    {preview.map((r) => (
+                        <div key={r.tag}>
+                            {preview.length > 1 && (
+                                <div className="mb-1.5">
+                                    <TagRef name={r.tag} no={mode === "no"} />
+                                </div>
+                            )}
+                            <BatchTagLines r={r} selected={selected.length} mode={mode} keep={keep} />
+                        </div>
+                    ))}
+                </div>
+            ),
+            dockTitle: `Batch pending: ${mode === "no" ? "not " : ""}${quoted(names)} on ${plural(selected.length, "file")}`,
+            initial: batchState(preview, mode),
+            load: async () => batchState(await window.api.previewBatchApply(selected, rest, names, mode), mode),
+            manageOnlyFiles: true,
+            emptyText: "No files disagree any more.",
+            confirm: {
+                danger: mode === "no",
+                disabled: (live, keep) => changeCount(live, keep) === 0 && !live.others,
+                label: (live, keep) =>
+                    `${what} ${changeCount(live, keep).toLocaleString()}` +
+                    (live.others
+                        ? ` · ${mode === "yes" ? "no" : "yes"} on ${live.others.toLocaleString()}`
+                        : ""),
+                run: (keep) => runBatch({ names, selected, rest, mode }, keep),
+            },
+            secondary: {
+                disabled: (live, keep) => !live.others || changeCount(live, keep) === 0,
+                label: (live, keep) => `Only the ${changeCount(live, keep).toLocaleString()} selected`,
+                run: (keep) => runBatch({ names, selected, rest: [], mode }, keep),
+            },
+        });
+    }, [stagedTags, selectedFiles, shownFiles, batchNoMode, requestChange, runBatch]);
 
     const runConvert = useCallback(
         async (c: ConvertConfirm) => {
@@ -518,53 +566,6 @@ export default function FolderTagPanel({
                     )}
                 </div>
             </div>
-
-            {batchConfirm && (() => {
-                const b = batchConfirm;
-                const n = b.selected.length;
-                const others = Math.max(0, ...b.preview.map((r) => r.restChanged));
-                const what = b.mode === "yes" ? `Yes on ${n.toLocaleString()}` : `No on ${n.toLocaleString()}`;
-                const opposite = b.mode === "yes" ? "no" : "yes";
-                return (
-                    <ConfirmDialog
-                        title={
-                            <span className="inline-flex flex-wrap items-center gap-1.5">
-                                {b.mode === "yes" ? "Tag" : "Mark"}
-                                {b.names.map((nm) => (
-                                    <TagRef key={nm} name={nm} no={b.mode === "no"} />
-                                ))}
-                                {b.mode === "yes" ? "on" : "as no on"} {plural(n, "file")}?
-                            </span>
-                        }
-                        message={
-                            <div className="flex flex-col gap-3">
-                                {b.preview.map((r) => (
-                                    <div key={r.tag}>
-                                        {b.preview.length > 1 && (
-                                            <div className="mb-1.5">
-                                                <TagRef name={r.tag} no={b.mode === "no"} />
-                                            </div>
-                                        )}
-                                        <BatchTagLines r={r} selected={n} mode={b.mode} />
-                                    </div>
-                                ))}
-                            </div>
-                        }
-                        danger={b.mode === "no"}
-                        confirmText={others > 0 ? `${what} · ${opposite} on ${others.toLocaleString()}` : what}
-                        onConfirm={() => void runBatch(b, true)}
-                        onCancel={() => setBatchConfirm(null)}
-                        secondary={
-                            others > 0
-                                ? {
-                                      text: `Only the ${n.toLocaleString()} selected`,
-                                      onClick: () => void runBatch(b, false),
-                                  }
-                                : undefined
-                        }
-                    />
-                );
-            })()}
 
             {convert && (
                 <ConfirmDialog

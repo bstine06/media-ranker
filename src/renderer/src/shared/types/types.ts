@@ -132,9 +132,12 @@ export interface BatchBlock {
 export interface BatchTagResult {
     tag: string;
     selectedChanged: number;
+    /** The selected files that change (or would), by id. */
+    changedIds: number[];
+    /** Selected files already answered the other way: the own tags (no) or
+     *  own noes (yes) it would take off them. */
+    disagree: AffectedFile[];
     blocked: BatchBlock[];
-    /** Own tags taken off the selected files (no mode). */
-    removed: { name: string; files: number }[];
     /** Other shown files that get the opposite (undecided ones only). */
     restChanged: number;
     /** Other shown files left alone (already have it or already a no). */

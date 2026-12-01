@@ -75,6 +75,9 @@ export interface Round {
     before: Record<number, CoverageSnap>;
     /** Files a folder rule took out of what's ahead: back if it's undone. */
     dropped?: DbFile[];
+    /** Files answered with B (a batch over a collection): out of what's
+     *  ahead while their answers stand, back if it's undone. */
+    batched?: number[];
     /** The list's order (file ids) before anything was dropped. */
     fullOrder?: number[];
 }
@@ -130,14 +133,14 @@ export async function snapCoverage(scope: PassScope, tagIds: number[]): Promise<
 // stepped back, the ones after it).
 interface SavedRun extends Omit<PassRun, "tags" | "next"> {
     v: 2;
-    tags: (Omit<Round, "files" | "dropped" | "fullOrder"> & { fileIds: number[] })[];
+    tags: (Omit<Round, "files" | "dropped" | "fullOrder" | "batched"> & { fileIds: number[] })[];
 }
 
 const toSaved = ({ next: _next, ...r }: PassRun): SavedRun => ({
     ...r,
     v: 2,
     t: 0,
-    tags: r.tags.slice(r.t).map(({ files, dropped: _d, fullOrder: _o, ...x }) => ({
+    tags: r.tags.slice(r.t).map(({ files, dropped: _d, fullOrder: _o, batched: _b, ...x }) => ({
         ...x,
         fileIds: files.map((f) => f.id),
     })),
@@ -213,6 +216,27 @@ export interface PassStart extends PassSlot {
     skip: number[];
 }
 
+/** What B answered. */
+export interface PassBatch {
+    tagId: number;
+    fileIds: number[];
+}
+
+/** Of these files, the ones that leave the round's list: decided by a
+ *  folder rule, or answered with B (and needing nothing more). */
+async function settledIn(round: Round, ids: number[]): Promise<number[]> {
+    if (round.which === "all") return [];
+    const slot = { tagId: round.tagId, upperId: round.upperId };
+    const batched = new Set(round.batched);
+    const mine = ids.filter((id) => batched.has(id));
+    const [ruled, open] = await Promise.all([
+        window.api.passFolderRuled(slot, ids, round.which),
+        mine.length > 0 ? window.api.prunePassList(slot, mine, "needs-firm") : [],
+    ]);
+    const stillOpen = new Set(open);
+    return [...ruled, ...mine.filter((id) => !stillOpen.has(id))];
+}
+
 interface PassContextValue {
     /** The lobby (the Pass view's home), or null while the run shows. */
     lobby: OwnPass | null;
@@ -243,8 +267,9 @@ interface PassContextValue {
     /** Replaces a file's record in the run's lists (e.g. after a turn). */
     replaceFile: (file: DbFile) => void;
     /** A folder no (or tag) was added from the file on screen: what it decides
-     *  leaves the lists, that file too. */
-    folderRuleAdded: (fileId: number) => Promise<void>;
+     *  leaves the lists, that file too. Or B: these files were answered
+     *  for the tag. */
+    folderRuleAdded: (fileId: number, batch?: PassBatch) => Promise<void>;
 }
 
 const PassContext = createContext<PassContextValue>(null as unknown as PassContextValue);
@@ -458,18 +483,28 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
     /** What folder rules (noes and tags) decide leaves the lists (from your place on; what's
      *  behind you stays), and what they no longer decide comes back. */
     const refreshRuled = useCallback(
-        async ({ current, undo = false }: { current: boolean; undo?: boolean }) => {
+        async ({ current, undo = false, batch }: { current: boolean; undo?: boolean; batch?: PassBatch }) => {
             // A step may be loading the next list.
             for (let i = 0; busy.current && i < 100; i++) await new Promise((r) => setTimeout(r, 20));
+            if (!runRef.current || busy.current) return;
+            if (batch) {
+                const r = runRef.current;
+                setRun({
+                    ...r,
+                    tags: r.tags.map((tr, i) =>
+                        i >= r.t && (tr.tagId === batch.tagId || tr.upperId === batch.tagId)
+                            ? { ...tr, batched: [...new Set([...(tr.batched ?? []), ...batch.fileIds])] }
+                            : tr,
+                    ),
+                });
+            }
             const start = runRef.current;
-            if (!start || busy.current) return;
             busy.current = true;
             try {
                 const ruledBy = new Map<number, Set<number>>();
                 for (const tr of start.tags.slice(start.t)) {
                     const ids = [...tr.files, ...(tr.dropped ?? [])].map((f) => f.id);
-                    const slot = { tagId: tr.tagId, upperId: tr.upperId };
-                    ruledBy.set(tr.id, new Set(await window.api.passFolderRuled(slot, ids, tr.which)));
+                    ruledBy.set(tr.id, new Set(await settledIn(tr, ids)));
                 }
                 // The run as it is now (a file may have gone meanwhile).
                 const r = runRef.current;
@@ -521,10 +556,10 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
     );
 
     const folderRuleAdded = useCallback(
-        async (fileId: number) => {
+        async (fileId: number, batch?: PassBatch) => {
             const r = runRef.current;
-            if (r) ruleSpots.current.push({ part: r.tags[r.t].id, fileId });
-            await refreshRuled({ current: true });
+            if (r && (!batch || batch.fileIds.includes(fileId))) ruleSpots.current.push({ part: r.tags[r.t].id, fileId });
+            await refreshRuled({ current: true, batch });
         },
         [refreshRuled],
     );
@@ -538,8 +573,7 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
         const tr = r.tags[r.t];
         const file = tr.dropped?.find((f) => f.id === spot.fileId);
         if (tr.id !== spot.part || !file) return;
-        const slot = { tagId: tr.tagId, upperId: tr.upperId };
-        if ((await window.api.passFolderRuled(slot, [file.id], tr.which)).length > 0) return;
+        if ((await settledIn(tr, [file.id])).length > 0) return;
         if (runRef.current !== r) return;
         setRun({ ...r, pos: CARD });
     }, [setRun]);
