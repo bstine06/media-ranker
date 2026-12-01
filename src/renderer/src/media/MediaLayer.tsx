@@ -687,8 +687,8 @@ function LayerPlayer({
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [departTo != null, box]);
-    // Sliding in / pushed out. (One that's been moved out of the way already,
-    // a pick's loser, stays there.)
+    // Sliding in / pushed out. (Only `transform`: a pick's loser is shrunk
+    // and greyed by `scale` and `filter`, which go along with it.)
     const from = slide?.from;
     const going = slide?.going;
     useLayoutEffect(() => {
@@ -696,7 +696,6 @@ function LayerPlayer({
         const away = (top: boolean) => `translateY(${top ? "-101%" : "101%"})`;
         const inTop = slide.from === "top";
         if (slide.old) {
-            if (box.getAnimations().some((a) => !(a instanceof CSSTransition))) return;
             const a = box.animate([{ transform: "none" }, { transform: away(!inTop) }], {
                 duration: slide.ms,
                 easing: SLIDE_EASE,

@@ -355,3 +355,6 @@ Tick each box as you go. Note anything odd next to the item.
     score is above the winner's, from the bottom if below; it pushes the
     winner out. King: only the challenger. Videos too
 [ ] Undo, filter changes, deletes: no slide in. Transition at 0: none
+[ ] (Instead of the loser sliding out:) it goes grey and shrinks a little,
+    and the next picture pushes it out; never a black half; after an undo
+    it's back in color and full size

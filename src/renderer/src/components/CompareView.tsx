@@ -45,8 +45,8 @@ type Side = "a" | "b";
 // After a new pair appears, ignore S this long so an extra keypress meant
 // for the last round doesn't pick on the new one.
 const PICK_LOCKOUT_MS = 175;
-/** The loser's way out (less if the whole transition is shorter). */
-const SLIDE_MS = 200;
+/** The loser going grey (less if the whole transition is shorter). */
+const LOSE_MS = 150;
 /** The next pair's way in (less if the transition is shorter). */
 const ENTER_MS = 220;
 
@@ -724,25 +724,25 @@ export default function CompareView({
     };
 
     // ── Showing a pick ──────────────────────────────────────────────────────
-    // The loser slides out past its outer edge while the ticks glide; the
-    // winner stays until the next pair. Any key cuts it short (see below).
+    // The loser goes grey and shrinks a little while the ticks glide; the
+    // winner stays as it is, until the next pair pushes both out. Any key cuts it short (see below).
     const undoneRef = useRef(false);
     const scale = useRankScale(pair, compareInfo && showLibraryRank, compareTransition, undoneRef);
     const [losing, setLosing] = useState<Side | null>(null);
     const cutRef = useRef<(() => void) | null>(null);
     /** 1 / 3 pressed meanwhile: the focus for the next pair. */
     const focusNext = useRef<Side | null>(null);
-    /** The slide moves the loser's own player, not its spot: the player stays
-     *  up over the spot until the next file is ready there, and would jump
-     *  back into it. It's put right only if its file is still in the pair. */
-    const slides = useRef<{ fileId: number; anim: Animation }[]>([]);
+    /** The look is on the loser's own player, not its spot: the player stays
+     *  up over the spot until the next file is there, and would flash back
+     *  to normal. It's put right only if its file is still in the pair. */
+    const faded = useRef<{ fileId: number; anim: Animation }[]>([]);
     useLayoutEffect(() => {
-        slides.current = slides.current.filter(({ fileId, anim }) => {
+        faded.current = faded.current.filter(({ fileId, anim }) => {
             if (!pair?.some((f) => f.id === fileId)) return true;
             anim.cancel();
             return false;
         });
-        while (slides.current.length > 4) slides.current.shift();
+        while (faded.current.length > 4) faded.current.shift();
     }, [pair]);
     // The next pair: each file slides in from the top or the bottom, as its
     // score is above or below this round's winner's. Only the pair a pick
@@ -772,17 +772,20 @@ export default function CompareView({
         setLosing(loserSide);
         if (el) {
             const anim = el.animate(
-                [{ transform: "none" }, { transform: `translateX(${loserSide === "a" ? "-101%" : "101%"})` }],
-                { duration: Math.min(SLIDE_MS, ms), easing: "cubic-bezier(0.5, 0, 0.75, 0.4)", fill: "forwards" },
+                [
+                    { filter: "grayscale(0) brightness(1)", scale: "1" },
+                    { filter: "grayscale(0.9) brightness(0.6)", scale: "0.97" },
+                ],
+                { duration: Math.min(LOSE_MS, ms), easing: "ease-out", fill: "forwards" },
             );
-            slides.current.push({ fileId: loser.id, anim });
+            faded.current.push({ fileId: loser.id, anim });
         }
         return new Promise((resolve) => {
             const done = (): void => {
                 clearTimeout(timer);
                 cutRef.current = null;
                 scale.settle();
-                for (const s of slides.current) if (s.fileId === loser.id) s.anim.finish();
+                for (const s of faded.current) if (s.fileId === loser.id) s.anim.finish();
                 resolve();
             };
             const timer = setTimeout(done, ms);
@@ -1421,7 +1424,7 @@ function CompareCard({
     enter: { from: "top" | "bottom"; ms: number } | null;
     /** Its labels show (H). */
     info: boolean;
-    /** It lost and is sliding out: its labels go with it. */
+    /** It lost and is going grey: its labels dim with it. */
     going: boolean;
     file: DbFile;
     side: Side;
@@ -1546,7 +1549,7 @@ function CardTop({
             {info && (
             <div
                 className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-end gap-1 px-2 pt-2"
-                style={{ opacity: going ? 0 : 1, transition: going ? "opacity 120ms ease-out" : "none" }}
+                style={{ opacity: going ? 0.4 : 1, transition: going ? "opacity 120ms ease-out" : "none" }}
             >
                 {placingLabel && (
                     <span
