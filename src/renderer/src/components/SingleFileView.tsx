@@ -9,7 +9,6 @@ import { useFolders } from "@renderer/contexts/FolderContext";
 import ScrollView, { InspectProps } from "./ScrollView";
 import { showInFolder } from "@renderer/lib/filesystem";
 import { SlotResolver } from "@renderer/hooks/useScrollSlots";
-import { usePlacement } from "@renderer/contexts/PlacementContext";
 
 
 export default function SingleFileView({
@@ -31,7 +30,6 @@ export default function SingleFileView({
     );
 
     const { rootPath, setActiveFolder, setShowUnsorted, folderMetaVersion } = useFolders();
-    const { startSession } = usePlacement();
 
     // Its file deleted (here, by a redo, in Finder): there's nothing to
     // move on to, so the view closes. Renames are followed first, so the
@@ -90,11 +88,6 @@ export default function SingleFileView({
                 setView("browse");
             }}
             onFileClick={(file) => showInFolder(rootPath!, file.path)}
-            onPlace={(file) => {
-                // Opened from Compare: the session takes over Compare.
-                startSession({ kind: "file", file, returnTo: "compare" });
-                setView("compare");
-            }}
             inspect={inspect}
         />
     );

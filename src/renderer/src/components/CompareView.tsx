@@ -33,7 +33,6 @@ import { useLaneFullscreen } from "./lane";
 import SingleFileView from "./SingleFileView";
 import { useSettings } from "@renderer/contexts/SettingsContext";
 import { useStatus } from "@renderer/contexts/StatusContext";
-import { usePlacement, PLACEMENT_GIVE_UP, PLACEMENT_MATCHES } from "@renderer/contexts/PlacementContext";
 import { INSPECT_MS, INSPECT_OUT_MS, pictureRect, shownVideo } from "@renderer/lib/inspect";
 
 async function preloadFile(rootPath: string, file: DbFile): Promise<void> {
@@ -58,27 +57,6 @@ const UNDO_LIMIT = 200;
 /** Pairs remembered for replaying after an undo (see replayRef). */
 const REPLAY_LIMIT = 5;
 
-// Placement (main/placement.ts): the file being placed stays on its side
-// while opponents are picked by binary search over the other side's pool.
-interface PlacementState {
-    file: DbFile;
-    side: Side;
-    /** Opponents already faced, so the search doesn't repeat them. */
-    recent: number[];
-    /** The session it belongs to; a different session starts over. */
-    key: string;
-    /** Comparison count it had when its placement started… */
-    startCount: number;
-    /** …and whether it was unsettled then (it ends on settling). */
-    unsettled: boolean;
-    /** A collection's: matches each file has had in this session. */
-    played: Record<number, number>;
-}
-
-/** One file's placement: settled, or all its matches had. */
-const placementDone = (st: PlacementState): boolean =>
-    st.file.comparison_count - st.startCount >= PLACEMENT_MATCHES || (st.unsettled && !!st.file.settled);
-
 interface UndoEntry {
     pair: [DbFile, DbFile];
     /** Who won it (to tell whether a re-pick after undo went the same way). */
@@ -86,7 +64,6 @@ interface UndoEntry {
     focus: Side;
     king: KingState | null;
     recentChallengers: number[];
-    placement: PlacementState | null;
 }
 
 export default function CompareView({
@@ -218,7 +195,7 @@ export default function CompareView({
     const undoStackRef = useRef<UndoEntry[]>([]);
     // What a delete took away, by the deleted file: the matchup on screen
     // (if the file was in it) as it was, with the focus, the crown and
-    // placement, and the undo list before the delete dropped its pairs.
+    // and the undo list before the delete dropped its pairs.
     // Undoing that delete (here or in any view) puts them back.
     type LostToDelete = {
         n: number;
@@ -226,7 +203,6 @@ export default function CompareView({
         focus: Side;
         king: KingState | null;
         recentChallengers: number[];
-        placement: PlacementState | null;
         undoStack: UndoEntry[];
     };
     const lostRef = useRef(new Map<number, LostToDelete>());
@@ -253,13 +229,6 @@ export default function CompareView({
     const unsettledRef = useRef(compareUnsettled);
     unsettledRef.current = compareUnsettled;
     const { setStatus, resetStatus } = useStatus();
-    // Placement runs only as a session: a collection's new files, or one
-    // file, against the whole library (see the placement branch in loadPair).
-    const { session, endSession, bump } = usePlacement();
-    const placementRef = useRef<PlacementState | null>(null);
-    // Mirrors placementRef for rendering (badge, banner).
-    const [placing, setPlacing] = useState<PlacementState | null>(null);
-    const [placementLeft, setPlacementLeft] = useState<number | null>(null);
     // Status messages from Compare: a new one cancels the previous one's
     // timer, so an older message's reset can't wipe a newer message.
     const statusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -268,14 +237,10 @@ export default function CompareView({
         setStatus(message);
         statusTimerRef.current = setTimeout(resetStatus, ms);
     };
-    const setPlacement = (st: PlacementState | null) => {
-        placementRef.current = st;
-        setPlacing(st);
-    };
     const { rootPath, folderPrefixes } = useFolders();
     // Both sides draw from the sidebar's ticked collections (the shared
     // selection). Kept per side because a king's challengers, refits and
-    // placement still think in sides.
+    // all in sides.
     const laneKey = JSON.stringify({ a: folderPrefixes, b: folderPrefixes });
 
     // Next pair, fetched + preloaded in the background. Tagged with the filter
@@ -289,13 +254,12 @@ export default function CompareView({
     // Undoing a pick brings its pair back; the pair that was on screen goes
     // to the front of this list (the last REPLAY_LIMIT, sides kept). Picking
     // again, or redoing, shows those pairs again in order instead of new
-    // ones. In King of the Hill and placement the next pair depends on who
+    // ones. In King of the Hill the next pair depends on who
     // won, so a different result drops the list (the king or the file being
     // placed no longer matches). So does a different selection or filter.
     type ReplayEntry = {
         pair: [DbFile, DbFile];
         kingId: number | null;
-        placingId: number | null;
         scope: string;
     };
     const replayRef = useRef<ReplayEntry[]>([]);
@@ -361,81 +325,6 @@ export default function CompareView({
                     : [challenger, k.file];
             };
 
-            // ── Placement session (Browse's "Place N unsettled", or one file's
-            // Place button). The file being placed stays on the left, against
-            // the whole library. (A king, crowned by hand, takes priority.)
-            if (!k && session) {
-                const key =
-                    session.kind === "folder"
-                        ? `folder:${session.folder}`
-                        : `file:${session.file.id}`;
-                let st = placementRef.current?.key === key ? placementRef.current : null;
-                let done = false;
-                let left = 0;
-
-                if (session.kind === "file") {
-                    // From wherever it stands now.
-                    if (!st) {
-                        st = {
-                            file: session.file,
-                            side: "a",
-                            recent: [],
-                            key,
-                            startCount: session.file.comparison_count,
-                            unsettled: !session.file.settled,
-                            played: {},
-                        };
-                    }
-                    done = placementDone(st);
-                } else {
-                    // The collection's files take turns.
-                    const played = st?.played ?? {};
-                    const givenUp = Object.keys(played)
-                        .map(Number)
-                        .filter((id) => played[id] >= PLACEMENT_GIVE_UP);
-                    const file = await window.api.getPlacementCandidate(session.folder, givenUp);
-                    st = file && {
-                        file,
-                        side: "a",
-                        recent: st?.recent ?? [],
-                        key,
-                        startCount: file.comparison_count,
-                        unsettled: true,
-                        played,
-                    };
-                    left = await window.api.countPlacementCandidates(session.folder);
-                    setPlacementLeft(left);
-                }
-
-                const opponent =
-                    st && !done ? await window.api.getPlacementOpponent(st.file.id, st.recent) : null;
-                if (st && opponent) {
-                    setPlacement(st);
-                    prefetchedRef.current = null;
-                    setPair([st.file, opponent]);
-                    setLoading(false);
-                    return;
-                }
-
-                // Finished (or nothing to do): back where it was started.
-                setPlacement(null);
-                endSession();
-                setView(session.returnTo);
-                if (session.kind === "folder") {
-                    const n = Math.max(0, session.total - left);
-                    flashStatus(
-                        n > 0
-                            ? `Settled ${n} file${n === 1 ? "" : "s"} in ${session.folder}`
-                            : `Nothing left to place in ${session.folder}`,
-                        3000,
-                    );
-                } else if (!done) {
-                    flashStatus("Nothing else in the library to compare it with", 3000);
-                }
-                // A finished file's "Placed … at #n" was shown by its last pick.
-                return;
-            }
-
             const prefetched = prefetchedRef.current;
             prefetchedRef.current = null;
 
@@ -500,21 +389,8 @@ export default function CompareView({
             });
         },
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [laneKey, rootPath, tagKey, activeFilter, endKing, session],
+        [laneKey, rootPath, tagKey, activeFilter, endKing],
     );
-
-    // Starting a session from Browse: placement takes over (a king would
-    // otherwise hold the screen).
-    useEffect(() => {
-        if (!session) return;
-        endKing();
-        kingRef.current = null;
-        setPlacement(null);
-        // Started from a file opened here: show the matches, not the file.
-        inspectRef.current = null;
-        setInspect(null);
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [session]);
 
     // Filters changed (or first load). With a pair already up from the same
     // library, refit it so only sides that no longer fit get swapped.
@@ -530,8 +406,6 @@ export default function CompareView({
                 setKing(k);
             }
             setInspectedFile(swap);
-            const st = placementRef.current;
-            if (st?.file.id === file.id) setPlacement({ ...st, file });
             undoStackRef.current = undoStackRef.current.map((e) => ({
                 ...e,
                 pair: [swap(e.pair[0]), swap(e.pair[1])],
@@ -584,8 +458,7 @@ export default function CompareView({
             const onScreen = pairRef.current?.some(gone) ? pairRef.current : null;
             const goneFile =
                 onScreen?.find(gone) ??
-                undoStackRef.current.flatMap((e) => e.pair).find(gone) ??
-                (placementRef.current && gone(placementRef.current.file) ? placementRef.current.file : undefined);
+                undoStackRef.current.flatMap((e) => e.pair).find(gone);
             if (goneFile) {
                 lostRef.current.set(goneFile.id, {
                     n: ++lostCount.current,
@@ -593,7 +466,6 @@ export default function CompareView({
                     focus: focusRef.current,
                     king: kingRef.current,
                     recentChallengers: recentChallengersRef.current,
-                    placement: placementRef.current,
                     undoStack: undoStackRef.current,
                 });
             }
@@ -605,9 +477,6 @@ export default function CompareView({
             );
             // Its file deleted: the file view fades out (nothing to go back to).
             if (inspectRef.current && gone(inspectRef.current.file)) closeInspect();
-            if (placementRef.current && gone(placementRef.current.file)) {
-                setPlacement(null);
-            }
 
             const current = pairRef.current;
             if (!current?.some(gone)) return;
@@ -645,10 +514,6 @@ export default function CompareView({
                     pair: movePair(e.pair),
                     king: e.king ? { ...e.king, file: move(e.king.file) } : e.king,
                 }));
-                const st = placementRef.current;
-                if (st && st.file.path === oldRelativePath) {
-                    setPlacement({ ...st, file: move(st.file) });
-                }
                 const k = kingRef.current;
                 if (k && k.file.path === oldRelativePath) {
                     const next = { ...k, file: move(k.file) };
@@ -685,8 +550,8 @@ export default function CompareView({
         const expected = undoneWinnersRef.current.get(pairKey(picked));
         undoneWinnersRef.current.delete(pairKey(picked));
         // Only a pair that was undone leads into the remembered ones; in
-        // King of the Hill and placement, only if it went the same way.
-        const dependsOnResult = kingRef.current != null || placementRef.current != null;
+        // King of the Hill, only if it went the same way.
+        const dependsOnResult = kingRef.current != null;
         if (expected === undefined || (dependsOnResult && expected !== winnerId)) {
             dropReplay();
             return false;
@@ -695,8 +560,7 @@ export default function CompareView({
             const e = replayRef.current.shift()!;
             if (
                 e.scope !== scopeRef.current ||
-                e.kingId !== (kingRef.current?.file.id ?? null) ||
-                e.placingId !== (placementRef.current?.file.id ?? null)
+                e.kingId !== (kingRef.current?.file.id ?? null)
             ) {
                 dropReplay();
                 return false;
@@ -836,7 +700,6 @@ export default function CompareView({
             const loserSide: Side = winnerSide === "a" ? "b" : "a";
             const kingBefore = kingRef.current;
             const recentBefore = recentChallengersRef.current;
-            const placementBefore = placementRef.current;
             const pushUndo = () => {
                 undoStackRef.current = [
                     ...undoStackRef.current,
@@ -846,50 +709,9 @@ export default function CompareView({
                         focus,
                         king: kingBefore,
                         recentChallengers: recentBefore,
-                        placement: placementBefore,
                     },
                 ].slice(-UNDO_LIMIT);
             };
-
-            // A placement match: a pick like any other.
-            const st = placementRef.current;
-            if (st && !kingBefore && pair.some((f) => f.id === st.file.id)) {
-                const opponent = pair.find((f) => f.id !== st.file.id)!;
-                const res = await window.api.recordPlacement(
-                    st.file.id,
-                    opponent.id,
-                    winner.id === st.file.id,
-                );
-                if (res) {
-                    pushUndo();
-                    const placed = res.winner.id === st.file.id ? res.winner : res.loser;
-                    setPlacement({
-                        ...st,
-                        file: placed,
-                        played: { ...st.played, [placed.id]: (st.played[placed.id] ?? 0) + 1 },
-                        recent: [opponent.id, ...st.recent].slice(0, 30),
-                    });
-                    const ended = session?.kind === "folder" ? !!placed.settled : placementDone({ ...st, file: placed });
-                    if (ended) {
-                        const rank =
-                            res.winner.id === placed.id
-                                ? res.winnerRank.after
-                                : res.loserRank.after;
-                        flashStatus(`Placed ${placed.filename} at #${rank}`, 2500);
-                    }
-                    bump();
-                }
-                if (res) {
-                    await showPick(loserSide);
-                    enterNext();
-                }
-                if (!(await playReplay(pair, winner.id))) await loadPair(null);
-                setFocus(focusNext.current ?? winnerSide);
-                focusNext.current = null;
-                setLosing(null);
-                setComparing(false);
-                return;
-            }
 
             const res = await window.api.recordComparison(winner.id, loser.id);
             if (res) pushUndo();
@@ -929,7 +751,7 @@ export default function CompareView({
             setComparing(false);
         },
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [comparing, pair, focus, loadPair, setKing, bump, session],
+        [comparing, pair, focus, loadPair, setKing],
     );
     const handlePick = useCallback(
         (winnerSide: Side) => {
@@ -983,7 +805,6 @@ export default function CompareView({
                         {
                             pair: now,
                             kingId: kingRef.current?.file.id ?? null,
-                            placingId: placementRef.current?.file.id ?? null,
                             scope: scopeRef.current,
                         },
                         ...replayRef.current,
@@ -998,20 +819,11 @@ export default function CompareView({
                 recentChallengersRef.current = withPair.recentChallengers;
                 kingRef.current = k;
                 setKing(k);
-                const p = withPair.placement;
-                const placedFile = p ? restored.find((f) => f.id === p.file.id) : undefined;
-                setPlacement(p && placedFile ? { ...p, file: placedFile } : p);
-                if (p) bump();
                 setFocus(withPair.focus);
                 setPair(restored);
                 return;
             }
-            const ids =
-                meta?.kind === "compare"
-                    ? [meta.winnerId, meta.loserId]
-                    : meta?.kind === "placement"
-                      ? [meta.placingId, meta.opponentId]
-                      : null;
+            const ids = meta?.kind === "compare" ? [meta.winnerId, meta.loserId] : null;
             const samePair = (p: [DbFile, DbFile] | null | undefined) =>
                 !!p && !!ids && p.some((f) => f.id === ids[0]) && p.some((f) => f.id === ids[1]);
 
@@ -1030,14 +842,13 @@ export default function CompareView({
                 const restored: [DbFile, DbFile] = [a, b];
                 prefetchedRef.current = null;
                 // The pair on screen goes to the front of the replay, as it
-                // was shown (the king / placement as they are now).
+                // was shown (the king as it is now).
                 const onScreen = pairRef.current;
                 if (onScreen && pairKey(onScreen) !== pairKey(restored)) {
                     replayRef.current = [
                         {
                             pair: onScreen,
                             kingId: kingRef.current?.file.id ?? null,
-                            placingId: placementRef.current?.file.id ?? null,
                             scope: scopeRef.current,
                         },
                         ...replayRef.current,
@@ -1055,10 +866,6 @@ export default function CompareView({
                     recentChallengersRef.current = entry.recentChallengers;
                     kingRef.current = k;
                     setKing(k);
-                    const p = entry.placement;
-                    const placedFile = p ? restored.find((f) => f.id === p.file.id) : undefined;
-                    setPlacement(p && placedFile ? { ...p, file: placedFile } : p);
-                    if (p) bump();
                     setFocus(entry.focus);
                 }
                 undoneRef.current = true;
@@ -1068,7 +875,7 @@ export default function CompareView({
 
             const current = pairRef.current;
             if (ids && !applied.error && applied.direction === "redo" && samePair(current)) {
-                // A redone pick (not placement: its progress isn't redone here)
+                // A redone pick
                 // moves on like picking it again: the king as after that
                 // pick, then the remembered next pair if there is one.
                 if (meta?.kind === "compare" && current) {
@@ -1083,7 +890,6 @@ export default function CompareView({
                             focus: (current[0].id === meta.winnerId ? "a" : "b") as Side,
                             king: kingBefore,
                             recentChallengers: recentChallengersRef.current,
-                            placement: placementRef.current,
                         },
                     ].slice(-UNDO_LIMIT);
                     if (kingBefore && winnerFile) {
@@ -1121,7 +927,7 @@ export default function CompareView({
             );
         });
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [setKing, bump]);
+    }, [setKing]);
 
     // 2 / ↓: the focused side wins.
     const submit = useCallback(() => {
@@ -1266,15 +1072,6 @@ export default function CompareView({
         ? { opacity: inspect.shown && !inspect.closing ? 0 : 1, ms: inspect.closing ? INSPECT_OUT_MS : INSPECT_MS }
         : null;
 
-    // "Placing 3/10" on the file being placed (hidden while a king holds).
-    const placingLabel = (f: DbFile): string | undefined =>
-        placing && !king && placing.file.id === f.id
-            ? session?.kind === "folder"
-                ? "Placing"
-                : `Placing ${Math.min(placing.file.comparison_count - placing.startCount + 1, PLACEMENT_MATCHES)}/${PLACEMENT_MATCHES}`
-            : undefined;
-
-
     return (
         <div className="relative flex flex-1 flex-col overflow-hidden">
         <div
@@ -1285,35 +1082,6 @@ export default function CompareView({
                 transition: `opacity ${inspect?.closing ? INSPECT_OUT_MS : INSPECT_MS}ms ease-out`,
             }}
         >
-            {session && (
-                <div className="pointer-events-none absolute inset-x-0 bottom-10 z-50 flex justify-center">
-                    <div className="pointer-events-auto flex items-center gap-3 rounded-full bg-black/70 px-3 py-1 text-xs text-white/80 shadow">
-                        {session.kind === "folder" ? (
-                            <span>
-                                Placing files in{" "}
-                                <span className="text-white">{session.folder}</span>
-                                {placementLeft != null && ` · ${placementLeft} left`}
-                            </span>
-                        ) : (
-                            <span>
-                                Placing{" "}
-                                <span className="text-white">{session.file.filename}</span>
-                            </span>
-                        )}
-                        <button
-                            onClick={() => {
-                                const back = session.returnTo;
-                                endSession();
-                                setPlacement(null);
-                                setView(back);
-                            }}
-                            className="rounded-full bg-white/10 px-2 py-0.5 text-white/80 hover:bg-white/20 hover:text-white transition-colors"
-                        >
-                            Stop
-                        </button>
-                    </div>
-                </div>
-            )}
             <div ref={cardsRef} className="relative flex flex-1 min-h-0 overflow-hidden bg-black">
                     <CompareCard
                         file={a}
@@ -1330,7 +1098,6 @@ export default function CompareView({
                         onFocus={() => setFocus("a")}
                         onPick={() => handlePick("a")}
                         isKing={king?.file.id === a.id}
-                        placingLabel={placingLabel(a)}
                         streak={king?.streak ?? 0}
                         onUncrown={endKing}
                     />
@@ -1350,7 +1117,6 @@ export default function CompareView({
                         onFocus={() => setFocus("b")}
                         onPick={() => handlePick("b")}
                         isKing={king?.file.id === b.id}
-                        placingLabel={placingLabel(b)}
                         streak={king?.streak ?? 0}
                         onUncrown={endKing}
                     />
@@ -1414,7 +1180,6 @@ function CompareCard({
     onFocus,
     onPick,
     isKing,
-    placingLabel,
     streak,
     onUncrown,
     hudLifted,
@@ -1443,8 +1208,6 @@ function CompareCard({
     onFocus: () => void;
     onPick: () => void;
     isKing: boolean;
-    /** Shown while this file is going through placement matches. */
-    placingLabel?: string;
     streak: number;
     onUncrown: () => void;
 }): JSX.Element {
@@ -1475,7 +1238,6 @@ function CompareCard({
             focused={focused && !disabled}
             collection={file.path.includes("/") ? file.path.split("/")[0] : ""}
             info={info}
-            placingLabel={placingLabel}
             isKing={isKing}
             streak={streak}
             onUncrown={onUncrown}
@@ -1523,7 +1285,7 @@ function CompareCard({
 
 /**
  * The top of a Compare card: the focus line, and (H) its collection, the
- * placing label, and the king's crown with its streak. No info bar: the
+ * and the king's crown with its streak. No info bar: the
  * name and the rest are in the file view (G); K crowns, R turns.
  */
 function CardTop({
@@ -1531,7 +1293,6 @@ function CardTop({
     focused,
     collection,
     info,
-    placingLabel,
     isKing,
     streak,
     onUncrown,
@@ -1541,7 +1302,6 @@ function CardTop({
     /** The file's collection ("" = Unsorted). */
     collection: string;
     info: boolean;
-    placingLabel?: string;
     isKing: boolean;
     streak: number;
     onUncrown?: () => void;
@@ -1557,14 +1317,6 @@ function CardTop({
                 // Outer corner on each side (the left one mirrored).
                 className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-end gap-1 px-2 pt-2 ${side === "a" ? "flex-row-reverse" : ""}`}
             >
-                {placingLabel && (
-                    <span
-                        className="pointer-events-auto mr-1 rounded-full bg-black/60 px-2 py-0.5 text-[11px] text-white/80 drop-shadow"
-                        title="Up against the rest of the library until its score settles"
-                    >
-                        {placingLabel}
-                    </span>
-                )}
                 {/* The king's crown, with its streak (wins in a row). */}
                 {isKing && (
                     <button

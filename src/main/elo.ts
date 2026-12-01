@@ -93,7 +93,7 @@ export interface PickOptions {
 const randomOf = <T>(list: T[]): T => list[Math.floor(Math.random() * list.length)];
 
 /** The files not compared for the longest first (ties in random order). */
-export function longestUnseen(files: DbFile[]): DbFile[] {
+function longestUnseen(files: DbFile[]): DbFile[] {
     return files
         .map((f) => ({ f, last: lastCompared(f.id), tie: Math.random() }))
         .sort((a, b) => a.last - b.last || a.tie - b.tie)
@@ -107,7 +107,7 @@ const without = (files: DbFile[], ids: Set<number>): DbFile[] => {
 
 /** Enough settled files to face the unsettled ones without wearing a few
  *  out; else the surest there are. */
-export function settledOf(files: DbFile[]): DbFile[] {
+function settledOf(files: DbFile[]): DbFile[] {
     const settled = files.filter((f) => !isUnsettled(f));
     const enough = Math.min(files.length, Math.max(10, Math.ceil(files.length * 0.25)));
     if (settled.length >= enough) return settled;

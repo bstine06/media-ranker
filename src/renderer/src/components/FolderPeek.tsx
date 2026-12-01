@@ -6,7 +6,6 @@ import { TurnedImg, turnedAspect } from "@renderer/lib/turn";
 import { INSPECT_MS, INSPECT_OUT_MS } from "@renderer/lib/inspect";
 import { showInFolder } from "@renderer/lib/filesystem";
 import { useFolders } from "@renderer/contexts/FolderContext";
-import { usePlacement } from "@renderer/contexts/PlacementContext";
 import type { SlotResolver } from "@renderer/hooks/useScrollSlots";
 import type { TileShape } from "@renderer/media/MediaLayer";
 import HoverPreview from "@renderer/browse/components/HoverPreview";
@@ -426,7 +425,6 @@ function PeekFile({
     inspect: InspectProps;
 }): JSX.Element {
     const { setActiveFolder, setShowUnsorted, folderMetaVersion } = useFolders();
-    const { startSession } = usePlacement();
     const list = useRef(files);
     const at = useRef(Math.max(0, files.findIndex((f) => f.id === first.id)));
     const [progress, setProgress] = useState({ index: at.current + 1, total: files.length });
@@ -510,10 +508,6 @@ function PeekFile({
             onFileClick={(f) => showInFolder(rootPath, f.path)}
             onClose={onClose}
             onCrown={onCompare}
-            onPlace={(f) => {
-                startSession({ kind: "file", file: f, returnTo: "compare" });
-                setView("compare");
-            }}
             jumpTo={jumpTo}
             progress={progress}
             inspect={inspect}

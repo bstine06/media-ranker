@@ -144,12 +144,6 @@ import { promisify } from "util";
 import { renameFolderPaths } from "./db";
 import { watchFolder, unwatchAll, ignoredPaths, waitForWatcher } from "./watcher";
 import { replaceTrackedFile } from "./replaceFile";
-import {
-    getPlacementCandidate,
-    countPlacementCandidates,
-    getPlacementOpponent,
-    recordPlacement,
-} from "./placement";
 import { previousVersionPath } from "./previousVersion";
 import { bakeFile } from "./bake";
 import fs from "fs/promises";
@@ -1595,38 +1589,6 @@ function registerIpcHandlers(): void {
             ),
     );
 
-    // Placement (see placement.ts).
-    ipcMain.handle("placement:candidate", (_event, folder: string, skipIds: number[]) =>
-        getPlacementCandidate(folder, skipIds),
-    );
-    ipcMain.handle("placement:count", (_event, folder: string) => countPlacementCandidates(folder));
-    ipcMain.handle("placement:opponent", (_event, fileId: number, recentIds: number[]) =>
-        getPlacementOpponent(fileId, recentIds),
-    );
-    ipcMain.handle(
-        "placement:record",
-        (
-            _event,
-            placingId: number,
-            opponentId: number,
-            placingWon: boolean,
-        ) =>
-            ranksChanged(
-                record(
-                    placingWon
-                        ? `Picked ${fileLabel(placingId)} over ${fileLabel(opponentId)}`
-                        : `Picked ${fileLabel(opponentId)} over ${fileLabel(placingId)}`,
-                    () =>
-                        recordPlacement(
-                            placingId,
-                            opponentId,
-                            placingWon,
-                            rootPath ?? "all",
-                        ),
-                    { kind: "placement", placingId, opponentId },
-                ),
-            ),
-    );
 
 
     // tag manager

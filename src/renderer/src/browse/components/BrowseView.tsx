@@ -31,7 +31,6 @@ import { useGuardedMove } from "@renderer/hooks/useGuardedMove";
 import { isTyping } from "@renderer/lib/keys";
 import ConfirmDialog from "@renderer/components/ConfirmDialog";
 import { useKingOfHill } from "@renderer/contexts/KingOfHillContext";
-import { usePlacement } from "@renderer/contexts/PlacementContext";
 
 // ─── BrowseView ───────────────────────────────────────────────────────────────
 
@@ -170,7 +169,6 @@ export default function BrowseView({
     const [deleting, setDeleting] = useState<DbFile[] | null>(null);
 
     const { crown } = useKingOfHill();
-    const { startSession, version: placementVersion } = usePlacement();
     const crownAndCompare = (file: DbFile) => {
         crown(file);
         setView("compare");
@@ -199,25 +197,6 @@ export default function BrowseView({
         browseViewMode: viewMode,
         setBrowseViewMode: setViewMode,
     } = useSettings();
-
-    // Files in this collection whose scores haven't settled.
-    const [toPlace, setToPlace] = useState(0);
-    useEffect(() => {
-        if (!activeFolder) {
-            setToPlace(0);
-            return;
-        }
-        window.api
-            .countPlacementCandidates(activeFolder)
-            .then(setToPlace)
-            .catch(() => setToPlace(0));
-    }, [activeFolder, files, placementVersion]);
-
-    const placeNewFiles = () => {
-        if (!activeFolder || toPlace === 0) return;
-        startSession({ kind: "folder", folder: activeFolder, total: toPlace, returnTo: "browse" });
-        setView("compare");
-    };
 
     //get files on mount, clear browseScroll
     useEffect(() => {
@@ -988,10 +967,6 @@ export default function BrowseView({
                 }
                 jumpTo={jumpTo}
                 onCrown={crownAndCompare}
-                onPlace={(file) => {
-                    startSession({ kind: "file", file, returnTo: "browse" });
-                    setView("compare");
-                }}
                 progress={{
                     index: browseScrollIndex + 1,
                     total: sortedFiles.length,
@@ -1035,15 +1010,6 @@ export default function BrowseView({
                 >
                     Select
                 </button>
-                {activeFolder && toPlace > 0 && (
-                    <button
-                        onClick={placeNewFiles}
-                        title="Put this collection's unsettled files up against the rest of the library until they settle"
-                        className="shrink-0 whitespace-nowrap rounded px-2 py-1 text-xs text-amber-300/80 hover:bg-neutral-800 hover:text-amber-200 transition-colors"
-                    >
-                        Place {toPlace} unsettled
-                    </button>
-                )}
                 {(selectMode || selectedIds.size > 0) && (
                     <div className="flex shrink-0 items-center gap-1 text-xs">
                         <span className="tabular-nums text-neutral-400 mr-1">

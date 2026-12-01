@@ -536,24 +536,6 @@ const api = {
             options,
         ),
 
-    // Placement matches (main/placement.ts)
-    getPlacementCandidate: (folder: string, skipIds: number[]) =>
-        ipcRenderer.invoke("placement:candidate", folder, skipIds),
-    countPlacementCandidates: (folder: string) => ipcRenderer.invoke("placement:count", folder),
-    getPlacementOpponent: (fileId: number, recentIds: number[]) =>
-        ipcRenderer.invoke("placement:opponent", fileId, recentIds),
-    recordPlacement: (
-        placingId: number,
-        opponentId: number,
-        placingWon: boolean,
-    ) =>
-        ipcRenderer.invoke(
-            "placement:record",
-            placingId,
-            opponentId,
-            placingWon,
-        ),
-
     // Tag manager
 
     createTag: (

@@ -430,14 +430,6 @@ declare global {
             onHistoryKey: (callback: (action: "undo" | "redo") => void) => () => void;
             deleteMissingFiles: () => Promise<number>;
             /** A collection's next unsettled file to place. */
-            getPlacementCandidate: (folder: string, skipIds: number[]) => Promise<DbFile | null>;
-            countPlacementCandidates: (folder: string) => Promise<number>;
-            getPlacementOpponent: (fileId: number, recentIds: number[]) => Promise<DbFile | null>;
-            recordPlacement: (
-                placingId: number,
-                opponentId: number,
-                placingWon: boolean,
-            ) => Promise<ComparisonResult | null>;
             mergeTags: (
                 sourceId: number,
                 targetId: number,
