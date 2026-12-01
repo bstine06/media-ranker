@@ -7,7 +7,7 @@ import { StatusProvider } from "./contexts/StatusContext";
 import { FolderProvider } from "./contexts/FolderContext";
 import { TagsProvider } from "./contexts/TagsContext";
 import { DragProvider } from "./contexts/DragContext";
-import { KingOfHillProvider } from "./contexts/KingOfHillContext";
+import { PinProvider } from "./contexts/PinContext";
 import { RankProvider } from "./contexts/RankContext";
 import { TagPointerProvider } from "./contexts/TagPointerContext";
 import { PassProvider } from "./contexts/PassContext";
@@ -22,7 +22,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
                 <SettingsProvider>
                     <StatusProvider>
                         <DragProvider>
-                                <KingOfHillProvider>
+                                <PinProvider>
                                     <RankProvider>
                                         <TagPointerProvider>
                                             <PassProvider>
@@ -36,7 +36,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
                                             </PassProvider>
                                         </TagPointerProvider>
                                     </RankProvider>
-                                </KingOfHillProvider>
+                                </PinProvider>
                         </DragProvider>
                     </StatusProvider>
                 </SettingsProvider>

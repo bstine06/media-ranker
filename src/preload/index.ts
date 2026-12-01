@@ -501,35 +501,19 @@ const api = {
         size: number,
         options: { unsettled: boolean; avoid: number[] },
         include: number | null,
-    ): Promise<unknown[] | null> => ipcRenderer.invoke("get-set", from, size, options, include),
+        pin: number | null,
+    ): Promise<unknown[] | null> => ipcRenderer.invoke("get-set", from, size, options, include, pin),
 
     refitSet: (
         ids: (number | null)[],
         from: unknown,
         fixed: number[],
-        recentIds: number[],
         unsettled: boolean,
-    ): Promise<unknown[] | null> => ipcRenderer.invoke("refit-set", ids, from, fixed, recentIds, unsettled),
+    ): Promise<unknown[] | null> => ipcRenderer.invoke("refit-set", ids, from, fixed, unsettled),
 
-    previewFirst: (first: number, ids: number[]) => ipcRenderer.invoke("preview-first", first, ids),
+    previewDrops: (ids: number[], dropped: number[]) => ipcRenderer.invoke("preview-drops", ids, dropped),
 
     recordPick: (order: number[]): Promise<unknown[] | null> => ipcRenderer.invoke("record-pick", order),
-
-    getChallenger: (
-        kingId: number,
-        folderPrefixes: string[] | null,
-        filter: FilterNode | null,
-        recentIds: number[],
-        options: { unsettled: boolean; avoid: number[] },
-    ): Promise<unknown | null> =>
-        ipcRenderer.invoke(
-            "get-challenger",
-            kingId,
-            folderPrefixes,
-            filter,
-            recentIds,
-            options,
-        ),
 
     // Tag manager
 

@@ -271,35 +271,29 @@ declare global {
                 /** Only files without this tag (Sweep). */
                 withoutTagId?: number | null,
             ) => Promise<import("./types").DbFile | null>;
-            /** The next 2 or 3 files to compare (`include`: with this one, if it fits). */
+            /** The next files to compare (`include`: with this one, if it fits;
+             *  `pin`: with this one, whatever the filters say). */
             getSet: (
                 from: PoolFilter,
                 size: number,
                 options: PickOptions,
                 include: number | null,
+                pin: number | null,
             ) => Promise<DbFile[] | null>;
             /** Keeps the files that still fit in their places, filling the rest (null: a place to fill). */
             refitSet: (
                 ids: (number | null)[],
                 from: PoolFilter,
                 fixed: number[],
-                recentIds: number[],
                 unsettled: boolean,
             ) => Promise<DbFile[] | null>;
-            /** Where three files would be with one picked as 1st (nothing is saved). */
-            previewFirst: (
-                first: number,
+            /** Where these files would be with some dropped (nothing is saved). */
+            previewDrops: (
                 ids: number[],
+                dropped: number[],
             ) => Promise<{ total: number; places: import("./src/shared/types/types").RankPlace[] }>;
             /** A pick, best first. Returns the files as they are now, in that order. */
             recordPick: (order: number[]) => Promise<DbFile[] | null>;
-            getChallenger: (
-                kingId: number,
-                folderPrefixes: string[] | null,
-                filter: FilterNode | null,
-                recentIds: number[],
-                options: PickOptions,
-            ) => Promise<DbFile | null>;
             getFolderMetadata: (
                 folderRelPath: string,
             ) => Promise<{ key: string; value: string; type: string }[]>;

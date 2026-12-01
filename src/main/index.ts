@@ -115,9 +115,8 @@ import {
     existsSync,
 } from "fs";
 import {
-    previewFirst,
+    previewDrops,
     recordPick,
-    getChallenger,
     refitSet,
     getSet,
     type PoolFilter,
@@ -1535,43 +1534,17 @@ function registerIpcHandlers(): void {
 
     ipcMain.handle(
         "get-set",
-        (_event, from: PoolFilter, size: number, options: PickOptions, include: number | null) =>
-            getSet(pool(from), size, options, include),
+        (_event, from: PoolFilter, size: number, options: PickOptions, include: number | null, pin: number | null) =>
+            getSet(pool(from), size, options, include, pin),
     );
 
     ipcMain.handle(
         "refit-set",
-        (
-            _event,
-            ids: (number | null)[],
-            from: PoolFilter,
-            fixed: number[],
-            recentIds: number[],
-            unsettled: boolean,
-        ) => refitSet(ids, pool(from), fixed, recentIds, unsettled),
+        (_event, ids: (number | null)[], from: PoolFilter, fixed: number[], unsettled: boolean) =>
+            refitSet(ids, pool(from), fixed, unsettled),
     );
 
-    ipcMain.handle(
-        "get-challenger",
-        (
-            _event,
-            kingId: number,
-            folderPrefixes: string[] | null,
-            filter: unknown,
-            recentIds: number[],
-            options: PickOptions,
-        ) => {
-            return getChallenger(
-                kingId,
-                folderPrefixes,
-                validateFilter(filter),
-                recentIds,
-                options,
-            );
-        },
-    );
-
-    ipcMain.handle("preview-first", (_event, first: number, ids: number[]) => previewFirst(first, ids));
+    ipcMain.handle("preview-drops", (_event, ids: number[], dropped: number[]) => previewDrops(ids, dropped));
     ipcMain.handle("record-pick", (_event, order: number[]) =>
         ranksChanged(
             record(

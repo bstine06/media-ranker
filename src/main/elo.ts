@@ -3,12 +3,16 @@ import type { DbFile } from "./db";
 import { filterSql, type FilterNode } from "./tagFilter";
 import { getRankPlaces, isUnsettled, lastCompared, outsideOf, picksChanged, scorePick, tryPicks, unsureOf } from "./scores";
 
-/** What each of the three results of an ordered three counts for: together,
- *  what an ordering tells (log2 of 6 bits, against 3 for three picks). */
-const THREE_WEIGHT = Math.log2(6) / 3;
+/** What each result of an ordered set counts for: together, what the order
+ *  tells (log2 of how many there are), against one bit for a single pick. */
+const weightOf = (n: number): number => {
+    let bits = 0;
+    for (let i = 2; i <= n; i++) bits += Math.log2(i);
+    return bits / ((n * (n - 1)) / 2);
+};
 
 /**
- * Records a pick, best first (2 files, or 3 in order), and updates their
+ * Records a pick, best first (2 files, or more in order), and updates their
  * scores (the others follow with the refit, see scores.ts). Returns them as
  * they are now, in that order.
  */
@@ -17,7 +21,7 @@ export function recordPick(order: number[], domainPath: string): DbFile[] | null
     const byId = db.prepare("SELECT * FROM files WHERE id = ?");
     const now = (): DbFile[] => order.map((id) => byId.get(id) as DbFile);
     if (order.length < 2 || new Set(order).size !== order.length || !now().every(Boolean)) return null;
-    const weight = order.length === 3 ? THREE_WEIGHT : 1;
+    const weight = weightOf(order.length);
     try {
         db.transaction(() => {
             for (let i = 0; i < order.length; i++) {
@@ -34,14 +38,18 @@ export function recordPick(order: number[], domainPath: string): DbFile[] | null
     return now();
 }
 
-/** Where three files would be in the ranking with one picked as 1st (it beats
- *  both others; their own order is still open). Nothing is saved. */
-export function previewFirst(first: number, ids: number[]): ReturnType<typeof getRankPlaces> {
-    const others = ids.filter((id) => id !== first);
+/** Where these files would be in the ranking with some dropped (in that
+ *  order: each lost to all that were still there). Nothing is saved. */
+export function previewDrops(ids: number[], dropped: number[]): ReturnType<typeof getRankPlaces> {
+    const weight = weightOf(ids.length);
     return tryPicks(() => {
-        for (const id of others) {
-            const s = scorePick(first, id, THREE_WEIGHT);
-            updateEloScores(first, id, s.winner, s.loser, s.outside, THREE_WEIGHT, "");
+        let left = ids;
+        for (const id of dropped) {
+            left = left.filter((x) => x !== id);
+            for (const other of left) {
+                const s = scorePick(other, id, weight);
+                updateEloScores(other, id, s.winner, s.loser, s.outside, weight, "");
+            }
         }
         return getRankPlaces(ids);
     });
@@ -166,22 +174,28 @@ function pickOpponent(
 }
 
 /**
- * The next files to compare (2 or 3, as many as there are): the one not
- * compared for the longest, give or take, and opponents for it, in any
- * order. `include`: this file instead, if it's among them (it was taken off
- * the screen before it was picked).
+ * The next files to compare (`size` of them, or as many as there are): the
+ * one not compared for the longest, give or take, and opponents for it, in
+ * any order. `pin`: this file instead, whatever the filters say. `include`:
+ * this one too, if it's among them (it was taken off the screen before it
+ * was picked).
  */
 export function getSet(
     pool: PoolFilter,
     size: number,
     options: PickOptions,
     include: number | null = null,
+    pin: number | null = null,
 ): DbFile[] | null {
     const files = getFilteredFiles(pool.folderPrefixes, pool.filter);
-    if (files.length < 2) return null;
-
-    let anchor = include === null ? undefined : files.find((f) => f.id === include);
-    if (!anchor) {
+    const pinned =
+        pin === null
+            ? undefined
+            : (getDb().prepare(`SELECT * FROM files WHERE id = ? AND status = 'active'`).get(pin) as DbFile | undefined);
+    const held = include === null || include === pinned?.id ? undefined : files.find((f) => f.id === include);
+    const set = [pinned, held].filter((f): f is DbFile => !!f);
+    if (set.length === 0) {
+        if (files.length < 2) return null;
         let anchors = without(files, new Set(options.avoid));
         if (options.unsettled) {
             const among = outsideOf(files);
@@ -190,10 +204,10 @@ export function getSet(
             else options = { ...options, unsettled: false };
         }
         const unseen = longestUnseen(anchors);
-        anchor = randomOf(unseen.slice(0, Math.max(1, Math.floor(unseen.length * 0.05))));
+        set.push(randomOf(unseen.slice(0, Math.max(1, Math.floor(unseen.length * 0.05)))));
     }
-    const set = [anchor];
     fill(set, files, size, options);
+    if (set.length < 2) return null;
     return set
         .map((f) => ({ f, order: Math.random() }))
         .sort((a, b) => a.order - b.order)
@@ -212,13 +226,13 @@ function fill(set: DbFile[], files: DbFile[], size: number, options: PickOptions
 /**
  * The files on screen after the filters change, or with a place to fill
  * (null): each that still fits stays where it is, and the others' places get
- * new ones. `fixed` ones stay whatever the filters say (a king).
+ * new ones. `fixed` ones stay whatever the filters say (the first of them, a
+ * pinned one, is who the new ones are matched to).
  */
 export function refitSet(
     ids: (number | null)[],
     pool: PoolFilter,
     fixed: number[],
-    recentIds: number[] = [],
     unsettled = false,
 ): DbFile[] | null {
     const byId = getDb().prepare(`SELECT * FROM files WHERE id = ? AND status = 'active'`);
@@ -229,41 +243,14 @@ export function refitSet(
     });
     const kept = places.filter((f): f is DbFile => f !== null);
     if (kept.length === ids.length) return kept;
-    if (kept.length === 0) {
-        return getSet(pool, ids.length, { unsettled, avoid: ids.filter((id): id is number => id !== null) });
-    }
-    // Not ones seen lately (a king's challengers), or just taken away.
-    const recent = new Set(recentIds);
-    const shown = new Set<number>([...kept.map((f) => f.id), ...ids.filter((id): id is number => id !== null)]);
-    const set = [...kept];
-    fill(set, without(files.filter((f) => !recent.has(f.id)), shown), ids.length, { unsettled, avoid: [] });
+    const given = ids.filter((id): id is number => id !== null);
+    if (kept.length === 0) return getSet(pool, ids.length, { unsettled, avoid: given });
+    const set = [...kept].sort((a, b) => Number(b.id === fixed[0]) - Number(a.id === fixed[0]));
+    const n = set.length;
+    // Not ones that were just taken away, if it can.
+    fill(set, files.filter((f) => !given.includes(f.id)), ids.length, { unsettled, avoid: [] });
     fill(set, files, ids.length, { unsettled, avoid: [] });
     if (set.length < 2) return null;
-    const added = set.slice(kept.length);
+    const added = set.slice(n);
     return places.map((f) => f ?? added.shift() ?? null).filter((f): f is DbFile => f !== null);
-}
-
-// King of the Hill: find a challenger for a fixed file. Challengers come from
-// the current filters (the king itself may be outside them). Recently-faced
-// challengers are skipped when possible so the king doesn't see repeats.
-export function getChallenger(
-    kingId: number,
-    folderPrefixes: string[] | null,
-    filter: FilterNode | null,
-    recentIds: number[] = [],
-    options: PickOptions = { unsettled: false, avoid: [] },
-): DbFile | null {
-    const king = getDb()
-        .prepare(`SELECT * FROM files WHERE id = ? AND status = 'active'`)
-        .get(kingId) as DbFile | undefined;
-    if (!king) return null;
-
-    const candidates = getFilteredFiles(folderPrefixes, filter).filter(
-        (f) => f.id !== kingId,
-    );
-    if (candidates.length === 0) return null;
-
-    const recent = new Set(recentIds);
-    const fresh = candidates.filter((f) => !recent.has(f.id));
-    return pickOpponent(king, fresh.length > 0 ? fresh : candidates, options);
 }

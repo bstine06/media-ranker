@@ -3,7 +3,7 @@ import type { DbFile, View } from "@renderer/shared/types/types";
 import { useFolders } from "@renderer/contexts/FolderContext";
 import { isRunning, usePass } from "@renderer/contexts/PassContext";
 import { useTagPointer } from "@renderer/contexts/TagPointerContext";
-import { useKingOfHill } from "@renderer/contexts/KingOfHillContext";
+import { usePin } from "@renderer/contexts/PinContext";
 import { useLaneFullscreen } from "./lane";
 import PassLobby from "./PassLobby";
 import PassRun from "./PassRun";
@@ -31,7 +31,7 @@ export default function PassView({
     const { rootPath } = useFolders();
     const { lobby, run, runActive, enterPass, leaveRun, loaded } = usePass();
     const { pickingRef } = useTagPointer();
-    const { crown } = useKingOfHill();
+    const { pin } = usePin();
     // G: a file open in the file view over the run, as an inspection (as
     // over Compare): the run stays on screen, dimmed, and the current tile's
     // very player flies to the file view and back on closing.
@@ -58,10 +58,10 @@ export default function PassView({
 
     const toCompare = useCallback(
         (file: DbFile) => {
-            crown(file);
+            pin(file);
             setView("compare");
         },
-        [crown, setView],
+        [pin, setView],
     );
 
     // Closing: the file view's spot goes, so the player flies back to its

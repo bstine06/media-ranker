@@ -67,6 +67,11 @@ export class ScaleState {
         while (this.last.size > 400) this.last.delete(this.last.keys().next().value as number);
         this.changed();
     }
+    /** As it is now, for a set on its way out. */
+    frozen(): ScaleState {
+        const s = Object.assign(new ScaleState(), this, { listeners: new Set<() => void>(), appearMs: 0, ms: 0 });
+        return s;
+    }
     /** To the end of the glide, now. */
     settle(): void {
         this.ms = 0;
@@ -91,8 +96,8 @@ export function useRankScale(
     glideMs: number,
     appearMs: number,
     undone: React.MutableRefObject<boolean>,
-    /** Of three, the one picked as 1st: shown as if that were saved. */
-    first: number | null,
+    /** The ones dropped so far: shown as if that were saved. */
+    dropped: number[],
 ): ScaleState {
     const [state] = useState(() => new ScaleState());
     const key = pair ? pair.map((f) => f.id).join(",") : "";
@@ -100,8 +105,9 @@ export function useRankScale(
     const glide = useRef(glideMs);
     glide.current = glideMs;
     const seq = useRef(0);
-    const firstRef = useRef(first);
-    firstRef.current = first;
+    const droppedRef = useRef(dropped);
+    droppedRef.current = dropped;
+    const droppedKey = dropped.join(",");
     const loadRef = useRef<() => void>(() => {});
     useEffect(() => {
         const ids = key ? key.split(",").map(Number) : [];
@@ -112,9 +118,8 @@ export function useRankScale(
         }
         const load = (): void => {
             const n = ++seq.current;
-            const best = firstRef.current;
-            const preview = best !== null && !state.saving && ids.includes(best);
-            (preview ? window.api.previewFirst(best, ids) : window.api.getRankPlaces(ids))
+            const out = state.saving ? [] : droppedRef.current.filter((id) => ids.includes(id));
+            (out.length > 0 ? window.api.previewDrops(ids, out) : window.api.getRankPlaces(ids))
                 .then(({ total, places }) => {
                     if (n !== seq.current) return;
                     if (total < 2 || places.length !== ids.length) return state.clear();
@@ -135,15 +140,15 @@ export function useRankScale(
         load();
         return window.api.onRanksChanged(load);
     }, [state, key, on, undone]);
-    // The 1st picked, or taken back: the marks move at once.
-    const shownFirst = useRef(first);
+    // One dropped, or brought back: the marks move at once.
+    const shownDrops = useRef(droppedKey);
     useEffect(() => {
-        if (shownFirst.current === first) return;
-        shownFirst.current = first;
+        if (shownDrops.current === droppedKey) return;
+        shownDrops.current = droppedKey;
         if (state.saving) return;
         state.picking = true;
         loadRef.current();
-    }, [state, first]);
+    }, [state, droppedKey]);
     return state;
 }
 /** Half the drawing's width. */
@@ -163,17 +168,20 @@ export function RankScale({
     state,
     left,
     right,
+    line = true,
     style,
 }: {
     state: ScaleState;
     left: number | null;
     right: number | null;
+    /** Its line (off when another one is on the same spot). */
+    line?: boolean;
     style: React.CSSProperties;
 }): JSX.Element {
-    const sides = useRef({ left, right });
-    sides.current = { left, right };
+    const sides = useRef({ left, right, line });
+    sides.current = { left, right, line };
     const askRef = useRef<() => void>(() => {});
-    useLayoutEffect(() => askRef.current(), [left, right]);
+    useLayoutEffect(() => askRef.current(), [left, right, line]);
     const ref = useRef<HTMLCanvasElement>(null);
     useLayoutEffect(() => {
         const canvas = ref.current;
@@ -205,8 +213,10 @@ export function RankScale({
                 ctx.stroke();
             };
             // A soft dark edge, so it reads over bright pictures.
-            line(HALF, 0, HALF, h, "rgba(0,0,0,0.35)", 5);
-            line(HALF, 0, HALF, h, "rgba(255,255,255,0.35)");
+            if (sides.current.line) {
+                line(HALF, 0, HALF, h, "rgba(0,0,0,0.35)", 5);
+                line(HALF, 0, HALF, h, "rgba(255,255,255,0.35)");
+            }
 
             const appear = state.appearMs > 0 ? Math.min(1, (performance.now() - state.shownAt) / state.appearMs) : 1;
             state.now().forEach((p, i) => {

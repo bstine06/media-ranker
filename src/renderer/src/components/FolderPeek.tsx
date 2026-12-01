@@ -507,7 +507,7 @@ function PeekFile({
             }}
             onFileClick={(f) => showInFolder(rootPath, f.path)}
             onClose={onClose}
-            onCrown={onCompare}
+            onPin={onCompare}
             jumpTo={jumpTo}
             progress={progress}
             inspect={inspect}

@@ -404,3 +404,22 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] Three: the 1st rises, then the 2nd half as far, the next set pushes all
     three out the top; videos keep playing; G on a risen file and back
 [ ] Animations off: pictures don't move, marks jump. Pairs: as before
+
+
+16. COMPARE: DROPS, THE LENS, THE PIN (King of the Hill is gone)
+    (Items above about a king, a 1st pick, the rise or double taps no longer
+    apply.)
+[ ] Three: Space or a click drops the focused file. Left / right is pushed off
+    its side, the middle is covered; a dropped video stops
+[ ] Two: Space or a click picks. The numbers and A / D only move the lens
+[ ] Lens red: Space drops; white: Space picks
+[ ] Tab (and ⌘Z) brings the dropped one back, playing, with the lens on it
+[ ] After a drop: lens under the mouse, or on the neighbour when using keys;
+    the sound follows it
+[ ] Space or click twice fast: drops one, doesn't pick
+[ ] After a three: the two left go up as a page, the next three come in
+[ ] − / + : middle covered / uncovered; − after a drop leaves it at two
+[ ] ⌘Z after a three: all three back
+[ ] K pins: there every time, win or lose; K again lets go; pinned from
+    Browse, Sweep, Pass; a pinned file scored wrong moves where it belongs
+[ ] G on any of them, with one dropped too. Animations off: no motion

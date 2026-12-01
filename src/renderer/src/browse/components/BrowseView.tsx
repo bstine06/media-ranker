@@ -30,7 +30,7 @@ import { isEditable, setUndoOverride } from "@renderer/lib/undoOverride";
 import { useGuardedMove } from "@renderer/hooks/useGuardedMove";
 import { isTyping } from "@renderer/lib/keys";
 import ConfirmDialog from "@renderer/components/ConfirmDialog";
-import { useKingOfHill } from "@renderer/contexts/KingOfHillContext";
+import { usePin } from "@renderer/contexts/PinContext";
 
 // ─── BrowseView ───────────────────────────────────────────────────────────────
 
@@ -168,9 +168,9 @@ export default function BrowseView({
     // or the whole selection.
     const [deleting, setDeleting] = useState<DbFile[] | null>(null);
 
-    const { crown } = useKingOfHill();
-    const crownAndCompare = (file: DbFile) => {
-        crown(file);
+    const { pin } = usePin();
+    const pinAndCompare = (file: DbFile) => {
+        pin(file);
         setView("compare");
     };
 
@@ -966,7 +966,7 @@ export default function BrowseView({
                         : undefined
                 }
                 jumpTo={jumpTo}
-                onCrown={crownAndCompare}
+                onPin={pinAndCompare}
                 progress={{
                     index: browseScrollIndex + 1,
                     total: sortedFiles.length,
@@ -1263,7 +1263,7 @@ export default function BrowseView({
                                         file={file}
                                         rootPath={rootPath!}
                                         onClickTrash={() => setDeleting([file])}
-                                        onClickCrown={() => crownAndCompare(file)}
+                                        onClickPin={() => pinAndCompare(file)}
                                         onDragOut={() => handleDragOut(file)}
                                         previewOff={fileView != null}
                                     />

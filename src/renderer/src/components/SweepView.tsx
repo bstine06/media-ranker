@@ -3,7 +3,7 @@ import { DbFile, DbTag, DbTagWithCategory, View } from "@renderer/shared/types/t
 import { useFolders } from "@renderer/contexts/FolderContext";
 import { useTags } from "@renderer/contexts/TagsContext";
 import { useSettings } from "@renderer/contexts/SettingsContext";
-import { useKingOfHill } from "@renderer/contexts/KingOfHillContext";
+import { usePin } from "@renderer/contexts/PinContext";
 import { useFileTags } from "@renderer/hooks/useFileTags";
 import { claimSpaceAndTab, isTyping } from "@renderer/lib/keys";
 import {
@@ -51,7 +51,7 @@ import { filterKey, pruneFilter } from "@renderer/lib/tagFilters";
 //     click lets go.
 //   + / −  add a lane below / remove the bottom one (1 to 3 lanes; the
 //          pointer's lane is the one the keys act on)
-//   G  open in file view    R  rotate left    K  to Compare (king)
+//   G  open in file view    R  rotate left    K  pin in Compare
 //   X  hear every video on screen (mixed, no clipping) / just the pointer's
 //   F  full screen (Esc leaves it)
 //   H  hide the pointer and menus (the pointer does nothing until it's back)
@@ -85,7 +85,7 @@ export default function SweepView({
     const { openLobby } = usePass();
 
     const { tag, reroll, pickingRef, hidden } = useTagPointer();
-    const { crown } = useKingOfHill();
+    const { pin } = usePin();
 
     const sweepTagId = tag?.id ?? null;
     // G: a file open in the file view over the sweep, as an inspection (as
@@ -160,10 +160,10 @@ export default function SweepView({
 
     const toCompare = useCallback(
         (file: DbFile) => {
-            crown(file);
+            pin(file);
             setView("compare");
         },
-        [crown, setView],
+        [pin, setView],
     );
 
     // F: full screen (just the strip: no sidebar, no toolbar). It's the

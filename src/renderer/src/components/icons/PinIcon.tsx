@@ -1,4 +1,4 @@
-export function CrownIcon({ className }: { className?: string }) {
+export function PinIcon({ className }: { className?: string }) {
     return (
         <svg
             xmlns="http://www.w3.org/2000/svg"
@@ -7,8 +7,7 @@ export function CrownIcon({ className }: { className?: string }) {
             className={className}
             aria-hidden="true"
         >
-            <path d="M2.5 6.5 6.5 10 10 4l3.5 6 4-3.5-1.5 8.5h-12z" />
-            <rect x="4" y="16" width="12" height="1.75" rx="0.5" />
+            <path d="M6.5 2h7v1.5l-1 1V9l3 2.5V13h-4.75v4.5L10 19l-.75-1.5V13H4.5v-1.5l3-2.5V4.5l-1-1z" />
         </svg>
     );
 }

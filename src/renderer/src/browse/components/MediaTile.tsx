@@ -6,13 +6,13 @@ import { useHoverPreview } from "../hooks/useHoverPreview";
 import { TurnedImg } from "@renderer/lib/turn";
 import { FolderIcon } from "@renderer/components/icons/FolderIcon";
 import { TrashIcon } from "@renderer/components/icons/TrashIcon";
-import { CrownIcon } from "@renderer/components/icons/CrownIcon";
+import { PinIcon } from "@renderer/components/icons/PinIcon";
 
 export default function MediaTile({
     file,
     rootPath,
     onClickTrash,
-    onClickCrown,
+    onClickPin,
     onDragOut,
     previewOff = false,
 }: {
@@ -21,7 +21,7 @@ export default function MediaTile({
     file: DbFile;
     rootPath: string;
     onClickTrash: () => void;
-    onClickCrown?: () => void;
+    onClickPin?: () => void;
     /** Start the native drag; defaults to dragging just this file. */
     onDragOut?: () => void;
 }): JSX.Element {
@@ -97,16 +97,16 @@ export default function MediaTile({
                         >
                             <FolderIcon className="h-4 w-4" />
                         </button>
-                        {onClickCrown && (
+                        {onClickPin && (
                             <button
                                 onClick={(e) => {
                                     e.stopPropagation();
-                                    onClickCrown();
+                                    onClickPin();
                                 }}
                                 title="Keep on screen in Compare"
                                 className="mt-1 self-start rounded bg-white/10 px-1.5 py-0.5 text-xs text-white hover:bg-white/25 transition-colors"
                             >
-                                <CrownIcon className="h-4 w-4" />
+                                <PinIcon className="h-4 w-4" />
                             </button>
                         )}
                         <button

@@ -12,7 +12,7 @@ import { showInFolder } from "@renderer/lib/filesystem";
 import { MediaSlide } from "./MediaSlide";
 import { MediaSpot, playerSelector, useMediaScope, type TileShape } from "@renderer/media/MediaLayer";
 import ConfirmDialog from "./ConfirmDialog";
-import { CrownIcon } from "./icons/CrownIcon";
+import { PinIcon } from "./icons/PinIcon";
 import { TrashIcon } from "./icons/TrashIcon";
 import { useRotation } from "@renderer/hooks/useRotation";
 import { useLibraryRank, useRankedTotal } from "@renderer/contexts/RankContext";
@@ -53,7 +53,7 @@ export default function ScrollView({
     onClose,
     progress,
     onFileChange,
-    onCrown,
+    onPin,
     jumpTo = null,
     inspect,
 }: {
@@ -70,8 +70,8 @@ export default function ScrollView({
     onClose?: () => void;
     progress?: { index: number; total: number };
     onFileChange?: (file: DbFile) => void;
-    /** Send the current file to Compare and keep it on screen there. */
-    onCrown?: (file: DbFile) => void;
+    /** Pin the current file in Compare. */
+    onPin?: (file: DbFile) => void;
     /** Slide this file in (each new `n` once), e.g. a file an undo just
      *  brought back. */
     jumpTo?: { file: DbFile; dir: "up" | "down"; n: number } | null;
@@ -264,7 +264,7 @@ export default function ScrollView({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [jumpTo?.n]);
 
-    // R: rotate the file on screen left. K: send it to Compare as king.
+    // R: rotate the file on screen left. K: pin it in Compare.
     // (The rest of the keys: lib/keys.ts.)
     useEffect(() => {
         if (!active || !currentFile || editing) return;
@@ -273,14 +273,14 @@ export default function ScrollView({
             if (e.code === "KeyR") {
                 e.preventDefault();
                 rotateLeft();
-            } else if (e.code === "KeyK" && onCrown) {
+            } else if (e.code === "KeyK" && onPin) {
                 e.preventDefault();
-                onCrown(currentFile);
+                onPin(currentFile);
             }
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [active, onCrown, currentFile, rotateLeft, editing]);
+    }, [active, onPin, currentFile, rotateLeft, editing]);
 
     const handleDelete = async () => {
         if (!currentFile) return;
@@ -491,13 +491,13 @@ export default function ScrollView({
                             )}
                         </div>
                         <div className="flex items-center gap-0.5">
-                        {onCrown && (
+                        {onPin && (
                             <button
                                 className="rounded p-1.5 text-neutral-400 hover:text-neutral-100 hover:bg-neutral-800 transition-colors"
-                                title="Keep on screen in Compare (K)"
-                                onClick={() => onCrown(currentFile)}
+                                title="Pin in Compare (K)"
+                                onClick={() => onPin(currentFile)}
                             >
-                                <CrownIcon className="h-4 w-4" />
+                                <PinIcon className="h-4 w-4" />
                             </button>
                         )}
                         <button
