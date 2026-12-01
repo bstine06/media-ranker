@@ -377,3 +377,4 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] (Latest:) a losing video slows to a stop, its sound just fades (no pitch)
 [ ] (Latest:) the bar (1 px) shrinks as a tick (1 px) grows across it; one
     shape, no darker overlap
+[ ] Settings: "Compare: animate picks" on / off (instead of the slider)

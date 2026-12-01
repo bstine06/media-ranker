@@ -472,7 +472,7 @@ function SettingsModal({
         passFfFactor,
         setPassFfFactor,
         compareTransition,
-        setCompareTransition,
+        toggleCompareTransition,
     } = useSettings();
     // A confirm opened from inside handles its own Escape.
     const confirmOpen = useRef(false);
@@ -549,13 +549,10 @@ function SettingsModal({
                         on={sweepScrubHold}
                         onToggle={toggleSweepScrubHold}
                     />
-                    <SliderInput
-                        name="Compare: show each pick for"
-                        min={0}
-                        max={1000}
-                        value={compareTransition}
-                        unit=" ms"
-                        onChange={(ms) => setCompareTransition(Math.round(ms / 10) * 10)}
+                    <ToggleRow
+                        label="Compare: animate picks"
+                        on={compareTransition > 0}
+                        onToggle={toggleCompareTransition}
                     />
                     <SliderInput
                         name="Pass: hold 4 to fast-forward at"

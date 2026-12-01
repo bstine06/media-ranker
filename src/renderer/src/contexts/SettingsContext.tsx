@@ -38,9 +38,10 @@ interface Settings {
     toggleSweepSkipAnswered: () => void;
     /** Pass: how fast holding 4 plays the current video (2–10×). */
     passFfFactor: number;
-    /** Compare: how long a pick is shown before the next pair (ms; 0: not). */
+    /** Compare: how long a pick is shown before the next pair: on (800 ms)
+     *  or off (0: straight to the next pair). */
     compareTransition: number;
-    setCompareTransition: (ms: number) => void;
+    toggleCompareTransition: () => void;
     /** Compare (H): the scale, collections and labels show. */
     compareInfo: boolean;
     toggleCompareInfo: () => void;
@@ -120,8 +121,8 @@ const SettingsContext = createContext<Settings>({
     sweepSkipAnswered: true,
     toggleSweepSkipAnswered: () => {},
     passFfFactor: 2,
-    compareTransition: 300,
-    setCompareTransition: () => {},
+    compareTransition: 800,
+    toggleCompareTransition: () => {},
     compareInfo: true,
     toggleCompareInfo: () => {},
     setPassFfFactor: () => {},
@@ -230,7 +231,11 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     const toggleSweepAllAudio = useCallback(() => setSweepAllAudio((a) => !a), []);
     const [sweepSkipAnswered, setSweepSkipAnswered] = useState(() => savedBool("sweepSkipAnswered", true));
     const toggleSweepSkipAnswered = useCallback(() => setSweepSkipAnswered((a) => !a), []);
-    const [compareTransition, setCompareTransition] = useState(() => savedNum("compareTransition", 300, 0, 1000));
+    // (Any time saved by the slider it used to be counts as on.)
+    const [compareTransition, setCompareTransition] = useState(() =>
+        savedNum("compareTransition", 800, 0, 1000) > 0 ? 800 : 0,
+    );
+    const toggleCompareTransition = useCallback(() => setCompareTransition((ms) => (ms > 0 ? 0 : 800)), []);
     const [compareInfo, setCompareInfo] = useState(() => savedBool("compareInfo", true));
     const toggleCompareInfo = useCallback(() => setCompareInfo((i) => !i), []);
     const [passFfFactor, setPassFfFactor] = useState(() => savedNum("passFfFactor", 2, 2, 10));
@@ -418,7 +423,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
                 sweepSkipAnswered,
                 toggleSweepSkipAnswered,
                 compareTransition,
-                setCompareTransition,
+                toggleCompareTransition,
                 compareInfo,
                 toggleCompareInfo,
                 passFfFactor,
