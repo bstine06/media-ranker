@@ -122,8 +122,10 @@ export function useRankScale(
 }
 /** Half the drawing's width. */
 const HALF = 90;
-/** Room at the ends (the collection pills are beside the top one). */
-const PAD = 46;
+/** Full height: the ends just clear of the focus line at the top. (A number
+ *  there moves in so it isn't cut off.) */
+const PAD = 5;
+const LABEL_ROOM = 12;
 
 export function RankScale({ state }: { state: ScaleState }): JSX.Element {
     const ref = useRef<HTMLCanvasElement>(null);
@@ -158,7 +160,7 @@ export function RankScale({ state }: { state: ScaleState }): JSX.Element {
                 ctx.stroke();
             };
             // A soft dark edge, so it reads over bright pictures.
-            line(HALF, PAD, HALF, h - PAD, "rgba(0,0,0,0.35)", 5);
+            line(HALF, 0, HALF, h, "rgba(0,0,0,0.35)", 5);
             if (marksFor?.lens !== lens || marksFor.h !== inner) {
                 marksFor = { lens, h: inner, marks: rulerMarks(lens, inner) };
             }
@@ -167,7 +169,7 @@ export function RankScale({ state }: { state: ScaleState }): JSX.Element {
                 const r = 2 + m.size * 4;
                 line(HALF - r, y, HALF + r, y, `rgba(255,255,255,${0.14 + m.size * 0.2})`);
             }
-            line(HALF, PAD, HALF, h - PAD, "rgba(255,255,255,0.35)");
+            line(HALF, 0, HALF, h, "rgba(255,255,255,0.35)");
             for (const y of [PAD, h - PAD]) line(HALF - 5, y, HALF + 5, y, "rgba(255,255,255,0.45)");
 
             const appear = Math.min(1, (performance.now() - state.shownAt) / APPEAR_MS);
@@ -207,12 +209,13 @@ export function RankScale({ state }: { state: ScaleState }): JSX.Element {
                     ctx.textAlign = dir < 0 ? "right" : "left";
                     const w = ctx.measureText(text).width + 14;
                     const x = HALF + dir * 20;
+                    const ly = Math.max(LABEL_ROOM, Math.min(h - LABEL_ROOM, y));
                     ctx.fillStyle = "rgba(0,0,0,0.6)";
                     ctx.beginPath();
-                    ctx.roundRect(dir < 0 ? x - w : x, y - 9, w, 18, 9);
+                    ctx.roundRect(dir < 0 ? x - w : x, ly - 9, w, 18, 9);
                     ctx.fill();
                     ctx.fillStyle = "rgba(255,255,255,0.9)";
-                    ctx.fillText(text, x + dir * 7, y + 0.5);
+                    ctx.fillText(text, x + dir * 7, ly + 0.5);
                 }
                 ctx.globalAlpha = 1;
             });

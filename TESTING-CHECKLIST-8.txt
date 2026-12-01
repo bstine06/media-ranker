@@ -362,3 +362,5 @@ Tick each box as you go. Note anything odd next to the item.
     800 ms nothing is frozen. Bands are thin (3 px)
 [ ] Collection pills in the outer top corners (left one top left), crown
     and "Placing" label beside them
+[ ] The scale runs the full height; #1 and last: tick clear of the focus
+    line, numbers not cut off
