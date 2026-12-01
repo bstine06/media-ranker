@@ -1,7 +1,7 @@
 // Shared bits of the viewers' keyboard scheme. Every viewer (Compare,
 // Browse scroll, single file) uses the same keys:
-//   1 / 2 / 3  Compare: focus the left / middle / right file; with Tab
-//              held, pick it. The file view (Browse) and a pass: 1 / 3 are
+//   1 / 2 / 3  Compare: focus the left / middle / right file; again,
+//              pick it. The file view (Browse) and a pass: 1 / 3 are
 //              previous / next file
 //   ↓          Compare: pick the focused file (as Space)
 //   Q / ←      step back       E / →  step forward   (the focused video)
@@ -9,7 +9,7 @@
 //   R          rotate left     K      king (crown / Compare)
 // Space, Tab / Shift+Tab, T, ` and H belong to the tag pointer everywhere
 // it is (contexts/TagPointerContext). Compare has no pointer: there Space
-// picks the focused file, and Tab is held to pick with 1 / 2 / 3.
+// picks the focused file, and Tab does nothing.
 
 /** True while the user is typing somewhere keys should be left alone. A
  *  dropdown doesn't count: once picked from, keys go back to the viewer. */

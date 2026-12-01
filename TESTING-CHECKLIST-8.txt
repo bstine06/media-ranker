@@ -397,3 +397,5 @@ Tick each box as you go. Note anything odd next to the item.
     the transition a number only skips. ⌘Tab away and back: not stuck
 [ ] K: middle, left or right of three; two files until it ends; − + dimmed
 [ ] G on each of three and back; only the right one is heard
+[ ] (Instead of Tab:) 1 / 2 / 3 on the focused file picks it, again takes the
+    1st back; picking never moves the focus

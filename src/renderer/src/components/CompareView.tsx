@@ -94,7 +94,7 @@ export default function CompareView({
     const [loading, setLoading] = useState(true);
     const [comparing, setComparing] = useState(false);
     // Always one side focused: it has sound and gets V / Q / E (Tab switches).
-    // Starts on the left, then follows whichever side won the last round.
+    // Starts on the left; only 1 / 2 / 3 and the mouse move it.
     const [focusSide, setFocus] = useState<Side>("a");
     const focus: Side = focusSide === "m" && pair?.length !== 3 ? "a" : focusSide;
     // A side open in the file view, as an inspection: its very player flies
@@ -797,11 +797,10 @@ export default function CompareView({
         if (!losing) return;
         const onKey = (e: KeyboardEvent) => {
             if (!cutRef.current || isTyping()) return;
-            if (["Meta", "Control", "Alt", "Shift", "Tab"].includes(e.key) || e.repeat) return;
+            if (["Meta", "Control", "Alt", "Shift"].includes(e.key) || e.repeat) return;
             cutRef.current();
             if (e.metaKey || e.ctrlKey || e.altKey) return;
-            // (With Tab it would pick: not on files that aren't up yet.)
-            if (DIGIT_SIDES[e.code]) focusNext.current = tabHeld.current ? null : DIGIT_SIDES[e.code];
+            if (DIGIT_SIDES[e.code]) focusNext.current = DIGIT_SIDES[e.code];
             else if (!["Space", "ArrowDown", "KeyG", "KeyK", "KeyR"].includes(e.code)) return;
             e.preventDefault();
             e.stopImmediatePropagation();
@@ -809,27 +808,6 @@ export default function CompareView({
         window.addEventListener("keydown", onKey, true);
         return () => window.removeEventListener("keydown", onKey, true);
     }, [losing]);
-    // Tab held: 1 / 2 / 3 pick instead of focusing.
-    const tabHeld = useRef(false);
-    useEffect(() => {
-        if (!active) return;
-        const onKey = (e: KeyboardEvent) => {
-            if (e.code !== "Tab") return;
-            tabHeld.current = e.type === "keydown" && !e.metaKey && !e.ctrlKey && !e.altKey && !isTyping();
-        };
-        const off = () => {
-            tabHeld.current = false;
-        };
-        window.addEventListener("keydown", onKey, true);
-        window.addEventListener("keyup", onKey, true);
-        window.addEventListener("blur", off);
-        return () => {
-            off();
-            window.removeEventListener("keydown", onKey, true);
-            window.removeEventListener("keyup", onKey, true);
-            window.removeEventListener("blur", off);
-        };
-    }, [active]);
     /** The pick under way (an undo waits for it). */
     const pickDone = useRef<Promise<unknown>>(Promise.resolve());
 
@@ -876,7 +854,8 @@ export default function CompareView({
                 }
                 setFirst(null);
                 if (!(res && (await playReplay(pair, winner.id)))) await loadPair(nextKing);
-                setFocus(focusNext.current ?? winnerSide);
+                // The focus stays where it was.
+                if (focusNext.current) setFocus(focusNext.current);
             } finally {
                 focusNext.current = null;
                 setLosing(false);
@@ -901,10 +880,8 @@ export default function CompareView({
             const best = pair.find((f) => f.id === firstRef.current);
             if (!best) {
                 setFirst(file.id);
-                setFocus((f) => (f !== side ? f : side === "m" ? "a" : "m"));
             } else if (best.id === file.id) {
                 setFirst(null);
-                setFocus(side);
             } else {
                 go([best, file, ...pair.filter((f) => f.id !== best.id && f.id !== file.id)]);
             }
@@ -1101,8 +1078,7 @@ export default function CompareView({
     const keysEnabled = active && !inspecting;
 
     // No tag pointer in Compare (it's for scoring; tagging is Sweep's, Pass's
-    // and the file view's). Its keys here: Space picks, holding Tab makes
-    // 1 / 2 / 3 pick.
+    // and the file view's). Its keys here: Space picks, Tab does nothing.
 
     useEffect(() => {
         if (!keysEnabled) return;
@@ -1118,11 +1094,11 @@ export default function CompareView({
                 case "Digit1":
                 case "Digit2":
                 case "Digit3": {
-                    // 1 / 2 / 3: left / middle / right. With Tab held, picks it.
+                    // 1 / 2 / 3: focuses left / middle / right; again, picks it.
                     e.preventDefault();
                     const side = DIGIT_SIDES[e.code];
                     if (e.repeat || !fileAt(pair, side)) return;
-                    if (tabHeld.current) pickKey(side);
+                    if (focus === side) pickKey(side);
                     else setFocus(side);
                     break;
                 }
@@ -1379,7 +1355,7 @@ export default function CompareView({
                     <span className="order-2 px-0.5 tabular-nums">{king ? 2 : compareCount} files</span>
                 </div>
                 <span className="ml-auto truncate">
-                    {three ? "1 / 2 / 3" : "1 / 3"} focus · Space pick · Tab + {three ? "1 / 2 / 3" : "1 / 3"} pick · K keep on screen · G file view · R rotate · X audio · H hide info · F full screen
+                    {three ? "1 / 2 / 3" : "1 / 3"} focus, again pick · Space pick · K keep on screen · G file view · R rotate · X audio · H hide info · F full screen
                 </span>
             </div>
         </div>
