@@ -475,3 +475,7 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] W A S D move the lens one file, stopping at the edges; holding keeps going
 [ ] Space marks / unmarks / drops / picks; moving never does anything
 [ ] The mouse and the keys mixed
+
+
+22. COMPARE: 2 OR 3 ONLY (17, 18 and 20 are gone, and W / S in 21)
+[ ] − / + : 2 or 3. A / D move the lens. A 3 works as in 16

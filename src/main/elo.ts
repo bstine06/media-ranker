@@ -3,16 +3,12 @@ import type { DbFile } from "./db";
 import { filterSql, type FilterNode } from "./tagFilter";
 import { getRankPlaces, isUnsettled, lastCompared, outsideOf, picksChanged, scorePick, tryPicks, unsureOf } from "./scores";
 
-/** Of a set, the best this many are in order. The rest are tied: each lost
- *  to all of these, and nothing is said between them. */
-const ORDERED = 4;
 /** What each result of an ordered set counts for: together, what the order
  *  tells (log2 of how many there are), against one bit for a single pick. */
 const weightOf = (n: number): number => {
-    const k = Math.min(n, ORDERED);
     let bits = 0;
-    for (let i = n - k + 1; i <= n; i++) bits += Math.log2(i);
-    return bits / ((k * (k - 1)) / 2 + k * (n - k));
+    for (let i = 2; i <= n; i++) bits += Math.log2(i);
+    return bits / ((n * (n - 1)) / 2);
 };
 
 /**
@@ -29,7 +25,7 @@ export function recordPick(order: number[], domainPath: string): DbFile[] | null
     try {
         db.transaction(() => {
             for (let i = 0; i < order.length; i++) {
-                for (let j = i + 1; j < order.length && i < ORDERED; j++) {
+                for (let j = i + 1; j < order.length; j++) {
                     const s = scorePick(order[i], order[j], weight);
                     updateEloScores(order[i], order[j], s.winner, s.loser, s.outside, weight, domainPath);
                 }
@@ -47,8 +43,7 @@ export function recordPick(order: number[], domainPath: string): DbFile[] | null
 export function previewDrops(ids: number[], dropped: number[], show: number[]): ReturnType<typeof getRankPlaces> {
     const weight = weightOf(ids.length);
     return tryPicks(() => {
-        const tied = dropped.slice(0, Math.max(0, ids.length - ORDERED));
-        let left = ids.filter((id) => !tied.includes(id));
+        let left = ids;
         for (const id of dropped) {
             left = left.filter((x) => x !== id);
             for (const other of left) {
@@ -149,11 +144,9 @@ function pickOpponent(
     others: DbFile[],
     { unsettled, avoid }: PickOptions,
     beside: DbFile[] = [file],
-    size = 2,
 ): DbFile {
     let from = without(others, new Set(avoid));
-    // (In a bigger set, up to half are new.)
-    if (beside.filter(isNew).length >= Math.max(1, size >> 1)) from = comparedOf(from);
+    if (beside.some(isNew)) from = comparedOf(from);
     if (unsettled) {
         if (isUnsettled(file, from)) {
             // Files from other collections say where it belongs.
@@ -226,7 +219,7 @@ function fill(set: DbFile[], files: DbFile[], size: number, options: PickOptions
     while (set.length < size) {
         const others = files.filter((f) => !set.some((s) => s.id === f.id));
         if (others.length === 0) return;
-        set.push(pickOpponent(set[0], others, options, set, size));
+        set.push(pickOpponent(set[0], others, options, set));
     }
 }
 
