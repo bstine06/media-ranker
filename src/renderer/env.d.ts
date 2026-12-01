@@ -286,6 +286,11 @@ declare global {
                 recentIds: number[],
                 unsettled: boolean,
             ) => Promise<DbFile[] | null>;
+            /** Where three files would be with one picked as 1st (nothing is saved). */
+            previewFirst: (
+                first: number,
+                ids: number[],
+            ) => Promise<{ total: number; places: import("./src/shared/types/types").RankPlace[] }>;
             /** A pick, best first. Returns the files as they are now, in that order. */
             recordPick: (order: number[]) => Promise<DbFile[] | null>;
             getChallenger: (

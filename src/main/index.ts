@@ -115,6 +115,7 @@ import {
     existsSync,
 } from "fs";
 import {
+    previewFirst,
     recordPick,
     getChallenger,
     refitSet,
@@ -1570,6 +1571,7 @@ function registerIpcHandlers(): void {
         },
     );
 
+    ipcMain.handle("preview-first", (_event, first: number, ids: number[]) => previewFirst(first, ids));
     ipcMain.handle("record-pick", (_event, order: number[]) =>
         ranksChanged(
             record(

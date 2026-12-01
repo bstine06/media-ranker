@@ -32,6 +32,8 @@ export class ScaleState {
     last = new Map<number, Pos>();
     /** The next change is a pick's (it takes the transition's time). */
     picking = false;
+    /** A pick is being saved: the places as they are, no preview. */
+    saving = false;
     listeners = new Set<() => void>();
 
     now(): Pos[] {
@@ -89,6 +91,8 @@ export function useRankScale(
     glideMs: number,
     appearMs: number,
     undone: React.MutableRefObject<boolean>,
+    /** Of three, the one picked as 1st: shown as if that were saved. */
+    first: number | null,
 ): ScaleState {
     const [state] = useState(() => new ScaleState());
     const key = pair ? pair.map((f) => f.id).join(",") : "";
@@ -96,6 +100,9 @@ export function useRankScale(
     const glide = useRef(glideMs);
     glide.current = glideMs;
     const seq = useRef(0);
+    const firstRef = useRef(first);
+    firstRef.current = first;
+    const loadRef = useRef<() => void>(() => {});
     useEffect(() => {
         const ids = key ? key.split(",").map(Number) : [];
         if (!on || ids.length < 2) {
@@ -105,8 +112,9 @@ export function useRankScale(
         }
         const load = (): void => {
             const n = ++seq.current;
-            window.api
-                .getRankPlaces(ids)
+            const best = firstRef.current;
+            const preview = best !== null && !state.saving && ids.includes(best);
+            (preview ? window.api.previewFirst(best, ids) : window.api.getRankPlaces(ids))
                 .then(({ total, places }) => {
                     if (n !== seq.current) return;
                     if (total < 2 || places.length !== ids.length) return state.clear();
@@ -123,9 +131,19 @@ export function useRankScale(
                 })
                 .catch(() => {});
         };
+        loadRef.current = load;
         load();
         return window.api.onRanksChanged(load);
     }, [state, key, on, undone]);
+    // The 1st picked, or taken back: the marks move at once.
+    const shownFirst = useRef(first);
+    useEffect(() => {
+        if (shownFirst.current === first) return;
+        shownFirst.current = first;
+        if (state.saving) return;
+        state.picking = true;
+        loadRef.current();
+    }, [state, first]);
     return state;
 }
 /** Half the drawing's width. */

@@ -399,3 +399,8 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] G on each of three and back; only the right one is heard
 [ ] (Instead of Tab:) 1 / 2 / 3 on the focused file picks it, again takes the
     1st back; picking never moves the focus
+[ ] Three: on the 1st pick its marks rise and the others' slip; taken back,
+    they glide home. No label, no blur, nothing stops
+[ ] Three: the 1st rises, then the 2nd half as far, the next set pushes all
+    three out the top; videos keep playing; G on a risen file and back
+[ ] Animations off: pictures don't move, marks jump. Pairs: as before

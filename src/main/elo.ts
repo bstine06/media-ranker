@@ -1,7 +1,7 @@
 import { getDb, folderScopeSql, updateEloScores } from "./db";
 import type { DbFile } from "./db";
 import { filterSql, type FilterNode } from "./tagFilter";
-import { isUnsettled, lastCompared, outsideOf, picksChanged, scorePick, unsureOf } from "./scores";
+import { getRankPlaces, isUnsettled, lastCompared, outsideOf, picksChanged, scorePick, tryPicks, unsureOf } from "./scores";
 
 /** What each of the three results of an ordered three counts for: together,
  *  what an ordering tells (log2 of 6 bits, against 3 for three picks). */
@@ -32,6 +32,19 @@ export function recordPick(order: number[], domainPath: string): DbFile[] | null
         throw err;
     }
     return now();
+}
+
+/** Where three files would be in the ranking with one picked as 1st (it beats
+ *  both others; their own order is still open). Nothing is saved. */
+export function previewFirst(first: number, ids: number[]): ReturnType<typeof getRankPlaces> {
+    const others = ids.filter((id) => id !== first);
+    return tryPicks(() => {
+        for (const id of others) {
+            const s = scorePick(first, id, THREE_WEIGHT);
+            updateEloScores(first, id, s.winner, s.loser, s.outside, THREE_WEIGHT, "");
+        }
+        return getRankPlaces(ids);
+    });
 }
 
 export function getFilteredFiles(

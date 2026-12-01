@@ -61,6 +61,9 @@ const PICK_LOCKOUT_MS = 175;
  *  blurring while the ticks glide, the rest for the next pair coming in. */
 const SHOW_SHARE = 0.7;
 const LOSE_BLUR = 4;
+/** Three: the 1st rises this much of the height, the 2nd half of it. */
+const RISE = 6;
+const RISE_MS = 260;
 
 // The info bar slides in when the cursor is within this many px of a card's top.
 
@@ -234,6 +237,8 @@ export default function CompareView({
         firstRef.current = id;
         setFirstState(id);
     };
+    /** … and, while the set's result shows, the 2nd. */
+    const [second, setSecond] = useState<number | null>(null);
     // A file taken off the screen before it was picked (3 → 2, or a king
     // crowned): it comes back with 2 → 3, or with the next pick.
     const heldRef = useRef<DbFile | null>(null);
@@ -468,6 +473,7 @@ export default function CompareView({
     useLayoutEffect(() => {
         firstRef.current = null;
         setFirstState(null);
+        setSecond(null);
         const p = pairRef.current;
         if (p?.some((f) => f.id === heldRef.current?.id)) heldRef.current = null;
     }, [idsKey]);
@@ -707,10 +713,10 @@ export default function CompareView({
     };
 
     // ── Showing a pick ──────────────────────────────────────────────────────
-    // The losers blur (a video stops) while the ticks glide; the
+    // In a pair, the loser blurs (a video stops) while the ticks glide; the
     // winner stays as it is, until the next pair pushes both out. Any key cuts it short (see below).
     const undoneRef = useRef(false);
-    const scale = useRankScale(pair, compareInfo && showLibraryRank, compareTransition * SHOW_SHARE, compareTransition * (1 - SHOW_SHARE), undoneRef);
+    const scale = useRankScale(pair, compareInfo && showLibraryRank, compareTransition * SHOW_SHARE, compareTransition * (1 - SHOW_SHARE), undoneRef, first);
     const [losing, setLosing] = useState(false);
     const cutRef = useRef<(() => void) | null>(null);
     /** 1 / 3 pressed meanwhile: the focus for the next pair. */
@@ -728,6 +734,27 @@ export default function CompareView({
         });
         while (faded.current.length > 6) faded.current.shift();
     }, [pair]);
+    // Three: the files rise as they're placed. On their players, by
+    // `translate` (the push out is a `transform`: it goes on from there).
+    useLayoutEffect(() => {
+        for (const f of pair ?? []) {
+            const el = sideRoot(sideIn(pair!, f.id)) as HTMLElement | null;
+            if (!el) continue;
+            const rise =
+                compareTransition === 0 || pair!.length !== 3 || inspect?.file.id === f.id
+                    ? 0
+                    : f.id === first
+                      ? RISE
+                      : f.id === second
+                        ? RISE / 2
+                        : 0;
+            const to = rise ? `0 -${rise}%` : "";
+            if (el.style.translate === to || (!to && !el.style.translate)) continue;
+            el.style.transition = compareTransition > 0 ? `translate ${RISE_MS}ms cubic-bezier(0.22, 0.8, 0.3, 1)` : "";
+            el.style.translate = to || "0 0";
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [pair, first, second, compareTransition, inspect?.file.id]);
     // The next pair's new files slide in from the bottom. Only the pair a
     // pick leads to; read as it's drawn, then done with.
     const enterRef = useRef<{ ms: number; before: number[] } | null>(null);
@@ -829,6 +856,7 @@ export default function CompareView({
                 held: heldRef.current,
             };
             try {
+                scale.saving = true;
                 const res = await window.api.recordPick(order.map((f) => f.id));
                 if (res) undoStackRef.current = [...undoStackRef.current, undo].slice(-UNDO_LIMIT);
 
@@ -849,14 +877,18 @@ export default function CompareView({
                 }
 
                 if (res) {
-                    await showPick(order.slice(1).map((f) => sideIn(pair, f.id)));
+                    // Three are put in order: nobody loses.
+                    if (order.length === 3) setSecond(order[1].id);
+                    await showPick(order.length === 3 ? [] : [sideIn(pair, loser.id)]);
                     enterNext();
                 }
-                setFirst(null);
                 if (!(res && (await playReplay(pair, winner.id)))) await loadPair(nextKing);
                 // The focus stays where it was.
                 if (focusNext.current) setFocus(focusNext.current);
             } finally {
+                scale.saving = false;
+                setFirst(null);
+                setSecond(null);
                 focusNext.current = null;
                 setLosing(false);
                 setComparing(false);
@@ -1241,7 +1273,6 @@ export default function CompareView({
             hudLifted={!!inspect}
             liftFade={liftFade}
             info={compareInfo}
-            isFirst={first === file.id}
             enter={enterOf(file)}
             rotateRef={rotates[side]}
             onFocus={() => setFocus(side)}
@@ -1396,10 +1427,7 @@ function CompareCard({
     liftFade,
     enter,
     info,
-    isFirst,
 }: {
-    /** Of three, picked as 1st. */
-    isFirst: boolean;
     /** A file view is up over Compare: the player flies home when it
      *  comes back. */
     hudLifted: boolean;
@@ -1451,7 +1479,6 @@ function CompareCard({
             focused={focused && !disabled}
             collection={file.path.includes("/") ? file.path.split("/")[0] : ""}
             info={info}
-            isFirst={isFirst}
             isKing={isKing}
             streak={streak}
             onUncrown={onUncrown}
@@ -1507,12 +1534,10 @@ function CardTop({
     focused,
     collection,
     info,
-    isFirst,
     isKing,
     streak,
     onUncrown,
 }: {
-    isFirst: boolean;
     focused: boolean;
     side: Side;
     /** The file's collection ("" = Unsorted). */
@@ -1528,16 +1553,13 @@ function CardTop({
             <div
                 className={`pointer-events-none absolute inset-x-0 top-0 z-30 h-0.5 bg-white/80 transition-opacity duration-100 ${focused ? "opacity-100" : "opacity-0"}`}
             />
-            {(info || isFirst) && (
+            {info && (
             <div
                 // Outer corner on each side (the left one mirrored).
                 className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center gap-1 px-2 pt-2 ${side === "a" ? "flex-row-reverse" : ""} ${side === "m" ? "justify-center" : "justify-end"}`}
             >
-                {isFirst && (
-                    <span className="rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-black">1st</span>
-                )}
                 {/* The king's crown, with its streak (wins in a row). */}
-                {info && isKing && (
+                {isKing && (
                     <button
                         className="pointer-events-auto flex items-center gap-1 rounded-md p-1.5 text-amber-300 drop-shadow transition-colors hover:text-amber-200"
                         title={streak > 0 ? `${streak} in a row. Stop keeping on screen (K)` : "Stop keeping on screen (K)"}
@@ -1550,7 +1572,7 @@ function CardTop({
                         {streak > 0 && <span className="text-xs font-medium tabular-nums">×{streak}</span>}
                     </button>
                 )}
-                {info && <CollectionChip key={collection} path={collection} />}
+                <CollectionChip key={collection} path={collection} />
             </div>
             )}
         </div>

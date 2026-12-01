@@ -511,6 +511,8 @@ const api = {
         unsettled: boolean,
     ): Promise<unknown[] | null> => ipcRenderer.invoke("refit-set", ids, from, fixed, recentIds, unsettled),
 
+    previewFirst: (first: number, ids: number[]) => ipcRenderer.invoke("preview-first", first, ids),
+
     recordPick: (order: number[]): Promise<unknown[] | null> => ipcRenderer.invoke("record-pick", order),
 
     getChallenger: (
