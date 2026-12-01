@@ -809,12 +809,16 @@ export default function CompareView({
             setOut(ids, [...removedRef.current, ...away]);
             if (p.length - ids.length === 2) pairSince.current = performance.now();
             prefetch(p);
-        } else if (removedRef.current.length > 0 && n >= p.length) {
-            const back = removedRef.current;
+        } else if (removedRef.current.length > 0 && n > now.length) {
+            // As many as that takes, the last ones taken away first.
+            const back = removedRef.current.slice(-(n - now.length));
             heldRef.current = heldRef.current.filter((f) => !back.includes(f.id));
             startMoving();
             setUnder(back);
-            setOut(outRef.current.filter((id) => !back.includes(id)), []);
+            setOut(
+                outRef.current.filter((id) => !back.includes(id)),
+                removedRef.current.filter((id) => !back.includes(id)),
+            );
             prefetch(p);
         } else if (n > now.length && outRef.current.length === 0) {
             setComparing(true);
