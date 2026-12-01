@@ -1,23 +1,27 @@
 import { createContext, useCallback, useContext, useState } from "react";
 import type { DbFile, View } from "@renderer/shared/types/types";
 
-/** Placement matches each new file gets: it stays on screen in Compare
- *  until it has this many comparisons (main/placement.ts). */
+/** One file's placement ends once its score settles, or after this many
+ *  matches (a file that's already settled gets them all). */
 export const PLACEMENT_MATCHES = 10;
+
+/** A file taking part in a collection's placement is given up on after this
+ *  many matches in one go (it may keep contradicting itself). */
+export const PLACEMENT_GIVE_UP = 25;
 
 /**
  * Placement run in Compare, against the whole library, then back to
  * `returnTo`:
- * - "folder": a collection's files that still need placement (Browse's
- *   "Place N new").
- * - "file": one file gets PLACEMENT_MATCHES fresh matches, however many
- *   comparisons it already has (the single file view's Place button).
+ * - "folder": a collection's unsettled files, taking turns, until they
+ *   settle (Browse's "Place N unsettled").
+ * - "file": one file, until it settles or has had PLACEMENT_MATCHES (the
+ *   file view's Place button).
  */
 export type PlacementSession =
     | {
           kind: "folder";
           folder: string;
-          /** Files needing placement when it started, for the "N placed" message. */
+          /** Unsettled files when it started, for the "N placed" message. */
           total: number;
           returnTo: View;
       }

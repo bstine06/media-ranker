@@ -24,8 +24,27 @@ const PRIOR = 1 / (PRIOR_SD * PRIOR_SD);
 const CLOSE_PICK = (C * C) / 4;
 /** Less sure than this (points): unsettled. About 8 close picks settle it. */
 const UNSETTLED_SD = 120;
+/** And it takes about 5 picks against other collections (a file's nth
+ *  newest pick counts ½^(n / HALF_LIFE)): a set that has only faced itself
+ *  says nothing about where it belongs in the library. */
+const OUTSIDE_PICKS = 4.5;
 
-export const isUnsettled = (f: DbFile): boolean => f.score_sd == null || f.score_sd > UNSETTLED_SD;
+const sdSettled = (f: DbFile): boolean => f.score_sd != null && f.score_sd <= UNSETTLED_SD;
+/** Among `others`: with none from other collections, it can't face any, so
+ *  only how sure the score is counts. */
+export function isUnsettled(f: DbFile, others?: DbFile[] | Outside): boolean {
+    if (f.settled) return false;
+    if (!others) return true;
+    const outside = Array.isArray(others) ? outsideOf(others) : others;
+    return outside(f) ? true : !sdSettled(f);
+}
+/** Whether these include a file from another collection than the one asked
+ *  about (for a file in none, any). */
+export type Outside = (f: DbFile) => boolean;
+export function outsideOf(files: DbFile[]): Outside {
+    const folders = new Set(files.map((f) => f.folder_id ?? null));
+    return (f) => f.folder_id == null || folders.size > 1 || (folders.size === 1 && !folders.has(f.folder_id));
+}
 export const unsureOf = (f: DbFile): number => f.score_sd ?? PRIOR_SD;
 
 // ── The picks ───────────────────────────────────────────────────────────────
@@ -82,6 +101,9 @@ interface FileRow {
     id: number;
     elo_score: number;
     score_sd: number | null;
+    settled: number;
+    folder_id: number | null;
+    status: string;
     comparison_count: number;
     old_elo: number | null;
     old_count: number | null;
@@ -102,7 +124,7 @@ interface Model {
     baseInfo: Float64Array;
 }
 
-const FILE_COLS = "id, elo_score, score_sd, comparison_count, old_elo, old_count, base_missing";
+const FILE_COLS = "id, elo_score, score_sd, settled, folder_id, status, comparison_count, old_elo, old_count, base_missing";
 
 function buildModel(h: History, files: FileRow[]): Model {
     const ids = files.map((f) => f.id);
@@ -185,11 +207,20 @@ async function fit(m: Model, keepGoing: () => boolean): Promise<boolean> {
 
 /** How unsure each score is: from how much its picks tell, and doubled when
  *  its latest ones say otherwise than the score does (taste may have
- *  changed). */
-function unsureness(m: Model): Float64Array {
+ *  changed). Settled: sure enough, and picked enough against other
+ *  collections (unless there are none). */
+function assess(
+    m: Model,
+    files: FileRow[],
+    perFolder: Map<number | null, number>,
+): { sd: Float64Array; settled: Uint8Array } {
+    let total = 0;
+    for (const n of perFolder.values()) total += n;
     const size = m.ids.length;
     const info = new Float64Array(size);
     for (let i = 0; i < size; i++) info[i] = PRIOR + m.baseInfo[i];
+    const own = new Int32Array(size);
+    const outside = new Float64Array(size);
     const recent = new Int32Array(size);
     const off = new Float64Array(size);
     const spread = new Float64Array(size);
@@ -200,6 +231,15 @@ function unsureness(m: Model): Float64Array {
         const v = p * (1 - p);
         info[a] += m.weight[k] * C * C * v;
         info[b] += m.weight[k] * C * C * v;
+        // (A file removed since: whose collection isn't known doesn't count.)
+        const fa = files[a];
+        const fb = files[b];
+        if (fa && fb && (fa.folder_id !== fb.folder_id || fa.folder_id === null)) {
+            outside[a] += Math.pow(0.5, own[a] / HALF_LIFE);
+            outside[b] += Math.pow(0.5, own[b] / HALF_LIFE);
+        }
+        own[a]++;
+        own[b]++;
         if (recent[a] < 10) {
             recent[a]++;
             off[a] += 1 - p;
@@ -212,11 +252,24 @@ function unsureness(m: Model): Float64Array {
         }
     }
     const sd = new Float64Array(size);
+    const settled = new Uint8Array(size);
     for (let i = 0; i < size; i++) {
         const surprised = recent[i] >= 5 && Math.abs(off[i]) > 2 * Math.sqrt(spread[i]);
         sd[i] = Math.sqrt(1 / info[i]) * (surprised ? 2 : 1);
+        const f = files[i];
+        if (!f || sd[i] > UNSETTLED_SD) continue;
+        const canFace = f.folder_id === null || total > (perFolder.get(f.folder_id) ?? 0);
+        if (!canFace || outside[i] >= OUTSIDE_PICKS) settled[i] = 1;
     }
-    return sd;
+    return { sd, settled };
+}
+
+/** How many files each collection has (null: none). */
+function countFolders(db: Database.Database): Map<number | null, number> {
+    const rows = db
+        .prepare(`SELECT folder_id, COUNT(*) AS n FROM files WHERE status = 'active' GROUP BY folder_id`)
+        .all() as { folder_id: number | null; n: number }[];
+    return new Map(rows.map((r) => [r.folder_id, r.n]));
 }
 
 // ── Refitting ───────────────────────────────────────────────────────────────
@@ -259,8 +312,8 @@ export async function refitScores(): Promise<void> {
         const m = buildModel(h, files);
         const ok = await fit(m, () => h.db.open && epoch === started && getDb() === h.db);
         if (!ok || !h.db.open) return;
-        const sd = unsureness(m);
-        const set = h.db.prepare(`UPDATE files SET elo_score = ?, score_sd = ? WHERE id = ?`);
+        const { sd, settled } = assess(m, files, countFolders(h.db));
+        const set = h.db.prepare(`UPDATE files SET elo_score = ?, score_sd = ?, settled = ? WHERE id = ?`);
         let changed = false;
         h.db.transaction(() => {
             files.forEach((f, i) => {
@@ -268,13 +321,15 @@ export async function refitScores(): Promise<void> {
                 const score = 1000 + m.x[i];
                 const known = h.last.has(f.id) || m.baseInfo[i] > 0;
                 const nextSd = known ? sd[i] : null;
+                const nextSettled = known ? settled[i] : 0;
                 if (
+                    nextSettled === f.settled &&
                     Math.abs(score - f.elo_score) < 0.05 &&
                     (nextSd === null) === (f.score_sd === null) &&
                     Math.abs((nextSd ?? 0) - (f.score_sd ?? 0)) < 0.05
                 )
                     return;
-                set.run(known ? score : 1000, nextSd, f.id);
+                set.run(known ? score : 1000, nextSd, nextSettled, f.id);
                 changed = true;
             });
         })();
@@ -290,7 +345,12 @@ export async function refitScores(): Promise<void> {
 
 /** A pick just written down: its two files' scores at once, from all their
  *  picks with everything else as it is (the refit follows). */
-export function scorePick(winnerId: number, loserId: number): { winner: number; loser: number } {
+export interface PickScore {
+    score: number;
+    sd: number;
+    settled: number;
+}
+export function scorePick(winnerId: number, loserId: number): { winner: PickScore; loser: PickScore } {
     const h = picks();
     add(h, winnerId, loserId);
     const ids = new Set([winnerId, loserId]);
@@ -318,6 +378,10 @@ export function scorePick(winnerId: number, loserId: number): { winner: number; 
             weights.push(Math.pow(0.5, (nw + nl) / 2 / HALF_LIFE));
         }
     }
+    // (Collected newest first; in order, as everywhere.)
+    part.winners.reverse();
+    part.losers.reverse();
+    weights.reverse();
     const m = buildModel(part, files);
     m.weight.set(weights);
     const two = [m.index.get(winnerId)!, m.index.get(loserId)!];
@@ -340,5 +404,7 @@ export function scorePick(winnerId: number, loserId: number): { winner: number; 
     }
     for (const id of [winnerId, loserId]) touched.add(id);
     scheduleRefit();
-    return { winner: 1000 + m.x[two[0]], loser: 1000 + m.x[two[1]] };
+    const { sd, settled } = assess(m, files, countFolders(h.db));
+    const of = (i: number): PickScore => ({ score: 1000 + m.x[i], sd: sd[i], settled: settled[i] });
+    return { winner: of(two[0]), loser: of(two[1]) };
 }

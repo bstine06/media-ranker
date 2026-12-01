@@ -425,23 +425,10 @@ declare global {
             /** Edit ▸ Undo / Redo (⌘Z, ⇧⌘Z) from the app menu. */
             onHistoryKey: (callback: (action: "undo" | "redo") => void) => () => void;
             deleteMissingFiles: () => Promise<number>;
-            getPlacementCandidate: (
-                laneA: PoolFilter,
-                laneB: PoolFilter,
-                matches: number,
-                opponentPool?: PoolFilter,
-            ) => Promise<{ file: DbFile; side: "a" | "b" } | null>;
-            countPlacementCandidates: (
-                laneA: PoolFilter,
-                laneB: PoolFilter,
-                matches: number,
-            ) => Promise<number>;
-            getPlacementOpponent: (
-                fileId: number,
-                pool: PoolFilter,
-                matches: number,
-                recentIds: number[],
-            ) => Promise<DbFile | null>;
+            /** A collection's next unsettled file to place. */
+            getPlacementCandidate: (folder: string, skipIds: number[]) => Promise<DbFile | null>;
+            countPlacementCandidates: (folder: string) => Promise<number>;
+            getPlacementOpponent: (fileId: number, recentIds: number[]) => Promise<DbFile | null>;
             recordPlacement: (
                 placingId: number,
                 opponentId: number,

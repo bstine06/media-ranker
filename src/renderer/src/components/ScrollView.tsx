@@ -507,7 +507,7 @@ export default function ScrollView({
                         {onPlace && (
                             <button
                                 className="rounded p-1.5 text-neutral-400 hover:text-neutral-100 hover:bg-neutral-800 transition-colors"
-                                title={`Place: ${PLACEMENT_MATCHES} matches against the library to set its rank`}
+                                title={`Place: up to ${PLACEMENT_MATCHES} matches against the library to settle its rank`}
                                 onClick={() => onPlace(currentFile)}
                             >
                                 <svg

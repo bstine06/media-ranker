@@ -1593,36 +1593,12 @@ function registerIpcHandlers(): void {
     );
 
     // Placement (see placement.ts).
-    ipcMain.handle(
-        "placement:candidate",
-        (
-            _event,
-            laneA: PoolFilter,
-            laneB: PoolFilter,
-            matches: number,
-            opponentPool?: PoolFilter,
-        ) =>
-            getPlacementCandidate(
-                pool(laneA),
-                pool(laneB),
-                matches,
-                opponentPool && pool(opponentPool),
-            ),
+    ipcMain.handle("placement:candidate", (_event, folder: string, skipIds: number[]) =>
+        getPlacementCandidate(folder, skipIds),
     );
-    ipcMain.handle(
-        "placement:count",
-        (_event, laneA: PoolFilter, laneB: PoolFilter, matches: number) =>
-            countPlacementCandidates(pool(laneA), pool(laneB), matches),
-    );
-    ipcMain.handle(
-        "placement:opponent",
-        (
-            _event,
-            fileId: number,
-            p: PoolFilter,
-            matches: number,
-            recentIds: number[],
-        ) => getPlacementOpponent(fileId, pool(p), matches, recentIds),
+    ipcMain.handle("placement:count", (_event, folder: string) => countPlacementCandidates(folder));
+    ipcMain.handle("placement:opponent", (_event, fileId: number, recentIds: number[]) =>
+        getPlacementOpponent(fileId, recentIds),
     );
     ipcMain.handle(
         "placement:record",

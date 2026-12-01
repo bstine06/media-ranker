@@ -1,7 +1,7 @@
 import { getDb, folderScopeSql, updateEloScores } from "./db";
 import type { DbFile } from "./db";
 import { filterSql, type FilterNode } from "./tagFilter";
-import { isUnsettled, lastCompared, picksChanged, scorePick, unsureOf } from "./scores";
+import { isUnsettled, lastCompared, outsideOf, picksChanged, scorePick, unsureOf } from "./scores";
 
 // Library-wide rank (1 = best) among active files.
 function rankOf(id: number): number {
@@ -38,8 +38,8 @@ export function recordComparison(winnerId: number, loserId: number, domainPath: 
     }
     return {
         comparisonId,
-        newWinnerScore: scores.winner,
-        newLoserScore: scores.loser,
+        newWinnerScore: scores.winner.score,
+        newLoserScore: scores.loser.score,
         winner: getFile(winnerId)!,
         loser: getFile(loserId)!,
         winnerRank: { before: winnerRankBefore, after: rankOf(winnerId) },
@@ -93,7 +93,7 @@ export interface PickOptions {
 const randomOf = <T>(list: T[]): T => list[Math.floor(Math.random() * list.length)];
 
 /** The files not compared for the longest first (ties in random order). */
-function longestUnseen(files: DbFile[]): DbFile[] {
+export function longestUnseen(files: DbFile[]): DbFile[] {
     return files
         .map((f) => ({ f, last: lastCompared(f.id), tie: Math.random() }))
         .sort((a, b) => a.last - b.last || a.tie - b.tie)
@@ -107,7 +107,7 @@ const without = (files: DbFile[], ids: Set<number>): DbFile[] => {
 
 /** Enough settled files to face the unsettled ones without wearing a few
  *  out; else the surest there are. */
-function settledOf(files: DbFile[]): DbFile[] {
+export function settledOf(files: DbFile[]): DbFile[] {
     const settled = files.filter((f) => !isUnsettled(f));
     const enough = Math.min(files.length, Math.max(10, Math.ceil(files.length * 0.25)));
     if (settled.length >= enough) return settled;
@@ -123,9 +123,13 @@ function settledOf(files: DbFile[]): DbFile[] {
 function pickOpponent(file: DbFile, others: DbFile[], { unsettled, avoid }: PickOptions): DbFile {
     let from = without(others, new Set(avoid));
     if (unsettled) {
-        if (isUnsettled(file)) from = settledOf(from);
-        else {
-            const open = from.filter(isUnsettled);
+        if (isUnsettled(file, from)) {
+            // Files from other collections say where it belongs.
+            const outside = from.filter((f) => file.folder_id == null || f.folder_id !== file.folder_id);
+            from = settledOf(outside.length > 0 ? outside : from);
+        } else {
+            const among = outsideOf([file]);
+            const open = from.filter((f) => isUnsettled(f, among));
             if (open.length > 0) from = open;
         }
     }
@@ -159,7 +163,8 @@ export function getLanePair(laneA: PoolFilter, laneB: PoolFilter, options: PickO
     if (anchors.length === 0) return null;
     anchors = without(anchors, new Set(options.avoid));
     if (options.unsettled) {
-        const open = anchors.filter(isUnsettled);
+        const among = outsideOf(otherPool);
+        const open = anchors.filter((f) => isUnsettled(f, among));
         if (open.length > 0) anchors = open;
         else options = { ...options, unsettled: false };
     }

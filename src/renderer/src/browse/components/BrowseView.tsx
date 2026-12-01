@@ -31,7 +31,7 @@ import { useGuardedMove } from "@renderer/hooks/useGuardedMove";
 import { isTyping } from "@renderer/lib/keys";
 import ConfirmDialog from "@renderer/components/ConfirmDialog";
 import { useKingOfHill } from "@renderer/contexts/KingOfHillContext";
-import { usePlacement, PLACEMENT_MATCHES } from "@renderer/contexts/PlacementContext";
+import { usePlacement } from "@renderer/contexts/PlacementContext";
 
 // ─── BrowseView ───────────────────────────────────────────────────────────────
 
@@ -200,16 +200,15 @@ export default function BrowseView({
         setBrowseViewMode: setViewMode,
     } = useSettings();
 
-    // Files in this collection that still need placement matches.
+    // Files in this collection whose scores haven't settled.
     const [toPlace, setToPlace] = useState(0);
     useEffect(() => {
         if (!activeFolder) {
             setToPlace(0);
             return;
         }
-        const pool = { folderPrefixes: [activeFolder], filter: null };
         window.api
-            .countPlacementCandidates(pool, pool, PLACEMENT_MATCHES)
+            .countPlacementCandidates(activeFolder)
             .then(setToPlace)
             .catch(() => setToPlace(0));
     }, [activeFolder, files, placementVersion]);
@@ -1039,10 +1038,10 @@ export default function BrowseView({
                 {activeFolder && toPlace > 0 && (
                     <button
                         onClick={placeNewFiles}
-                        title={`Give the ${toPlace} file${toPlace === 1 ? "" : "s"} here with fewer than ${PLACEMENT_MATCHES} comparisons their placement matches in Compare, then come back`}
+                        title="Put this collection's unsettled files up against the rest of the library until they settle"
                         className="shrink-0 whitespace-nowrap rounded px-2 py-1 text-xs text-amber-300/80 hover:bg-neutral-800 hover:text-amber-200 transition-colors"
                     >
-                        Place {toPlace} new
+                        Place {toPlace} unsettled
                     </button>
                 )}
                 {(selectMode || selectedIds.size > 0) && (

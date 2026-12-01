@@ -15,6 +15,8 @@ export interface DbFile {
     comparison_count: number;
     /** How unsure the score is, in points; null: never compared (scores.ts). */
     score_sd: number | null;
+    /** 1: the score is sure enough, also against the rest of the library. */
+    settled: number;
     date_indexed: string;
     mtime: number;
     size: number;
@@ -789,6 +791,9 @@ function runMigrations(db: Database.Database): void {
         CREATE INDEX IF NOT EXISTS idx_comparisons_winner ON comparisons(winner_id);
         CREATE INDEX IF NOT EXISTS idx_comparisons_loser ON comparisons(loser_id);
     `);
+    if (!fileCols.has("settled")) {
+        db.exec(`ALTER TABLE files ADD COLUMN settled INTEGER NOT NULL DEFAULT 0`);
+    }
     if (!fileCols.has("old_elo")) {
         db.transaction(() => {
             db.exec(`
@@ -2900,7 +2905,7 @@ export function getFileIdsByFilter(tree: FilterNode | null): number[] {
 export function upsertFile(
     file: Omit<
         DbFile,
-        "id" | "elo_score" | "comparison_count" | "score_sd" | "date_indexed" | "rotation" | "crop" | "format"
+        "id" | "elo_score" | "comparison_count" | "score_sd" | "settled" | "date_indexed" | "rotation" | "crop" | "format"
     >,
 ): DbFile {
     const db = getDb();
@@ -3304,14 +3309,14 @@ export function reconcileMissingFiles(rootPath: string): void {
 export function updateEloScores(
     winnerId: number,
     loserId: number,
-    newWinnerScore: number,
-    newLoserScore: number,
+    winner: { score: number; sd: number; settled: number },
+    loser: { score: number; sd: number; settled: number },
     domainPath: string,
 ): number {
     const db = getDb();
     const scoreOf = db.prepare(`SELECT elo_score FROM files WHERE id = ?`);
     const updateScore = db.prepare(
-        `UPDATE files SET elo_score = ?, comparison_count = comparison_count + 1 WHERE id = ?`,
+        `UPDATE files SET elo_score = ?, score_sd = ?, settled = ?, comparison_count = comparison_count + 1 WHERE id = ?`,
     );
     const insertComparison = db.prepare(
         `INSERT INTO comparisons (winner_id, loser_id, domain_path, winner_score_before, loser_score_before)
@@ -3322,8 +3327,8 @@ export function updateEloScores(
             .elo_score;
         const loserBefore = (scoreOf.get(loserId) as { elo_score: number })
             .elo_score;
-        updateScore.run(newWinnerScore, winnerId);
-        updateScore.run(newLoserScore, loserId);
+        updateScore.run(winner.score, winner.sd, winner.settled, winnerId);
+        updateScore.run(loser.score, loser.sd, loser.settled, loserId);
         const info = insertComparison.run(
             winnerId,
             loserId,

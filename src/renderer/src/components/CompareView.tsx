@@ -30,7 +30,7 @@ import { useLaneFullscreen } from "./lane";
 import SingleFileView from "./SingleFileView";
 import { useSettings } from "@renderer/contexts/SettingsContext";
 import { useStatus } from "@renderer/contexts/StatusContext";
-import { usePlacement, PLACEMENT_MATCHES } from "@renderer/contexts/PlacementContext";
+import { usePlacement, PLACEMENT_GIVE_UP, PLACEMENT_MATCHES } from "@renderer/contexts/PlacementContext";
 import { INSPECT_MS, INSPECT_OUT_MS, shownVideo } from "@renderer/lib/inspect";
 
 async function preloadFile(rootPath: string, file: DbFile): Promise<void> {
@@ -56,17 +56,21 @@ const REPLAY_LIMIT = 5;
 interface PlacementState {
     file: DbFile;
     side: Side;
-    /** The opponents' pool (the other side's filters). */
-    pool: PoolFilter;
     /** Opponents already faced, so the search doesn't repeat them. */
     recent: number[];
     /** The session it belongs to; a different session starts over. */
     key: string;
     /** Comparison count it had when its placement started… */
     startCount: number;
-    /** …and the count at which it's done. */
-    target: number;
+    /** …and whether it was unsettled then (it ends on settling). */
+    unsettled: boolean;
+    /** A collection's: matches each file has had in this session. */
+    played: Record<number, number>;
 }
+
+/** One file's placement: settled, or all its matches had. */
+const placementDone = (st: PlacementState): boolean =>
+    st.file.comparison_count - st.startCount >= PLACEMENT_MATCHES || (st.unsettled && !!st.file.settled);
 
 interface UndoEntry {
     pair: [DbFile, DbFile];
@@ -344,77 +348,54 @@ export default function CompareView({
                     : [challenger, k.file];
             };
 
-            // ── Placement session (Browse's "Place N new", or one file's
+            // ── Placement session (Browse's "Place N unsettled", or one file's
             // Place button). The file being placed stays on the left, against
             // the whole library. (A king, crowned by hand, takes priority.)
             if (!k && session) {
-                const wholeLibrary: PoolFilter = {
-                    folderPrefixes: null,
-                    filter: null,
-                };
                 const key =
                     session.kind === "folder"
                         ? `folder:${session.folder}`
                         : `file:${session.file.id}`;
                 let st = placementRef.current?.key === key ? placementRef.current : null;
                 let done = false;
+                let left = 0;
 
                 if (session.kind === "file") {
-                    // Fresh matches from wherever it stands now, however many
-                    // comparisons it already has.
+                    // From wherever it stands now.
                     if (!st) {
-                        const start = session.file.comparison_count;
                         st = {
                             file: session.file,
                             side: "a",
-                            pool: wholeLibrary,
                             recent: [],
                             key,
-                            startCount: start,
-                            target: start + PLACEMENT_MATCHES,
+                            startCount: session.file.comparison_count,
+                            unsettled: !session.file.settled,
+                            played: {},
                         };
                     }
-                    done = st.file.comparison_count >= st.target;
+                    done = placementDone(st);
                 } else {
-                    const folderPool: PoolFilter = {
-                        folderPrefixes: [session.folder],
-                        filter: null,
+                    // The collection's files take turns.
+                    const played = st?.played ?? {};
+                    const givenUp = Object.keys(played)
+                        .map(Number)
+                        .filter((id) => played[id] >= PLACEMENT_GIVE_UP);
+                    const file = await window.api.getPlacementCandidate(session.folder, givenUp);
+                    st = file && {
+                        file,
+                        side: "a",
+                        recent: st?.recent ?? [],
+                        key,
+                        startCount: file.comparison_count,
+                        unsettled: true,
+                        played,
                     };
-                    if (st && st.file.comparison_count >= st.target) st = null;
-                    if (!st) {
-                        const cand = await window.api.getPlacementCandidate(
-                            folderPool,
-                            folderPool,
-                            PLACEMENT_MATCHES,
-                            wholeLibrary,
-                        );
-                        if (cand) {
-                            st = {
-                                file: cand.file,
-                                side: "a",
-                                pool: wholeLibrary,
-                                recent: [],
-                                key,
-                                startCount: 0,
-                                target: PLACEMENT_MATCHES,
-                            };
-                        }
-                    }
-                    window.api
-                        .countPlacementCandidates(folderPool, folderPool, PLACEMENT_MATCHES)
-                        .then(setPlacementLeft)
-                        .catch(() => {});
+                    left = await window.api.countPlacementCandidates(session.folder);
+                    setPlacementLeft(left);
                 }
 
                 const opponent =
-                    st && !done
-                        ? await window.api.getPlacementOpponent(
-                              st.file.id,
-                              st.pool,
-                              PLACEMENT_MATCHES,
-                              st.recent,
-                          )
-                        : null;
+                    st && !done ? await window.api.getPlacementOpponent(st.file.id, st.recent) : null;
                 if (st && opponent) {
                     setPlacement(st);
                     prefetchedRef.current = null;
@@ -428,10 +409,10 @@ export default function CompareView({
                 endSession();
                 setView(session.returnTo);
                 if (session.kind === "folder") {
-                    const n = session.total;
+                    const n = Math.max(0, session.total - left);
                     flashStatus(
                         n > 0
-                            ? `Placed ${n} file${n === 1 ? "" : "s"} in ${session.folder}`
+                            ? `Settled ${n} file${n === 1 ? "" : "s"} in ${session.folder}`
                             : `Nothing left to place in ${session.folder}`,
                         3000,
                     );
@@ -768,9 +749,11 @@ export default function CompareView({
                     setPlacement({
                         ...st,
                         file: placed,
+                        played: { ...st.played, [placed.id]: (st.played[placed.id] ?? 0) + 1 },
                         recent: [opponent.id, ...st.recent].slice(0, 30),
                     });
-                    if (placed.comparison_count >= st.target) {
+                    const ended = session?.kind === "folder" ? !!placed.settled : placementDone({ ...st, file: placed });
+                    if (ended) {
                         const rank =
                             res.winner.id === placed.id
                                 ? res.winnerRank.after
@@ -817,7 +800,7 @@ export default function CompareView({
             setComparing(false);
         },
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [comparing, pair, focus, loadPair, setKing, bump],
+        [comparing, pair, focus, loadPair, setKing, bump, session],
     );
 
     // A pick undone from the app-wide history (⌘Z, here or in any view):
@@ -1138,7 +1121,9 @@ export default function CompareView({
     // "Placing 3/10" on the file being placed (hidden while a king holds).
     const placingLabel = (f: DbFile): string | undefined =>
         placing && !king && placing.file.id === f.id
-            ? `Placing ${Math.min(placing.file.comparison_count - placing.startCount + 1, PLACEMENT_MATCHES)}/${PLACEMENT_MATCHES}`
+            ? session?.kind === "folder"
+                ? "Placing"
+                : `Placing ${Math.min(placing.file.comparison_count - placing.startCount + 1, PLACEMENT_MATCHES)}/${PLACEMENT_MATCHES}`
             : undefined;
 
 
@@ -1157,7 +1142,7 @@ export default function CompareView({
                     <div className="pointer-events-auto flex items-center gap-3 rounded-full bg-black/70 px-3 py-1 text-xs text-white/80 shadow">
                         {session.kind === "folder" ? (
                             <span>
-                                Placing new files in{" "}
+                                Placing files in{" "}
                                 <span className="text-white">{session.folder}</span>
                                 {placementLeft != null && ` · ${placementLeft} left`}
                             </span>
@@ -1222,7 +1207,7 @@ export default function CompareView({
             <div className="flex h-[30px] shrink-0 items-center gap-3 border-t border-neutral-800 bg-neutral-950 px-3 text-[11px] text-neutral-500">
                 <button
                     aria-pressed={compareUnsettled}
-                    title="An unsettled file in every pair, against a settled one"
+                    title="An unsettled file in every pair, against a settled one (from another collection, if it can)"
                     // Never takes the focus (Space picks).
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={toggleCompareUnsettled}
@@ -1407,7 +1392,7 @@ function CardTop({
                 {placingLabel && (
                     <span
                         className="pointer-events-auto mr-1 rounded-full bg-black/60 px-2 py-0.5 text-[11px] text-white/80 drop-shadow"
-                        title="New file: kept on screen until it has had its placement matches"
+                        title="Up against the rest of the library until its score settles"
                     >
                         {placingLabel}
                     </span>

@@ -10,6 +10,8 @@ export interface DbFile {
     comparison_count: number;
     /** How unsure the score is, in points; null: never compared. */
     score_sd?: number | null;
+    /** 1: the score is sure enough, also against the rest of the library. */
+    settled?: number;
     date_indexed: string;
     mtime: number;
     size: number;

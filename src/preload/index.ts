@@ -537,20 +537,11 @@ const api = {
         ),
 
     // Placement matches (main/placement.ts)
-    getPlacementCandidate: (
-        laneA: PoolFilter,
-        laneB: PoolFilter,
-        matches: number,
-        opponentPool?: PoolFilter,
-    ) => ipcRenderer.invoke("placement:candidate", laneA, laneB, matches, opponentPool),
-    countPlacementCandidates: (laneA: PoolFilter, laneB: PoolFilter, matches: number) =>
-        ipcRenderer.invoke("placement:count", laneA, laneB, matches),
-    getPlacementOpponent: (
-        fileId: number,
-        pool: PoolFilter,
-        matches: number,
-        recentIds: number[],
-    ) => ipcRenderer.invoke("placement:opponent", fileId, pool, matches, recentIds),
+    getPlacementCandidate: (folder: string, skipIds: number[]) =>
+        ipcRenderer.invoke("placement:candidate", folder, skipIds),
+    countPlacementCandidates: (folder: string) => ipcRenderer.invoke("placement:count", folder),
+    getPlacementOpponent: (fileId: number, recentIds: number[]) =>
+        ipcRenderer.invoke("placement:opponent", fileId, recentIds),
     recordPlacement: (
         placingId: number,
         opponentId: number,
