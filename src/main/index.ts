@@ -28,6 +28,9 @@ import {
     countMissingFiles,
     getLibraryRanks,
     deleteMissingFiles,
+    countPicks,
+    backupBeforeReset,
+    resetAllScores,
     reconcileMissingFiles,
     getAllActiveFiles,
     getFilesByPathPrefix,
@@ -1643,6 +1646,16 @@ function registerIpcHandlers(): void {
     ipcMain.handle("get-tag-usage", (_event, id: number) => getTagUsage(id));
 
     ipcMain.handle("count-missing-files", () => countMissingFiles());
+    ipcMain.handle("count-picks", () => countPicks());
+    // All scores back to the start: one undo step, and a backup of the
+    // database first. Without the backup, it isn't done.
+    ipcMain.handle("reset-all-scores", () => {
+        if (!rootPath || !backupBeforeReset(rootPath)) return false;
+        record("Reset all scores", () => resetAllScores());
+        picksChanged();
+        ranksChanged(undefined);
+        return true;
+    });
     ipcMain.handle("get-rank-places", (_event, ids: number[]) => getRankPlaces(ids));
     ipcMain.handle("get-library-ranks", () => getLibraryRanks());
     ipcMain.handle("delete-missing-files", () =>

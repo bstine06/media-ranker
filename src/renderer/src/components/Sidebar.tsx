@@ -611,6 +611,11 @@ function SettingsModal({
                             onChangeLibrary();
                         }}
                     />
+                    <ResetScoresRow
+                        onConfirmingChange={(c) => {
+                            confirmOpen.current = c;
+                        }}
+                    />
                     <MissingRecordsRow
                         onConfirmingChange={(c) => {
                             confirmOpen.current = c;
@@ -740,9 +745,62 @@ function MissingRecordsRow({
             {confirming && count !== null && (
                 <ConfirmDialog
                     title="Clear Missing File Records"
-                    message={`Delete the records for ${files(count)}? Their ranks, tags and comparison history will be erased. If any of them are put back in the library, they'll come back as new, unranked files. Files still in the library keep their scores, but their matches against these files are removed from their history.`}
+                    message={`Delete the records for ${files(count)}? Their ranks, tags and comparison history will be erased. If any of them are put back in the library, they'll come back as new, unranked files. Files still in the library keep their scores, and their picks against these files still count.`}
                     confirmText="Clear"
                     onConfirm={clear}
+                    onCancel={() => setConfirming(false)}
+                />
+            )}
+        </div>
+    );
+}
+
+/** Every pick and score in the library back to nothing. */
+function ResetScoresRow({
+    onConfirmingChange,
+}: {
+    onConfirmingChange: (confirming: boolean) => void;
+}): JSX.Element {
+    const { setStatus, resetStatus } = useStatus();
+    const [count, setCount] = useState<number | null>(null);
+    const [confirming, setConfirming] = useState(false);
+
+    useEffect(() => {
+        onConfirmingChange(confirming);
+    }, [confirming, onConfirmingChange]);
+
+    const historyVersion = useHistoryVersion();
+    useEffect(() => {
+        window.api.countPicks().then(setCount).catch(() => {});
+    }, [historyVersion]);
+
+    const reset = async () => {
+        setConfirming(false);
+        const ok = await window.api.resetAllScores().catch(() => false);
+        setCount(await window.api.countPicks().catch(() => null));
+        setStatus(ok ? "All scores reset" : "Scores not reset: the backup couldn't be made");
+        setTimeout(resetStatus, 4000);
+    };
+
+    return (
+        <div className="flex items-center justify-between py-2">
+            <p className="text-xs text-neutral-400">
+                Picks made in Compare
+                {count !== null && <span className="ml-1 tabular-nums">{count.toLocaleString()}</span>}
+            </p>
+            <button
+                onClick={() => setConfirming(true)}
+                disabled={!count}
+                className="text-[10px] rounded px-2 py-0.5 transition-colors font-medium bg-neutral-800 text-neutral-400 hover:bg-red-950 hover:text-red-300 disabled:opacity-40 disabled:hover:bg-neutral-800 disabled:hover:text-neutral-400"
+            >
+                reset all scores
+            </button>
+            {confirming && count !== null && (
+                <ConfirmDialog
+                    title="Reset all scores?"
+                    message={`Deletes every pick in this library (${count.toLocaleString()}) and puts every file back to never compared. Tags, noes and collections aren't touched. A backup of the database is saved in the library folder first. ⌘Z brings everything back until the app is closed.`}
+                    confirmText="Reset all scores"
+                    onConfirm={() => void reset()}
                     onCancel={() => setConfirming(false)}
                 />
             )}

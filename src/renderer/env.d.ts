@@ -400,6 +400,9 @@ declare global {
             >;
             getTagUsage: (id: number) => Promise<TagUsage>;
             countMissingFiles: () => Promise<number>;
+            countPicks: () => Promise<number>;
+            /** All scores back to the start; false: the backup failed, nothing done. */
+            resetAllScores: () => Promise<boolean>;
             getRankPlaces: (ids: number[]) => Promise<{ total: number; places: import("./src/shared/types/types").RankPlace[] }>;
             getLibraryRanks: () => Promise<{ ranks: [number, number][]; total: number }>;
             onRanksChanged: (callback: () => void) => () => void;

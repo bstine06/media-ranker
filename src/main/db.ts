@@ -360,9 +360,33 @@ function backupDb(db: Database.Database, rootPath: string, label: string): boole
         db.exec(`VACUUM INTO '${backup.replace(/'/g, "''")}'`);
         return true;
     } catch (err) {
-        console.error("Database backup failed; migration postponed:", err);
+        console.error("Database backup failed:", err);
         return false;
     }
+}
+
+export const countPicks = (): number =>
+    (
+        getDb()
+            .prepare(`SELECT (SELECT COUNT(*) FROM comparisons) + (SELECT COUNT(*) FROM kept_comparisons) AS n`)
+            .get() as { n: number }
+    ).n;
+
+/** A copy of the database next to it, before all scores are reset. */
+export const backupBeforeReset = (rootPath: string): boolean => backupDb(getDb(), rootPath, "before-score-reset");
+
+/** Every pick gone and every score back to the start, as if nothing had ever
+ *  been compared. (The scores from before all-picks scoring, old_elo, stay
+ *  saved, but count for nothing.) */
+export function resetAllScores(): void {
+    const db = getDb();
+    db.transaction(() => {
+        db.exec(`
+            DELETE FROM comparisons;
+            DELETE FROM kept_comparisons;
+            UPDATE files SET elo_score = 1000, comparison_count = 0, score_sd = NULL, settled = 0, base_missing = 0;
+        `);
+    })();
 }
 
 // A file's tags are its own (file_tags), its folder's (folder_tags, through

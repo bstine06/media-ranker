@@ -349,3 +349,5 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] Collection pill top right on both; H hides it, the scale, the crown and
     the label; remembered. Library ranks off in Settings: no scale
 [ ] G and back: scale, pills and labels above the flying picture, fading
+[ ] Settings, Library: "reset all scores" with its confirm; ⌘Z brings the
+    scores back; the backup is in the library folder
