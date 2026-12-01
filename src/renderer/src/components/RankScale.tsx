@@ -128,7 +128,7 @@ const HALF = 90;
 const PAD = 5;
 const LABEL_ROOM = 12;
 /** Half a settled file's spike at its base, px. */
-const SPIKE = 1.8;
+const SPIKE = 1.5;
 
 export function RankScale({ state }: { state: ScaleState }): JSX.Element {
     const ref = useRef<HTMLCanvasElement>(null);
@@ -186,20 +186,26 @@ export function RankScale({ state }: { state: ScaleState }): JSX.Element {
                 const up = Math.max(SPIKE, y - yOf(p.lo));
                 const down = Math.max(SPIKE, yOf(p.hi) - y);
                 const sharp = Math.pow(SPIKE / ((up + down) / 2), 0.42);
-                const peak = 2.4 + (0.6 + 13 * sharp) * p.tick;
-                // Rounded shoulders while wide, a blunt tip once sharp.
-                const bend = 2.2 - 1.6 * sharp * sharp;
-                const out = (t: number): number => HALF + dir * peak * Math.pow(Math.cos((Math.PI * t) / 2), bend);
+                const peak = 2.4 + (6.6 + 8 * sharp) * p.tick;
+                // Drawn to a point at its rank, thin either side of it
+                // (thinner than it's really unsure: easier to read). Never
+                // compared: no rank, no point, just the swelling.
+                const bend = 12 - 10.6 * sharp;
+                const out = (t: number): number =>
+                    HALF +
+                    dir *
+                        (2.4 * (1 - p.tick) * Math.pow(Math.cos((Math.PI * t) / 2), 2) +
+                            (peak - 2.4 * (1 - p.tick)) * Math.pow(1 - t, bend));
                 const edge: [number, number][] = [];
                 for (let k = -40; k <= 40; k++) {
-                    const t = Math.abs(k) / 40;
-                    edge.push([k === -40 || k === 40 ? HALF : out(t), y + t * (k < 0 ? -up : down)]);
+                    const t = (k / 40) ** 2; // (closer together near the point)
+                    edge.push([t === 1 ? HALF : out(t), y + t * (k < 0 ? -up : down)]);
                 }
                 // Outlined where it stands out from the line.
                 ctx.beginPath();
                 edge.filter(([x]) => Math.abs(x - HALF) > 1).forEach(([x, ey]) => ctx.lineTo(x, ey));
-                ctx.lineJoin = "round";
-                ctx.lineWidth = 2;
+                ctx.lineJoin = "miter";
+                ctx.lineWidth = 1.5;
                 ctx.strokeStyle = "rgba(0,0,0,0.5)";
                 ctx.stroke();
                 ctx.beginPath();
