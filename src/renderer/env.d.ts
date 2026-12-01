@@ -1,4 +1,4 @@
-import { DbFile, DbTag, DbFolder, DbTagCategory, ComparisonResult, PickOptions, PoolFilter, FilterNode, Feed, FeedHistoryEntry, TagUsage, TagCoverageRaw, TagImplication, TagImplicationPreview, FileNo, FolderNoPreview, FolderTagPreview, BatchTagResult, FolderRuleResult, HistoryItem, HistoryApplied, DbExport, ExportJob } from "./src/shared/types/types";
+import { DbFile, DbTag, DbFolder, DbTagCategory, PickOptions, PoolFilter, FilterNode, Feed, FeedHistoryEntry, TagUsage, TagCoverageRaw, TagImplication, TagImplicationPreview, FileNo, FolderNoPreview, FolderTagPreview, BatchTagResult, FolderRuleResult, HistoryItem, HistoryApplied, DbExport, ExportJob } from "./src/shared/types/types";
 
 export {};
 
@@ -271,26 +271,23 @@ declare global {
                 /** Only files without this tag (Sweep). */
                 withoutTagId?: number | null,
             ) => Promise<import("./types").DbFile | null>;
-            getPair: (
-                folderPrefixes: string[] | null,
-                filter: FilterNode | null,
+            /** The next 2 or 3 files to compare (`include`: with this one, if it fits). */
+            getSet: (
+                from: PoolFilter,
+                size: number,
                 options: PickOptions,
-            ) => Promise<
-                [import("./types").DbFile, import("./types").DbFile] | null
-            >;
-            /** Keeps the sides of a pair that still fit their filters, replacing the rest. */
-            refitPair: (
-                ids: [number, number],
-                laneA: PoolFilter,
-                laneB: PoolFilter,
-                kingSide: "a" | "b" | null,
+                include: number | null,
+            ) => Promise<DbFile[] | null>;
+            /** Keeps the files that still fit in their places, filling the rest (null: a place to fill). */
+            refitSet: (
+                ids: (number | null)[],
+                from: PoolFilter,
+                fixed: number[],
                 recentIds: number[],
                 unsettled: boolean,
-            ) => Promise<[DbFile, DbFile] | null>;
-            recordComparison: (
-                winnerId: number,
-                loserId: number,
-            ) => Promise<ComparisonResult | null>;
+            ) => Promise<DbFile[] | null>;
+            /** A pick, best first. Returns the files as they are now, in that order. */
+            recordPick: (order: number[]) => Promise<DbFile[] | null>;
             getChallenger: (
                 kingId: number,
                 folderPrefixes: string[] | null,

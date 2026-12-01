@@ -219,7 +219,7 @@ export function MediaPlayer({
     const turnsNow = angleRef.current.turns;
     // Mid-turn, the turning layers are drawn frame by frame (see below), not
     // by their style.
-    const animateTurn = !cropRect && performance.now() - angleRef.current.at < TURN_MS + TURN_SETTLE_MS;
+    const animateTurn = !cropRect && angleRef.current.at > 0 && performance.now() - angleRef.current.at < TURN_MS + TURN_SETTLE_MS;
     const [, setTurnDone] = useState(0);
     // A turn: each frame, the layer's angle and size go from where it was to
     // where it's going on one eased curve, sizes measured live from the

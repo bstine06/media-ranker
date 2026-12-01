@@ -115,10 +115,10 @@ import {
     existsSync,
 } from "fs";
 import {
-    recordComparison,
+    recordPick,
     getChallenger,
-    refitPair,
-    getPair,
+    refitSet,
+    getSet,
     type PoolFilter,
     type PickOptions,
 } from "./elo";
@@ -1533,28 +1533,21 @@ function registerIpcHandlers(): void {
     // -- Comparisons
 
     ipcMain.handle(
-        "get-pair",
-        (
-            _event,
-            folderPrefixes: string[] | null,
-            filter: unknown,
-            options: PickOptions,
-        ) => {
-            return getPair(folderPrefixes, validateFilter(filter), options);
-        },
+        "get-set",
+        (_event, from: PoolFilter, size: number, options: PickOptions, include: number | null) =>
+            getSet(pool(from), size, options, include),
     );
 
     ipcMain.handle(
-        "refit-pair",
+        "refit-set",
         (
             _event,
-            ids: [number, number],
-            laneA: PoolFilter,
-            laneB: PoolFilter,
-            kingSide: "a" | "b" | null,
+            ids: (number | null)[],
+            from: PoolFilter,
+            fixed: number[],
             recentIds: number[],
             unsettled: boolean,
-        ) => refitPair(ids, pool(laneA), pool(laneB), kingSide, recentIds, unsettled),
+        ) => refitSet(ids, pool(from), fixed, recentIds, unsettled),
     );
 
     ipcMain.handle(
@@ -1577,21 +1570,19 @@ function registerIpcHandlers(): void {
         },
     );
 
-    ipcMain.handle(
-        "record-comparison",
-        (_event, winnerId: number, loserId: number) =>
-            ranksChanged(
-                record(
-                    `Picked ${fileLabel(winnerId)} over ${fileLabel(loserId)}`,
-                    () => recordComparison(winnerId, loserId, rootPath ?? "all"),
-                    { kind: "compare", winnerId, loserId },
-                ),
+    ipcMain.handle("record-pick", (_event, order: number[]) =>
+        ranksChanged(
+            record(
+                order.length === 2
+                    ? `Picked ${fileLabel(order[0])} over ${fileLabel(order[1])}`
+                    : `Ranked ${order.map(fileLabel).join(" over ")}`,
+                () => recordPick(order, rootPath ?? "all"),
+                { kind: "compare", order },
             ),
+        ),
     );
 
-
-
-    // tag manager
+    // tag manager    // tag manager
 
     ipcMain.handle(
         "create-tag",

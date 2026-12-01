@@ -792,6 +792,11 @@ function runMigrations(db: Database.Database): void {
         })();
     }
 
+    // Migration 7c: what a pick counts for (less than 1 in an ordered three).
+    if (!comparisonCols.has("weight")) {
+        db.exec(`ALTER TABLE comparisons ADD COLUMN weight REAL NOT NULL DEFAULT 1`);
+    }
+
     // Migration 8: a third kind of check, the pass no (stepped past a file
     // untagged in a Sweep pass). Kept apart from rejected so it can be
     // counted differently later without losing anything.
@@ -838,7 +843,8 @@ function runMigrations(db: Database.Database): void {
             id        INTEGER PRIMARY KEY,
             winner_id INTEGER NOT NULL,
             loser_id  INTEGER NOT NULL,
-            outside   INTEGER NOT NULL DEFAULT 0
+            outside   INTEGER NOT NULL DEFAULT 0,
+            weight    REAL    NOT NULL DEFAULT 1
         );
         CREATE INDEX IF NOT EXISTS idx_comparisons_winner ON comparisons(winner_id);
         CREATE INDEX IF NOT EXISTS idx_comparisons_loser ON comparisons(loser_id);
@@ -849,6 +855,11 @@ function runMigrations(db: Database.Database): void {
         )
     ) {
         db.exec(`ALTER TABLE kept_comparisons ADD COLUMN outside INTEGER NOT NULL DEFAULT 0`);
+    }
+    if (
+        !(db.prepare(`PRAGMA table_info(kept_comparisons)`).all() as { name: string }[]).some((c) => c.name === "weight")
+    ) {
+        db.exec(`ALTER TABLE kept_comparisons ADD COLUMN weight REAL NOT NULL DEFAULT 1`);
     }
     if (!fileCols.has("settled")) {
         db.exec(`ALTER TABLE files ADD COLUMN settled INTEGER NOT NULL DEFAULT 0`);
@@ -3339,8 +3350,8 @@ export function deleteMissingFiles(): number {
     const db = getDb();
     return db.transaction(() => {
         db.exec(
-            `INSERT OR IGNORE INTO kept_comparisons (id, winner_id, loser_id, outside)
-             SELECT id, winner_id, loser_id, outside FROM comparisons
+            `INSERT OR IGNORE INTO kept_comparisons (id, winner_id, loser_id, outside, weight)
+             SELECT id, winner_id, loser_id, outside, weight FROM comparisons
              WHERE winner_id IN (SELECT id FROM files WHERE status = 'missing')
                 OR loser_id IN (SELECT id FROM files WHERE status = 'missing')`,
         );
@@ -3371,6 +3382,7 @@ export function updateEloScores(
     winner: { score: number; sd: number; settled: number },
     loser: { score: number; sd: number; settled: number },
     outside: boolean,
+    weight: number,
     domainPath: string,
 ): number {
     const db = getDb();
@@ -3379,8 +3391,8 @@ export function updateEloScores(
         `UPDATE files SET elo_score = ?, score_sd = ?, settled = ?, comparison_count = comparison_count + 1 WHERE id = ?`,
     );
     const insertComparison = db.prepare(
-        `INSERT INTO comparisons (winner_id, loser_id, domain_path, winner_score_before, loser_score_before, outside)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO comparisons (winner_id, loser_id, domain_path, winner_score_before, loser_score_before, outside, weight)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
     );
     return db.transaction(() => {
         const winnerBefore = (scoreOf.get(winnerId) as { elo_score: number })
@@ -3396,6 +3408,7 @@ export function updateEloScores(
             winnerBefore,
             loserBefore,
             outside ? 1 : 0,
+            weight,
         );
         return Number(info.lastInsertRowid);
     })();

@@ -44,6 +44,9 @@ interface Settings {
     toggleCompareTransition: () => void;
     /** Compare (H): the scale, collections and labels show. */
     compareInfo: boolean;
+    /** Compare: how many files at once (+ / −). */
+    compareCount: 2 | 3;
+    setCompareCount: (n: 2 | 3) => void;
     toggleCompareInfo: () => void;
     setPassFfFactor: (n: number) => void;
     toggleCompareBothAudio: () => void;
@@ -124,6 +127,8 @@ const SettingsContext = createContext<Settings>({
     compareTransition: 800,
     toggleCompareTransition: () => {},
     compareInfo: true,
+    compareCount: 2,
+    setCompareCount: () => {},
     toggleCompareInfo: () => {},
     setPassFfFactor: () => {},
     toggleCompareBothAudio: () => {},
@@ -236,6 +241,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         savedNum("compareTransition", 800, 0, 1000) > 0 ? 800 : 0,
     );
     const toggleCompareTransition = useCallback(() => setCompareTransition((ms) => (ms > 0 ? 0 : 800)), []);
+    const [compareCount, setCompareCount] = useState<2 | 3>(() => (savedNum("compareCount", 2, 2, 3) === 3 ? 3 : 2));
     const [compareInfo, setCompareInfo] = useState(() => savedBool("compareInfo", true));
     const toggleCompareInfo = useCallback(() => setCompareInfo((i) => !i), []);
     const [passFfFactor, setPassFfFactor] = useState(() => savedNum("passFfFactor", 2, 2, 10));
@@ -342,6 +348,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
                     passFfFactor,
                     compareTransition,
                     compareInfo,
+                    compareCount,
                     browseSortMode,
                     browseSortDirection,
                     browseViewMode,
@@ -378,6 +385,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         passFfFactor,
         compareTransition,
         compareInfo,
+        compareCount,
         browseSortMode,
         browseSortDirection,
         browseViewMode,
@@ -425,6 +433,8 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
                 compareTransition,
                 toggleCompareTransition,
                 compareInfo,
+                compareCount,
+                setCompareCount,
                 toggleCompareInfo,
                 passFfFactor,
                 setPassFfFactor,

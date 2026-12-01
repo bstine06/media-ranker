@@ -55,6 +55,8 @@ interface History {
     losers: number[];
     /** Between files of different collections, when it was made (1 / 0). */
     outside: number[];
+    /** What it counts for (1; less when it's part of an ordered three). */
+    counts: number[];
     /** When each file was last in a pick (a counter, not a date). */
     last: Map<number, number>;
 }
@@ -68,18 +70,19 @@ function picks(): History {
     // Picks with files since removed from the library stay as evidence.
     const rows = db
         .prepare(
-            `SELECT id, winner_id AS w, loser_id AS l, outside AS o FROM comparisons
-             UNION SELECT id, winner_id, loser_id, outside FROM kept_comparisons
+            `SELECT id, winner_id AS w, loser_id AS l, outside AS o, weight AS c FROM comparisons
+             UNION SELECT id, winner_id, loser_id, outside, weight FROM kept_comparisons
              ORDER BY 1`,
         )
-        .all() as { w: number; l: number; o: number }[];
-    const h: History = { db, winners: [], losers: [], outside: [], last: new Map() };
-    for (const r of rows) add(h, r.w, r.l, r.o);
+        .all() as { w: number; l: number; o: number; c: number }[];
+    const h: History = { db, winners: [], losers: [], outside: [], counts: [], last: new Map() };
+    for (const r of rows) add(h, r.w, r.l, r.o, r.c);
     history = h;
     return h;
 }
 
-function add(h: History, w: number, l: number, outside: number): void {
+function add(h: History, w: number, l: number, outside: number, count: number): void {
+    h.counts.push(count);
     h.outside.push(outside);
     h.winners.push(w);
     h.losers.push(l);
@@ -122,6 +125,7 @@ interface Model {
     l: Int32Array;
     weight: Float64Array;
     outside: number[];
+    counts: number[];
     /** Per file: the score picks missing from the history left it at, and
      *  what that's worth (fading with newer picks, like a pick). */
     base: Float64Array;
@@ -150,10 +154,12 @@ function buildModel(h: History, files: FileRow[]): Model {
         l[k] = at(h.losers[k]);
     }
     const size = ids.length;
-    const newer = new Int32Array(size);
+    const newer = new Float64Array(size);
     const weight = new Float64Array(n);
     for (let k = n - 1; k >= 0; k--) {
-        weight[k] = Math.pow(0.5, (newer[w[k]]++ + newer[l[k]]++) / 2 / HALF_LIFE);
+        weight[k] = h.counts[k] * Math.pow(0.5, (newer[w[k]] + newer[l[k]]) / 2 / HALF_LIFE);
+        newer[w[k]] += h.counts[k];
+        newer[l[k]] += h.counts[k];
     }
     const x = new Float64Array(size);
     const base = new Float64Array(size);
@@ -166,7 +172,7 @@ function buildModel(h: History, files: FileRow[]): Model {
             baseInfo[i] = CLOSE_PICK * Math.min(f.base_missing, 29) * Math.pow(0.5, since / HALF_LIFE);
         }
     });
-    return { ids, index, x, w, l, weight, outside: h.outside.slice(), base, baseInfo };
+    return { ids, index, x, w, l, weight, outside: h.outside.slice(), counts: h.counts.slice(), base, baseInfo };
 }
 
 const clampStep = (d: number): number => Math.max(-150, Math.min(150, d));
@@ -223,7 +229,7 @@ function assess(
     const size = m.ids.length;
     const info = new Float64Array(size);
     for (let i = 0; i < size; i++) info[i] = PRIOR + m.baseInfo[i];
-    const own = new Int32Array(size);
+    const own = new Float64Array(size);
     const outside = new Float64Array(size);
     const recent = new Int32Array(size);
     const off = new Float64Array(size);
@@ -236,11 +242,11 @@ function assess(
         info[a] += m.weight[k] * C * C * v;
         info[b] += m.weight[k] * C * C * v;
         if (m.outside[k]) {
-            outside[a] += Math.pow(0.5, own[a] / HALF_LIFE);
-            outside[b] += Math.pow(0.5, own[b] / HALF_LIFE);
+            outside[a] += m.counts[k] * Math.pow(0.5, own[a] / HALF_LIFE);
+            outside[b] += m.counts[k] * Math.pow(0.5, own[b] / HALF_LIFE);
         }
-        own[a]++;
-        own[b]++;
+        own[a] += m.counts[k];
+        own[b] += m.counts[k];
         if (recent[a] < 10) {
             recent[a]++;
             off[a] += 1 - p;
@@ -351,10 +357,10 @@ export interface PickScore {
     sd: number;
     settled: number;
 }
-export function scorePick(winnerId: number, loserId: number): { winner: PickScore; loser: PickScore; outside: boolean } {
+export function scorePick(winnerId: number, loserId: number, count = 1): { winner: PickScore; loser: PickScore; outside: boolean } {
     const h = picks();
     const outsidePick = isOutsidePick(winnerId, loserId);
-    add(h, winnerId, loserId, outsidePick ? 1 : 0);
+    add(h, winnerId, loserId, outsidePick ? 1 : 0, count);
     const ids = new Set([winnerId, loserId]);
     for (let k = 0; k < h.winners.length; k++) {
         if (h.winners[k] === winnerId || h.winners[k] === loserId) ids.add(h.losers[k]);
@@ -365,26 +371,28 @@ export function scorePick(winnerId: number, loserId: number): { winner: PickScor
         .all(JSON.stringify([...ids])) as FileRow[];
     // Only these files' picks, weighed as in the full fit.
     const total = new Map<number, number>();
-    const part: History = { db: h.db, winners: [], losers: [], outside: [], last: new Map() };
+    const part: History = { db: h.db, winners: [], losers: [], outside: [], counts: [], last: new Map() };
     const weights: number[] = [];
     for (let k = h.winners.length - 1; k >= 0; k--) {
         const w = h.winners[k];
         const l = h.losers[k];
         const nw = total.get(w) ?? 0;
         const nl = total.get(l) ?? 0;
-        total.set(w, nw + 1);
-        total.set(l, nl + 1);
+        total.set(w, nw + h.counts[k]);
+        total.set(l, nl + h.counts[k]);
         if (w === winnerId || w === loserId || l === winnerId || l === loserId) {
             part.winners.push(w);
             part.losers.push(l);
             part.outside.push(h.outside[k]);
-            weights.push(Math.pow(0.5, (nw + nl) / 2 / HALF_LIFE));
+            part.counts.push(h.counts[k]);
+            weights.push(h.counts[k] * Math.pow(0.5, (nw + nl) / 2 / HALF_LIFE));
         }
     }
     // (Collected newest first; in order, as everywhere.)
     part.winners.reverse();
     part.losers.reverse();
     part.outside.reverse();
+    part.counts.reverse();
     weights.reverse();
     const m = buildModel(part, files);
     m.weight.set(weights);
@@ -432,8 +440,8 @@ function toGo(f: DbFile): number {
         let own = 0;
         for (let k = h.winners.length - 1; k >= 0 && own < 200; k--) {
             if (h.winners[k] !== f.id && h.losers[k] !== f.id) continue;
-            if (h.outside[k]) outside += Math.pow(0.5, own / HALF_LIFE);
-            own++;
+            if (h.outside[k]) outside += h.counts[k] * Math.pow(0.5, own / HALF_LIFE);
+            own += h.counts[k];
         }
     }
     return Math.max(0, Math.min(1, Math.max(sd, canFace ? 1 - outside / OUTSIDE_PICKS : 0)));

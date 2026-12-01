@@ -53,7 +53,7 @@ const TRACKED_TABLES = [
 
 /** What the renderer needs to react to an entry being undone or redone. */
 export type EntryMeta =
-    | { kind: "compare"; winnerId: number; loserId: number }
+    | { kind: "compare"; order: number[] }
     /** Views showing the file may step back to it on undo. */
     | { kind: "pass-no"; fileId: number; tagId: number }
     /** A tag put on or taken off one file (Space in Pass, file view…). */

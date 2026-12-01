@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DbFile } from "@renderer/shared/types/types";
 import { makeLens, mix, placeOn, posOf, type Lens, type Pos } from "@renderer/lib/rankScale";
 
-// Compare's scale, on the line between the two sides (lib/rankScale): each
+// Compare's scale, on the line between two files (with three, the same scale
+// on both lines; lib/rankScale): each
 // file's mark on its own side, with its number: a bar along the line that
 // shrinks, and a tick across it that grows, as it settles. On a pick they glide to
 // their new places; the lens holds still meanwhile and is made anew for the
@@ -11,10 +12,13 @@ import { makeLens, mix, placeOn, posOf, type Lens, type Pos } from "@renderer/li
 /** A refit moving a file a little while its pair is up. */
 const DRIFT_MS = 400;
 
+const sameIds = (a: number[] | null, b: number[]): boolean =>
+    a?.length === b.length && a.every((id, i) => id === b[i]);
+
 /** What's on the scale: kept outside the drawing, which is taken out and put
  *  back when it's lifted above a file view's flight. */
 export class ScaleState {
-    ids: [number, number] | null = null;
+    ids: number[] | null = null;
     total = 0;
     lens: Lens | null = null;
     from: Pos[] = [];
@@ -39,8 +43,8 @@ export class ScaleState {
         const t = performance.now();
         return t - this.start < this.ms || t - this.shownAt < this.appearMs;
     }
-    show(ids: [number, number], total: number, places: Pos[], glideFrom: Pos[] | null, ms: number): void {
-        const same = this.ids?.[0] === ids[0] && this.ids?.[1] === ids[1];
+    show(ids: number[], total: number, places: Pos[], glideFrom: Pos[] | null, ms: number): void {
+        const same = sameIds(this.ids, ids);
         const t = performance.now();
         if (same) {
             this.from = this.now();
@@ -80,21 +84,21 @@ export class ScaleState {
  *  pick's glide takes. `undone`: set when a pick was undone (the pair coming
  *  back glides from where its files were). */
 export function useRankScale(
-    pair: [DbFile, DbFile] | null,
+    pair: DbFile[] | null,
     on: boolean,
     glideMs: number,
     appearMs: number,
     undone: React.MutableRefObject<boolean>,
 ): ScaleState {
     const [state] = useState(() => new ScaleState());
-    const a = pair?.[0].id;
-    const b = pair?.[1].id;
+    const key = pair ? pair.map((f) => f.id).join(",") : "";
     state.appearMs = appearMs;
     const glide = useRef(glideMs);
     glide.current = glideMs;
     const seq = useRef(0);
     useEffect(() => {
-        if (!on || a == null || b == null) {
+        const ids = key ? key.split(",").map(Number) : [];
+        if (!on || ids.length < 2) {
             seq.current++;
             state.clear();
             return;
@@ -102,26 +106,26 @@ export function useRankScale(
         const load = (): void => {
             const n = ++seq.current;
             window.api
-                .getRankPlaces([a, b])
+                .getRankPlaces(ids)
                 .then(({ total, places }) => {
                     if (n !== seq.current) return;
-                    if (total < 2 || places.length !== 2) return state.clear();
+                    if (total < 2 || places.length !== ids.length) return state.clear();
                     const pos = places.map(posOf);
-                    const fresh = state.ids?.[0] !== a || state.ids?.[1] !== b;
-                    const back = fresh && undone.current ? [a, b].map((id) => state.last.get(id)) : [];
+                    const fresh = !sameIds(state.ids, ids);
+                    const back = fresh && undone.current ? ids.map((id) => state.last.get(id)) : [];
                     if (fresh) undone.current = false;
-                    const from = back.length === 2 && back.every(Boolean) ? (back as Pos[]) : null;
+                    const from = back.length === ids.length && back.every(Boolean) ? (back as Pos[]) : null;
                     // A pick's glide isn't cut off by the refit that follows it.
                     const left = fresh ? 0 : state.start + state.ms - performance.now();
                     const ms = glide.current === 0 ? 0 : fresh || state.picking ? glide.current : left > 0 ? left : DRIFT_MS;
                     state.picking = false;
-                    state.show([a, b], total, pos, from, ms);
+                    state.show(ids, total, pos, from, ms);
                 })
                 .catch(() => {});
         };
         load();
         return window.api.onRanksChanged(load);
-    }, [state, a, b, on, undone]);
+    }, [state, key, on, undone]);
     return state;
 }
 /** Half the drawing's width. */
@@ -136,7 +140,22 @@ const FAT = 12;
 /** The longest a mark gets, of the whole height. */
 const MAX_BLOCK = 0.1;
 
-export function RankScale({ state }: { state: ScaleState }): JSX.Element {
+/** `left` / `right`: the file with its mark on that side (none, for now). `style`: where its line is. */
+export function RankScale({
+    state,
+    left,
+    right,
+    style,
+}: {
+    state: ScaleState;
+    left: number | null;
+    right: number | null;
+    style: React.CSSProperties;
+}): JSX.Element {
+    const sides = useRef({ left, right });
+    sides.current = { left, right };
+    const askRef = useRef<() => void>(() => {});
+    useLayoutEffect(() => askRef.current(), [left, right]);
     const ref = useRef<HTMLCanvasElement>(null);
     useLayoutEffect(() => {
         const canvas = ref.current;
@@ -173,7 +192,9 @@ export function RankScale({ state }: { state: ScaleState }): JSX.Element {
 
             const appear = state.appearMs > 0 ? Math.min(1, (performance.now() - state.shownAt) / state.appearMs) : 1;
             state.now().forEach((p, i) => {
-                const dir = i === 0 ? -1 : 1;
+                const id = state.ids?.[i];
+                const dir = id === sides.current.left ? -1 : id === sides.current.right ? 1 : 0;
+                if (dir === 0) return;
                 const y = yOf(p.rank);
                 ctx.globalAlpha = appear;
                 // A bar along the line that shrinks as the file settles, and a
@@ -220,6 +241,7 @@ export function RankScale({ state }: { state: ScaleState }): JSX.Element {
             if (!raf) raf = requestAnimationFrame(draw);
         };
         draw();
+        askRef.current = ask;
         state.listeners.add(ask);
         const ro = new ResizeObserver(() => {
             cancelAnimationFrame(raf);
@@ -235,8 +257,8 @@ export function RankScale({ state }: { state: ScaleState }): JSX.Element {
     return (
         <canvas
             ref={ref}
-            className="pointer-events-none absolute inset-y-0 left-1/2 z-30 h-full"
-            style={{ width: HALF * 2, marginLeft: -HALF }}
+            className="pointer-events-none absolute inset-y-0 z-30 h-full"
+            style={{ ...style, width: HALF * 2, marginLeft: -HALF }}
         />
     );
 }

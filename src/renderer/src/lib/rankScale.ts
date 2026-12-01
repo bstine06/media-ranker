@@ -4,7 +4,7 @@ import type { RankPlace } from "@renderer/shared/types/types";
 // at the bottom, with a lens: the stretch around each file is magnified and
 // the rest squeezed to make room. The ends never move.
 
-/** How much of the line each file's stretch takes (40% for both). */
+/** How much of the line each file's stretch takes (40% for two, 60% for three). */
 const SHARE = 0.2;
 /** A stretch covers this many places either side, at least, … */
 const REACH = 20;

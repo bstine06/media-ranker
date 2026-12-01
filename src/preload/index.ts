@@ -496,29 +496,22 @@ const api = {
         ),
 
     // ── Comparisons ────────────────────────────────────────────────────────
-    getPair: (
-        folderPrefixes: string[] | null,
-        filter: FilterNode | null,
+    getSet: (
+        from: unknown,
+        size: number,
         options: { unsettled: boolean; avoid: number[] },
-    ): Promise<[unknown, unknown] | null> =>
-        ipcRenderer.invoke("get-pair", folderPrefixes, filter, options),
+        include: number | null,
+    ): Promise<unknown[] | null> => ipcRenderer.invoke("get-set", from, size, options, include),
 
-    refitPair: (
-        ids: [number, number],
-        laneA: unknown,
-        laneB: unknown,
-        kingSide: "a" | "b" | null,
+    refitSet: (
+        ids: (number | null)[],
+        from: unknown,
+        fixed: number[],
         recentIds: number[],
         unsettled: boolean,
-    ): Promise<[unknown, unknown] | null> =>
-        ipcRenderer.invoke("refit-pair", ids, laneA, laneB, kingSide, recentIds, unsettled),
+    ): Promise<unknown[] | null> => ipcRenderer.invoke("refit-set", ids, from, fixed, recentIds, unsettled),
 
-    recordComparison: (
-        winnerId: number,
-        loserId: number,
-    ): Promise<unknown | null> =>
-        ipcRenderer.invoke("record-comparison", winnerId, loserId),
-
+    recordPick: (order: number[]): Promise<unknown[] | null> => ipcRenderer.invoke("record-pick", order),
 
     getChallenger: (
         kingId: number,

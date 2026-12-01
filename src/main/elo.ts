@@ -3,48 +3,35 @@ import type { DbFile } from "./db";
 import { filterSql, type FilterNode } from "./tagFilter";
 import { isUnsettled, lastCompared, outsideOf, picksChanged, scorePick, unsureOf } from "./scores";
 
-// Library-wide rank (1 = best) among active files.
-function rankOf(id: number): number {
-    return (
-        getDb()
-            .prepare(
-                `SELECT COUNT(*) AS n FROM files
-                 WHERE status = 'active' AND id != ?
-                 AND elo_score > (SELECT elo_score FROM files WHERE id = ?)`,
-            )
-            .get(id, id) as { n: number }
-    ).n + 1;
-}
+/** What each of the three results of an ordered three counts for: together,
+ *  what an ordering tells (log2 of 6 bits, against 3 for three picks). */
+const THREE_WEIGHT = Math.log2(6) / 3;
 
 /**
- * Records a pick and updates both files' scores (the others follow with the
- * refit, see scores.ts).
+ * Records a pick, best first (2 files, or 3 in order), and updates their
+ * scores (the others follow with the refit, see scores.ts). Returns them as
+ * they are now, in that order.
  */
-export function recordComparison(winnerId: number, loserId: number, domainPath: string) {
+export function recordPick(order: number[], domainPath: string): DbFile[] | null {
     const db = getDb();
-    const getFile = (id: number) =>
-        db.prepare("SELECT * FROM files WHERE id = ?").get(id) as DbFile | undefined;
-    if (!getFile(winnerId) || !getFile(loserId)) return null;
-
-    const winnerRankBefore = rankOf(winnerId);
-    const loserRankBefore = rankOf(loserId);
-    const scores = scorePick(winnerId, loserId);
-    let comparisonId: number;
+    const byId = db.prepare("SELECT * FROM files WHERE id = ?");
+    const now = (): DbFile[] => order.map((id) => byId.get(id) as DbFile);
+    if (order.length < 2 || new Set(order).size !== order.length || !now().every(Boolean)) return null;
+    const weight = order.length === 3 ? THREE_WEIGHT : 1;
     try {
-        comparisonId = updateEloScores(winnerId, loserId, scores.winner, scores.loser, scores.outside, domainPath);
+        db.transaction(() => {
+            for (let i = 0; i < order.length; i++) {
+                for (let j = i + 1; j < order.length; j++) {
+                    const s = scorePick(order[i], order[j], weight);
+                    updateEloScores(order[i], order[j], s.winner, s.loser, s.outside, weight, domainPath);
+                }
+            }
+        })();
     } catch (err) {
         picksChanged(); // it wasn't written down after all
         throw err;
     }
-    return {
-        comparisonId,
-        newWinnerScore: scores.winner.score,
-        newLoserScore: scores.loser.score,
-        winner: getFile(winnerId)!,
-        loser: getFile(loserId)!,
-        winnerRank: { before: winnerRankBefore, after: rankOf(winnerId) },
-        loserRank: { before: loserRankBefore, after: rankOf(loserId) },
-    };
+    return now();
 }
 
 export function getFilteredFiles(
@@ -76,7 +63,7 @@ export function getFilteredFiles(
         .all(...params) as DbFile[];
 }
 
-// What one side of Compare draws from: its folders and the tag filter.
+// What Compare draws from: its folders and the tag filter.
 export interface PoolFilter {
     folderPrefixes: string[] | null;
     filter: FilterNode | null;
@@ -84,7 +71,7 @@ export interface PoolFilter {
 
 /** How Compare picks. */
 export interface PickOptions {
-    /** One unsettled file in every pair, against a settled one. */
+    /** One unsettled file in every pair, against settled ones. */
     unsettled: boolean;
     /** On screen now: not straight back, unless there's nothing else. */
     avoid: number[];
@@ -118,10 +105,27 @@ function settledOf(files: DbFile[]): DbFile[] {
         .map((x) => x.f);
 }
 
+const isNew = (f: DbFile): boolean => f.comparison_count === 0;
+/** A file that's never been compared faces one that has: two new ones always
+ *  give the same result, and say nothing about the rest. The first few picks
+ *  (nothing to face yet) are new against new. */
+const STARTERS = 20;
+function comparedOf(files: DbFile[]): DbFile[] {
+    const compared = files.filter((f) => !isNew(f));
+    return compared.length >= Math.min(STARTERS, Math.max(2, Math.ceil(files.length / 4))) ? compared : files;
+}
+
 // Picks an opponent for `file` from `others` (which must not contain it):
-// not seen lately, and usually with a similar score.
-function pickOpponent(file: DbFile, others: DbFile[], { unsettled, avoid }: PickOptions): DbFile {
+// not seen lately, and usually with a similar score. `beside`: the files
+// it'd be shown with.
+function pickOpponent(
+    file: DbFile,
+    others: DbFile[],
+    { unsettled, avoid }: PickOptions,
+    beside: DbFile[] = [file],
+): DbFile {
     let from = without(others, new Set(avoid));
+    if (beside.some(isNew)) from = comparedOf(from);
     if (unsettled) {
         if (isUnsettled(file, from)) {
             // Files from other collections say where it belongs.
@@ -136,102 +140,94 @@ function pickOpponent(file: DbFile, others: DbFile[], { unsettled, avoid }: Pick
     const unseen = longestUnseen(from);
     const pool = unseen.slice(0, Math.max(2, Math.ceil(unseen.length * 0.67)));
     if (Math.random() < 0.1) return randomOf(pool);
+    // (A new file's score says nothing yet: a wide range, so the few files
+    // it can face early on take turns.)
+    const reach = isNew(file) ? 0.5 : 0.2;
     const near = new Set(
         [...pool]
             .sort((a, b) => Math.abs(a.elo_score - file.elo_score) - Math.abs(b.elo_score - file.elo_score))
-            .slice(0, Math.max(2, Math.floor(pool.length * 0.2))),
+            .slice(0, Math.max(2, Math.floor(pool.length * reach))),
     );
     const list = pool.filter((f) => near.has(f)); // still longest unseen first
     return randomOf(list.slice(0, Math.max(1, Math.ceil(list.length / 4))));
 }
 
-// A pair with each side drawn from its own pool (they may overlap; a file
-// never faces itself): the file not compared for the longest, give or take,
-// on either side, and an opponent for it.
-export function getLanePair(laneA: PoolFilter, laneB: PoolFilter, options: PickOptions): [DbFile, DbFile] | null {
-    const poolA = getFilteredFiles(laneA.folderPrefixes, laneA.filter);
-    const poolB = getFilteredFiles(laneB.folderPrefixes, laneB.filter);
-    if (poolA.length === 0 || poolB.length === 0) return null;
-
-    const anchorIsA = Math.random() < 0.5;
-    const anchorPool = anchorIsA ? poolA : poolB;
-    const otherPool = anchorIsA ? poolB : poolA;
-
-    // Anchors that have at least one possible opponent.
-    const otherIds = new Set(otherPool.map((f) => f.id));
-    let anchors = anchorPool.filter((f) => otherIds.size > 1 || !otherIds.has(f.id));
-    if (anchors.length === 0) return null;
-    anchors = without(anchors, new Set(options.avoid));
-    if (options.unsettled) {
-        const among = outsideOf(otherPool);
-        const open = anchors.filter((f) => isUnsettled(f, among));
-        if (open.length > 0) anchors = open;
-        else options = { ...options, unsettled: false };
-    }
-    const unseen = longestUnseen(anchors);
-    const anchor = randomOf(unseen.slice(0, Math.max(1, Math.floor(unseen.length * 0.05))));
-    const opponent = pickOpponent(
-        anchor,
-        otherPool.filter((f) => f.id !== anchor.id),
-        options,
-    );
-    return anchorIsA ? [anchor, opponent] : [opponent, anchor];
-}
-
-export function getPair(
-    folderPrefixes: string[] | null,
-    filter: FilterNode | null,
+/**
+ * The next files to compare (2 or 3, as many as there are): the one not
+ * compared for the longest, give or take, and opponents for it, in any
+ * order. `include`: this file instead, if it's among them (it was taken off
+ * the screen before it was picked).
+ */
+export function getSet(
+    pool: PoolFilter,
+    size: number,
     options: PickOptions,
-): [DbFile, DbFile] | null {
-    const pool = { folderPrefixes, filter };
-    return getLanePair(pool, pool, options);
+    include: number | null = null,
+): DbFile[] | null {
+    const files = getFilteredFiles(pool.folderPrefixes, pool.filter);
+    if (files.length < 2) return null;
+
+    let anchor = include === null ? undefined : files.find((f) => f.id === include);
+    if (!anchor) {
+        let anchors = without(files, new Set(options.avoid));
+        if (options.unsettled) {
+            const among = outsideOf(files);
+            const open = anchors.filter((f) => isUnsettled(f, among));
+            if (open.length > 0) anchors = open;
+            else options = { ...options, unsettled: false };
+        }
+        const unseen = longestUnseen(anchors);
+        anchor = randomOf(unseen.slice(0, Math.max(1, Math.floor(unseen.length * 0.05))));
+    }
+    const set = [anchor];
+    fill(set, files, size, options);
+    return set
+        .map((f) => ({ f, order: Math.random() }))
+        .sort((a, b) => a.order - b.order)
+        .map((x) => x.f);
 }
 
-// After the filters change: keep each side of the current pair that still
-// fits its side's filter, and replace only the side(s) that don't. A king is
-// exempt (it stays whatever the filters say). Returns null if a side can't
-// be filled.
-export function refitPair(
-    ids: [number, number],
-    laneA: PoolFilter,
-    laneB: PoolFilter,
-    kingSide: "a" | "b" | null,
+/** Adds opponents for the set's first file until it has `size`. */
+function fill(set: DbFile[], files: DbFile[], size: number, options: PickOptions): void {
+    while (set.length < size) {
+        const others = files.filter((f) => !set.some((s) => s.id === f.id));
+        if (others.length === 0) return;
+        set.push(pickOpponent(set[0], others, options, set));
+    }
+}
+
+/**
+ * The files on screen after the filters change, or with a place to fill
+ * (null): each that still fits stays where it is, and the others' places get
+ * new ones. `fixed` ones stay whatever the filters say (a king).
+ */
+export function refitSet(
+    ids: (number | null)[],
+    pool: PoolFilter,
+    fixed: number[],
     recentIds: number[] = [],
     unsettled = false,
-): [DbFile, DbFile] | null {
-    const db = getDb();
-    const byId = (id: number): DbFile | undefined =>
-        db
-            .prepare(`SELECT * FROM files WHERE id = ? AND status = 'active'`)
-            .get(id) as DbFile | undefined;
-    const pools = [laneA, laneB].map((l) =>
-        getFilteredFiles(l.folderPrefixes, l.filter),
-    );
-    const current = ids.map(byId);
-    const fits = [0, 1].map((i) => {
-        const f = current[i];
-        if (!f) return false;
-        if (kingSide === (i === 0 ? "a" : "b")) return true;
-        return pools[i].some((p) => p.id === f.id);
+): DbFile[] | null {
+    const byId = getDb().prepare(`SELECT * FROM files WHERE id = ? AND status = 'active'`);
+    const files = getFilteredFiles(pool.folderPrefixes, pool.filter);
+    const places = ids.map((id) => {
+        const f = id === null ? undefined : (byId.get(id) as DbFile | undefined);
+        return f && (fixed.includes(f.id) || files.some((p) => p.id === f.id)) ? f : null;
     });
-
-    if (fits[0] && fits[1]) return [current[0]!, current[1]!];
-    if (!fits[0] && !fits[1]) return getLanePair(laneA, laneB, { unsettled, avoid: ids });
-
-    const keep = fits[0] ? 0 : 1;
-    const replace = 1 - keep;
-    const kept = current[keep]!;
-    const candidates = pools[replace].filter((f) => f.id !== kept.id);
-    if (candidates.length === 0) return null;
-    // A king's challenger skips recent opponents when it can.
-    const recent = new Set(kingSide ? recentIds : []);
-    const fresh = candidates.filter((f) => !recent.has(f.id));
-    const replacement = pickOpponent(
-        kept,
-        fresh.length > 0 ? fresh : candidates,
-        { unsettled, avoid: [] },
-    );
-    return keep === 0 ? [kept, replacement] : [replacement, kept];
+    const kept = places.filter((f): f is DbFile => f !== null);
+    if (kept.length === ids.length) return kept;
+    if (kept.length === 0) {
+        return getSet(pool, ids.length, { unsettled, avoid: ids.filter((id): id is number => id !== null) });
+    }
+    // Not ones seen lately (a king's challengers), or just taken away.
+    const recent = new Set(recentIds);
+    const shown = new Set<number>([...kept.map((f) => f.id), ...ids.filter((id): id is number => id !== null)]);
+    const set = [...kept];
+    fill(set, without(files.filter((f) => !recent.has(f.id)), shown), ids.length, { unsettled, avoid: [] });
+    fill(set, files, ids.length, { unsettled, avoid: [] });
+    if (set.length < 2) return null;
+    const added = set.slice(kept.length);
+    return places.map((f) => f ?? added.shift() ?? null).filter((f): f is DbFile => f !== null);
 }
 
 // King of the Hill: find a challenger for a fixed file. Challengers come from

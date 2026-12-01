@@ -739,12 +739,19 @@ function LayerPlayer({
     onShownRef.current = onShown;
     const fileId = spot.file.id;
     const playerKey = keyOf(spot);
+    const wasReady = useRef(false);
     const ready = useCallback(() => {
+        wasReady.current = true;
         readyFiles.add(playerKey);
         onShownRef.current();
         onReadyRef.current?.();
     }, [readyFiles, playerKey]);
-    useEffect(() => () => void readyFiles.delete(playerKey), [readyFiles, playerKey]);
+    useEffect(() => {
+        // (Ready before this ran, a picture already in memory, it's dropped
+        // by development's mount, unmount, mount: put back.)
+        if (wasReady.current) readyFiles.add(playerKey);
+        return () => void readyFiles.delete(playerKey);
+    }, [readyFiles, playerKey]);
     // The media's shape, as the player reported it on loading (it reports
     // it only then).
     const aspectRef = useRef<number | null>(null);

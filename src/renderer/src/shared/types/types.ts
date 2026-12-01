@@ -236,16 +236,6 @@ export interface PoolFilter {
     filter: FilterNode | null;
 }
 
-export interface ComparisonResult {
-    comparisonId: number;
-    newWinnerScore: number;
-    newLoserScore: number;
-    winner: DbFile;
-    loser: DbFile;
-    winnerRank: { before: number; after: number };
-    loserRank: { before: number; after: number };
-}
-
 /** Where a file is in the library's ranking, for Compare's scale. */
 export interface RankPlace {
     id: number;
@@ -341,7 +331,7 @@ export interface HistoryItem {
 }
 
 export type HistoryMeta =
-    | { kind: "compare"; winnerId: number; loserId: number }
+    | { kind: "compare"; order: number[] }
     | { kind: "pass-no"; fileId: number; tagId: number }
     | { kind: "file-tag"; fileId: number; tagId: number }
     | { kind: "delete"; fileIds: number[] }

@@ -380,3 +380,20 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] Settings: "Compare: animate picks" on / off (instead of the slider)
 [ ] Settings: two columns, by view; Library and Delete records at the
     bottom; every setting still works
+
+
+15. COMPARE: THREE AT ONCE, TAB, MATCHMAKING (placement is gone)
+    (Items above about placement or 2 picking no longer apply.)
+[ ] Placement is gone: no "Place N unsettled", no Place button, scores as before
+[ ] A fresh library (or after a reset): early picks give varied results
+[ ] + : the lines open and a third file rises; − : the middle one sinks and
+    the lines close; remembered; animations off: at once
+[ ] The file taken away: back with +, or in the next pair after a pick; ⌘Z
+    after that pick and it's still not lost
+[ ] Three: Space picks the 1st (label), Space again the 2nd; on the 1st takes
+    it back, ⌘Z too; only then does anything move; one ⌘Z undoes all three
+[ ] Two scales, same heights; the middle file's mark on both
+[ ] Hold Tab: 1 / 2 / 3 pick; not held: focus. Pairs: 2 does nothing. During
+    the transition a number only skips. ⌘Tab away and back: not stuck
+[ ] K: middle, left or right of three; two files until it ends; − + dimmed
+[ ] G on each of three and back; only the right one is heard
