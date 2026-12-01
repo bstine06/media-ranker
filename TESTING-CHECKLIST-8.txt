@@ -460,3 +460,12 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] T rotates (Compare, Pass, Sweep, file view, Edit mode, Browse); T no
     longer opens the tag picker. J full screen. H as before
 [ ] Tag picker: Tab + 1 / 2 and typing (q, w, e, 1…) as before
+
+
+20. COMPARE: UP TO SIX, TWO BY TWO (replaces 8, the row of four, and the R / F
+    keys in 18 and 19)
+[ ] Sizes 2, 3, 4, 6. Keys Q W E / A S D: 6 as laid out; 4 (two by two) Q W /
+    A S; 3: a column each; 2: Q A left, E D right
+[ ] 6: two marks, then two by two; one dropped there: a row of three, with
+    the scale; Tab back through all of it
+[ ] R rotates and F is full screen again; T opens the tag picker again

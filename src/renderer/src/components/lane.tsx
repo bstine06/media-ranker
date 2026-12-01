@@ -25,7 +25,7 @@ export async function measureAspect(file: DbFile): Promise<number> {
 }
 
 /**
- * J: full screen (the window's own, with the sidebar hidden by the app).
+ * F: full screen (the window's own, with the sidebar hidden by the app).
  * Esc leaves it (and first closes the file view, if one is open over the
  * view). Leaving the view leaves full screen too. Only a full screen F
  * started is undone; one the user chose themselves stays.

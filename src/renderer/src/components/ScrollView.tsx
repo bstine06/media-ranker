@@ -264,7 +264,7 @@ export default function ScrollView({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [jumpTo?.n]);
 
-    // T: rotate the file on screen left. K: pin it in Compare.
+    // R: rotate the file on screen left. K: pin it in Compare.
     // (The rest of the keys: lib/keys.ts.)
     useEffect(() => {
         if (!active || !currentFile || editing) return;

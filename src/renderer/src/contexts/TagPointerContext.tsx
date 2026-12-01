@@ -19,9 +19,9 @@ import { byTagOrder } from "@renderer/lib/tagGroups";
 // (Sweep, Pass, the scroll and single file views; not Compare or Browse's grid).
 // The same keys everywhere a pointer surface is active:
 //   Space  toggle the tag on the file under the pointer
-//   Tab (or right click on media)  hold: the picker. Tab steps back
+//   Tab / T (or right click on media)  hold: the picker. Tab steps back
 //     through earlier tags, Shift+Tab forward, Space picks; or type to
-//     search. Tab held + 1 / 2: same category / related.
+//     search. Tab (or T) held + 1 / 2: same category / related.
 //     Esc (or right click) lets go.
 //   `  new random tag, in the picker too until something's typed (and, with Random on, a new one every interval)
 //   H  put the pointer away (no pointer, nothing counted) / bring it back
@@ -146,7 +146,7 @@ interface TagPointerValue {
     /** The tag being carried (null: none picked). */
     tag: DbTagWithCategory | null;
     /** H: put away. No pointer drawn, nothing counted, nothing tagged, no
-     *  rerolls (random pauses). Tab / right click bring it back. */
+     *  rerolls (random pauses). Tab / T / right click bring it back. */
     hidden: boolean;
     /** The tag a press applies: the one on screen (the old one mid-roll). */
     applyTag: DbTagWithCategory | null;
@@ -588,7 +588,7 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
     const listModeRef = useRef<ListMode | null>(null);
     listModeRef.current = listMode;
     const [listIndex, setListIndex] = useState(0);
-    // Hold keys down right now (Tab): with one
+    // Hold keys down right now (Tab, or the T that opened it): with one
     // held, 1 / 2 open the lists.
     const heldKeys = useRef(new Set<string>());
     // Resting on an earlier tag in the rolodex picks it when this fires.
@@ -659,7 +659,7 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
 
     const openPicker = useCallback(() => {
         if (pickingRef.current || passRef.current) return;
-        // Opening it (Tab, right click) brings a put-away pointer back.
+        // Opening it (Tab / T, right click) brings a put-away pointer back.
         if (hiddenRef.current) setHidden(false);
         setQuery("");
         setSearchMode(false);
@@ -820,7 +820,7 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
     actions.current = { reroll, toggleTarget };
     useEffect(() => {
         if (!enabled) return;
-        const isHoldKey = (code: string) => code === "Tab";
+        const isHoldKey = (code: string) => code === "Tab" || code === "KeyT";
         const onKey = (e: KeyboardEvent) => {
             if (e.metaKey || e.ctrlKey || e.altKey) return;
             if (!pickingRef.current) {
@@ -837,8 +837,8 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
                 };
                 // Put away (H), the pointer does nothing: Space and ` are
                 // still caught (so they don't fall through to the view)
-                // but tag nothing and roll nothing. Tab brings it back
-                // and opens the picker; H brings it back as it was.
+                // but tag nothing and roll nothing. Tab / T bring it back
+                // and open the picker; H brings it back as it was.
                 if (isHoldKey(e.code)) {
                     claim();
                     if (e.repeat) return;
@@ -867,15 +867,17 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
                 setHighlight((i) => (matches.length ? (i + by + matches.length) % matches.length : 0));
             const { stack, cursor, listItems, listIndex } = stackState.current;
             const mode = listModeRef.current;
-            // Holding Tab never steps on its own (no key repeat).
+            // Holding Tab never steps on its own (no key repeat), and the T
+            // that opened the picker doesn't type while it's held.
             if (e.code === "Tab" && e.repeat) return;
+            if (e.code === "KeyT" && heldKeys.current.has("KeyT")) return;
             if (e.code === "Tab") heldKeys.current.add("Tab");
             const listKey =
                 e.code === "Digit1" ? "category" : e.code === "Digit2" ? "related" : null;
             // (Held + 3 does nothing: not a search for "3" by a slip.)
             if (e.code === "Digit3" && heldKeys.current.size > 0) return;
             if (listKey && heldKeys.current.size > 0) {
-                // Tab held + 1 / 2: open that list, or step down it.
+                // Tab (or T) held + 1 / 2: open that list, or step down it.
                 if (e.repeat) return;
                 cancelDouble();
                 if (mode === listKey) {

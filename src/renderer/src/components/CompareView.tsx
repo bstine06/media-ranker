@@ -40,9 +40,11 @@ async function preloadFile(rootPath: string, file: DbFile): Promise<void> {
 }
 
 /** How many files − / + step through. */
-const SIZES = [2, 3, 4, 6, 8];
-/** Up to this many are in one row (and in order, with the scale). */
-const ONE_ROW = 4;
+const SIZES = [2, 3, 4, 6];
+/** Up to this many are in one row (with the scale); four are two by two. */
+const ONE_ROW = 3;
+/** The best this many are put in order. */
+const ORDERED = 4;
 
 /** Where a file is (% of the width and height). */
 interface Place {
@@ -60,12 +62,12 @@ interface Layout {
     /** The ones with a place, in reading order. */
     order: number[];
 }
-/** Over four start in two rows; all but four get marked to go first. */
-const marksOf = (n: number): number => Math.max(0, n - ONE_ROW);
+/** All but four get marked to go first. */
+const marksOf = (n: number): number => Math.max(0, n - ORDERED);
 /**
- * Where each of `n` files is. Over four are in two rows: the first ones
- * dropped are only marked, and nothing moves until there are four left, which
- * then become one row (left to right as they were). In one row, a dropped
+ * Where each of `n` files is. Six are three by two: the first ones dropped
+ * are only marked, and nothing moves until there are four left, then two by
+ * two. One dropped of those, the three left are one row, and there a dropped
  * file at an end is off its own side at the size it had, another stays where
  * it was and its neighbours close over it. `removed` (−) ones have no place.
  */
@@ -85,18 +87,39 @@ function layoutOf(n: number, out: number[], removed: number[]): Layout {
         });
     };
     share();
+    const middle = (k: number): number => places[k].left + places[k].width / 2;
+    const byPlace = (a: number, b: number): number => middle(a) - middle(b) || places[a].top - places[b].top;
+    // Those left, in the shape that many have, each about where it was.
+    const reshape = (): void => {
+        const left = rows.flatMap(liveIn).sort(byPlace);
+        if (left.length > ORDERED) return share();
+        if (left.length === ORDERED) {
+            const col = (ids: number[]): number[] => ids.sort((a, b) => places[a].top - places[b].top || middle(a) - middle(b));
+            const [a, b] = [col(left.slice(0, 2)), col(left.slice(2))];
+            rows = [
+                [a[0], b[0]],
+                [a[1], b[1]],
+            ];
+        } else rows = [left];
+        share();
+    };
     let rest = out;
     if (rows.length === 2) {
         for (const i of removed) if (places[i]) places[i].live = false;
-        share();
-        const dropped = out.filter((i) => !removed.includes(i));
+        if (removed.length > 0) reshape();
+        rest = out.filter((i) => !removed.includes(i));
         const marks = marksOf(n - removed.length);
-        if (marks > 0 && dropped.length < marks) return { places, rows, order: rows.flatMap(liveIn) };
-        for (const i of dropped.slice(0, marks)) if (places[i]) places[i].live = false;
-        const middle = (k: number): number => places[k].left + places[k].width / 2;
-        rows = [rows.flatMap(liveIn).sort((a, b) => middle(a) - middle(b) || places[a].top - places[b].top)];
-        share();
-        rest = dropped.slice(marks);
+        if (marks > 0) {
+            if (rest.length < marks) return { places, rows, order: rows.flatMap(liveIn) };
+            for (const i of rest.slice(0, marks)) if (places[i]) places[i].live = false;
+            reshape();
+            rest = rest.slice(marks);
+        }
+        while (rows.length === 2 && rest.length > 0) {
+            if (places[rest[0]]) places[rest[0]].live = false;
+            rest = rest.slice(1);
+            reshape();
+        }
     }
     for (const i of rest) {
         const p = places[i];
@@ -246,7 +269,7 @@ export default function CompareView({
     // G again, or Esc, closes the file view (back to its side, like ← Back).
     // An open tag picker keeps Esc for itself.
     const inspecting = !!inspect && !inspect.closing;
-    // J / Esc: full screen, as in Sweep and Pass.
+    // F / Esc: full screen, as in Sweep and Pass.
     const noPicking = useRef(false);
     useLaneFullscreen({
         active,
@@ -311,7 +334,7 @@ export default function CompareView({
     const lostRef = useRef(new Map<number, LostToDelete>());
     const lostCount = useRef(0);
     const pairShownAtRef = useRef(0);
-    // Each card's rotate-left, for T on the focused file (by file).
+    // Each card's rotate-left, for R on the focused file (by file).
     const rotates = useRef(new Map<number, () => void>()).current;
     // Files taken off the screen before they were picked (−): they come back
     // with +, or with the next pick.
@@ -773,15 +796,16 @@ export default function CompareView({
     }, [out]);
     /** Changes what's dropped, with the motion that goes with it. */
     const setDrops = (p: DbFile[], ids: number[], gone: number[], came: number[], left: number[]): void => {
-        const before = layoutNow(p).rows.length;
-        const after = layoutFor(p, ids, gone).rows.length;
+        const shape = (l: Layout): string => (l.rows.length === 1 ? "row" : l.rows.map((row) => row.filter((i) => l.places[i].live).length).join());
+        const before = shape(layoutNow(p));
+        const after = shape(layoutFor(p, ids, gone));
         if (before !== after) startTurning(p);
-        else if (after === 1) startMoving();
-        setUnder(after === 1 && before === 1 ? came : []);
+        else if (after === "row") startMoving();
+        setUnder(after === "row" && before === "row" ? came : []);
         setGoing(left);
         tapped.current = null;
         setOut(ids, gone);
-        if ((before === 2 && after === 1) || p.length - ids.length === 2) pairSince.current = performance.now();
+        if ((before !== after && left.length > 0) || p.length - ids.length === 2) pairSince.current = performance.now();
     };
     const leave = (p: DbFile[], at: number): void => {
         const id = p[at].id;
@@ -1705,8 +1729,8 @@ export default function CompareView({
                     </button>
                 </div>
                 <span className="ml-auto truncate">
-                    Q W E R / A S D F focus, again or Space {onMarked ? "unmark" : grid ? "mark to drop" : dropping ? "drop" : "pick"}
-                    {dropped.length > 0 && " · Tab bring back"} · K pin · G file view · T rotate · X audio · H hide info · J full screen
+                    Q W E / A S D focus, again or Space {onMarked ? "unmark" : grid && layout.order.length > ORDERED ? "mark to drop" : dropping ? "drop" : "pick"}
+                    {dropped.length > 0 && " · Tab bring back"} · K pin · G file view · R rotate · X audio · H hide info · F full screen
                 </span>
             </div>
         </div>
@@ -1768,7 +1792,7 @@ function CompareCard({
     shown: boolean;
     /** Its player, coming from another place, flies here over this long. */
     arriveMs: number;
-    /** Filled with this file's rotate-left (T on the focused one). */
+    /** Filled with this file's rotate-left (R on the focused one). */
     rotates: Map<number, () => void>;
     /** Cut off at its edges (not while its picture comes from elsewhere). */
     clip: boolean;

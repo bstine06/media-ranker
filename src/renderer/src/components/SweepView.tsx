@@ -51,9 +51,9 @@ import { filterKey, pruneFilter } from "@renderer/lib/tagFilters";
 //     click lets go.
 //   + / −  add a lane below / remove the bottom one (1 to 3 lanes; the
 //          pointer's lane is the one the keys act on)
-//   G  open in file view    T  rotate left    K  pin in Compare
+//   G  open in file view    R  rotate left    K  pin in Compare
 //   X  hear every video on screen (mixed, no clipping) / just the pointer's
-//   J  full screen (Esc leaves it)
+//   F  full screen (Esc leaves it)
 //   H  hide the pointer and menus (the pointer does nothing until it's back)
 
 const INTERVALS = [15, 30, 60, 120, 300];
@@ -166,7 +166,7 @@ export default function SweepView({
         [pin, setView],
     );
 
-    // J: full screen (just the strip: no sidebar, no toolbar). It's the
+    // F: full screen (just the strip: no sidebar, no toolbar). It's the
     // window's own full screen, so Esc reaches us: Esc leaves it (unless the
     // pointer's hold is open; Esc lets go of that first). H (the pointer put
     // away, app-wide): content only, no pointer, toolbar or hints. Esc also

@@ -215,7 +215,7 @@ export default function BrowseView({
     }, [activeFolder, activeFilter, showUnsorted]);
 
     // G: the tile (or row) under the mouse in the file view, as in Sweep,
-    // Pass and Compare; G again, or Esc, closes it. T: turns the tile (or
+    // Pass and Compare; G again, or Esc, closes it. R: turns the tile (or
     // row) under the mouse, zoomed or not (one undo step per press). Not
     // while picking a folder picture. (An open tag picker keeps Esc for
     // itself.)

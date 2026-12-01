@@ -243,7 +243,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     const toggleCompareTransition = useCallback(() => setCompareTransition((ms) => (ms > 0 ? 0 : 800)), []);
     const [compareCount, setCompareCount] = useState(() => {
         const n = savedNum("compareCount", 2, 2, 8);
-        return [2, 3, 4, 6, 8].includes(n) ? n : 2;
+        return [2, 3, 4, 6].includes(n) ? n : n > 6 ? 6 : 2;
     });
     const [compareInfo, setCompareInfo] = useState(() => savedBool("compareInfo", true));
     const toggleCompareInfo = useCallback(() => setCompareInfo((i) => !i), []);

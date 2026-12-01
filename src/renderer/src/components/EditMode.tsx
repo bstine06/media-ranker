@@ -439,7 +439,7 @@ export function EditsMenu({ file, session }: { file: DbFile; session: EditSessio
             <div className="flex gap-1 px-3">
                 <button
                     onClick={() => turn(1)}
-                    title="Rotate left (T)"
+                    title="Rotate left (R)"
                     className="rounded-md bg-neutral-800 p-1.5 text-neutral-300 hover:bg-neutral-700 hover:text-white"
                 >
                     <RotateIcon className="h-4 w-4" />
