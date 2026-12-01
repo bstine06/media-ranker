@@ -192,9 +192,9 @@ export function RankScale({ state }: { state: ScaleState }): JSX.Element {
                     g.addColorStop(1, "rgba(255,255,255,0)");
                     ctx.globalAlpha = appear * p.unsure;
                     ctx.fillStyle = under;
-                    ctx.fillRect(dir < 0 ? HALF - 13 : HALF + 1, top, 12, bottom - top);
+                    ctx.fillRect(dir < 0 ? HALF - 6 : HALF + 1, top, 5, bottom - top);
                     ctx.fillStyle = g;
-                    ctx.fillRect(dir < 0 ? HALF - 11 : HALF + 2, top, 9, bottom - top);
+                    ctx.fillRect(dir < 0 ? HALF - 5 : HALF + 2, top, 3, bottom - top);
                     ctx.globalAlpha = appear;
                 }
                 if (p.tick > 0.01) {

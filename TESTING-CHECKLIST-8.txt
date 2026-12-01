@@ -358,3 +358,5 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] (Instead of the loser sliding out:) it goes grey and shrinks a little,
     and the next picture pushes it out; never a black half; after an undo
     it's back in color and full size
+[ ] The setting is the whole transition (70% grey + glide, 30% push): at
+    800 ms nothing is frozen. Bands are thin (3 px)

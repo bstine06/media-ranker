@@ -45,10 +45,9 @@ type Side = "a" | "b";
 // After a new pair appears, ignore S this long so an extra keypress meant
 // for the last round doesn't pick on the new one.
 const PICK_LOCKOUT_MS = 175;
-/** The loser going grey (less if the whole transition is shorter). */
-const LOSE_MS = 150;
-/** The next pair's way in (less if the transition is shorter). */
-const ENTER_MS = 220;
+/** The transition setting is the whole of it: this share for the loser going
+ *  grey while the ticks glide, the rest for the next pair coming in. */
+const SHOW_SHARE = 0.7;
 
 // The info bar slides in when the cursor is within this many px of a card's top.
 
@@ -727,7 +726,7 @@ export default function CompareView({
     // The loser goes grey and shrinks a little while the ticks glide; the
     // winner stays as it is, until the next pair pushes both out. Any key cuts it short (see below).
     const undoneRef = useRef(false);
-    const scale = useRankScale(pair, compareInfo && showLibraryRank, compareTransition, undoneRef);
+    const scale = useRankScale(pair, compareInfo && showLibraryRank, compareTransition * SHOW_SHARE, undoneRef);
     const [losing, setLosing] = useState<Side | null>(null);
     const cutRef = useRef<(() => void) | null>(null);
     /** 1 / 3 pressed meanwhile: the focus for the next pair. */
@@ -757,14 +756,14 @@ export default function CompareView({
         enterRef.current = null;
     }, [pair]);
     const enterNext = (winner: DbFile): void => {
-        const ms = activeRef.current ? Math.min(ENTER_MS, transitionMs.current) : 0;
+        const ms = activeRef.current ? transitionMs.current * (1 - SHOW_SHARE) : 0;
         enterRef.current =
             ms > 0 && pairRef.current ? { score: winner.elo_score, ms, before: pairRef.current.map((f) => f.id) } : null;
     };
     const activeRef = useRef(active);
     activeRef.current = active;
     const showPick = (loserSide: Side): Promise<void> => {
-        const ms = transitionMs.current;
+        const ms = transitionMs.current * SHOW_SHARE;
         const el = sideRoot(loserSide) as HTMLElement | null;
         const loser = pairRef.current?.[loserSide === "a" ? 0 : 1];
         if (ms <= 0 || !activeRef.current || !loser) return Promise.resolve();
@@ -776,7 +775,7 @@ export default function CompareView({
                     { filter: "grayscale(0) brightness(1)", scale: "1" },
                     { filter: "grayscale(0.9) brightness(0.6)", scale: "0.97" },
                 ],
-                { duration: Math.min(LOSE_MS, ms), easing: "ease-out", fill: "forwards" },
+                { duration: ms, easing: "ease-out", fill: "forwards" },
             );
             faded.current.push({ fileId: loser.id, anim });
         }
