@@ -499,8 +499,9 @@ const api = {
     getPair: (
         folderPrefixes: string[] | null,
         filter: FilterNode | null,
+        options: { unsettled: boolean; avoid: number[] },
     ): Promise<[unknown, unknown] | null> =>
-        ipcRenderer.invoke("get-pair", folderPrefixes, filter),
+        ipcRenderer.invoke("get-pair", folderPrefixes, filter, options),
 
     refitPair: (
         ids: [number, number],
@@ -508,8 +509,9 @@ const api = {
         laneB: unknown,
         kingSide: "a" | "b" | null,
         recentIds: number[],
+        unsettled: boolean,
     ): Promise<[unknown, unknown] | null> =>
-        ipcRenderer.invoke("refit-pair", ids, laneA, laneB, kingSide, recentIds),
+        ipcRenderer.invoke("refit-pair", ids, laneA, laneB, kingSide, recentIds, unsettled),
 
     recordComparison: (
         winnerId: number,
@@ -522,7 +524,8 @@ const api = {
         kingId: number,
         folderPrefixes: string[] | null,
         filter: FilterNode | null,
-        recentIds: number[] = [],
+        recentIds: number[],
+        options: { unsettled: boolean; avoid: number[] },
     ): Promise<unknown | null> =>
         ipcRenderer.invoke(
             "get-challenger",
@@ -530,6 +533,7 @@ const api = {
             folderPrefixes,
             filter,
             recentIds,
+            options,
         ),
 
     // Placement matches (main/placement.ts)
@@ -541,31 +545,22 @@ const api = {
     ) => ipcRenderer.invoke("placement:candidate", laneA, laneB, matches, opponentPool),
     countPlacementCandidates: (laneA: PoolFilter, laneB: PoolFilter, matches: number) =>
         ipcRenderer.invoke("placement:count", laneA, laneB, matches),
-    getPlacementBounds: (fileId: number, pool: PoolFilter, matches: number) =>
-        ipcRenderer.invoke("placement:bounds", fileId, pool, matches),
     getPlacementOpponent: (
         fileId: number,
         pool: PoolFilter,
         matches: number,
-        bounds: { lo: number; hi: number },
         recentIds: number[],
-    ) => ipcRenderer.invoke("placement:opponent", fileId, pool, matches, bounds, recentIds),
+    ) => ipcRenderer.invoke("placement:opponent", fileId, pool, matches, recentIds),
     recordPlacement: (
         placingId: number,
         opponentId: number,
         placingWon: boolean,
-        pool: PoolFilter,
-        matches: number,
-        bounds: { lo: number; hi: number },
     ) =>
         ipcRenderer.invoke(
             "placement:record",
             placingId,
             opponentId,
             placingWon,
-            pool,
-            matches,
-            bounds,
         ),
 
     // Tag manager

@@ -8,6 +8,8 @@ export interface DbFile {
     media_type: "photo" | "gif" | "video";
     elo_score: number;
     comparison_count: number;
+    /** How unsure the score is, in points; null: never compared. */
+    score_sd?: number | null;
     date_indexed: string;
     mtime: number;
     size: number;
@@ -242,11 +244,11 @@ export interface ComparisonResult {
     loserRank: { before: number; after: number };
 }
 
-/** Placement: where the file being placed may rank in its opponent pool,
- *  as fractions from the top (0 = best, 1 = worst). See main/placement.ts. */
-export interface PlacementBounds {
-    lo: number;
-    hi: number;
+/** How Compare picks pairs: one unsettled file in each, against a settled
+ *  one; and files on screen now, not to come straight back. */
+export interface PickOptions {
+    unsettled: boolean;
+    avoid: number[];
 }
 
 /** How widely a tag is used (for confirm dialogs). */

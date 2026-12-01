@@ -1,0 +1,344 @@
+// main/scores.ts
+// Scores from every pick together (a Bradley–Terry fit), instead of nudging
+// two scores per pick: the scores under which the picks made are the
+// likeliest. Beating a file that later turns out great counts for more, and
+// the order picks were made in doesn't matter, except that taste changes: a
+// pick counts half once its files have had HALF_LIFE newer ones (never by
+// the calendar).
+//
+// `files.elo_score` holds the result (1000 = average, 400 points = 10 to 1),
+// `files.score_sd` how unsure it is. A pick updates its own two files at
+// once; everything is refitted shortly after, in slices, so nothing waits.
+// The refit is outside the undo history: undoing a pick takes the pick away
+// and refits.
+
+import type Database from "better-sqlite3";
+import { getDb, type DbFile } from "./db";
+
+const HALF_LIFE = 20;
+const C = Math.log(10) / 400;
+/** Spread of scores expected before any pick. */
+const PRIOR_SD = 300;
+const PRIOR = 1 / (PRIOR_SD * PRIOR_SD);
+/** What one close pick tells (as 1 / points²). */
+const CLOSE_PICK = (C * C) / 4;
+/** Less sure than this (points): unsettled. About 8 close picks settle it. */
+const UNSETTLED_SD = 120;
+
+export const isUnsettled = (f: DbFile): boolean => f.score_sd == null || f.score_sd > UNSETTLED_SD;
+export const unsureOf = (f: DbFile): number => f.score_sd ?? PRIOR_SD;
+
+// ── The picks ───────────────────────────────────────────────────────────────
+
+interface History {
+    db: Database.Database;
+    winners: number[];
+    losers: number[];
+    /** When each file was last in a pick (a counter, not a date). */
+    last: Map<number, number>;
+}
+let history: History | null = null;
+/** Bumped when the picks change other than by adding one. */
+let epoch = 0;
+
+function picks(): History {
+    const db = getDb();
+    if (history?.db === db) return history;
+    // Picks with files since removed from the library stay as evidence.
+    const rows = db
+        .prepare(
+            `SELECT id, winner_id AS w, loser_id AS l FROM comparisons
+             UNION SELECT id, winner_id, loser_id FROM kept_comparisons
+             ORDER BY 1`,
+        )
+        .all() as { w: number; l: number }[];
+    const h: History = { db, winners: [], losers: [], last: new Map() };
+    for (const r of rows) add(h, r.w, r.l);
+    history = h;
+    return h;
+}
+
+function add(h: History, w: number, l: number): void {
+    h.winners.push(w);
+    h.losers.push(l);
+    h.last.set(w, h.winners.length);
+    h.last.set(l, h.winners.length);
+}
+
+/** When the file was last compared (higher: more recently; 0: never). */
+export const lastCompared = (fileId: number): number => picks().last.get(fileId) ?? 0;
+
+/** The picks changed otherwise (an undo, files removed, another library):
+ *  read again and refitted. */
+export function picksChanged(): void {
+    history = null;
+    epoch++;
+    scheduleRefit(0);
+}
+
+// ── The fit ─────────────────────────────────────────────────────────────────
+
+interface FileRow {
+    id: number;
+    elo_score: number;
+    score_sd: number | null;
+    comparison_count: number;
+    old_elo: number | null;
+    old_count: number | null;
+    base_missing: number;
+}
+
+interface Model {
+    ids: number[];
+    index: Map<number, number>;
+    x: Float64Array;
+    /** Per pick: the two files, and how much it counts. */
+    w: Int32Array;
+    l: Int32Array;
+    weight: Float64Array;
+    /** Per file: the score picks missing from the history left it at, and
+     *  what that's worth (fading with newer picks, like a pick). */
+    base: Float64Array;
+    baseInfo: Float64Array;
+}
+
+const FILE_COLS = "id, elo_score, score_sd, comparison_count, old_elo, old_count, base_missing";
+
+function buildModel(h: History, files: FileRow[]): Model {
+    const ids = files.map((f) => f.id);
+    const index = new Map(ids.map((id, i) => [id, i]));
+    const n = h.winners.length;
+    const at = (id: number): number => {
+        let i = index.get(id);
+        if (i === undefined) {
+            i = ids.length;
+            ids.push(id);
+            index.set(id, i);
+        }
+        return i;
+    };
+    const w = new Int32Array(n);
+    const l = new Int32Array(n);
+    for (let k = 0; k < n; k++) {
+        w[k] = at(h.winners[k]);
+        l[k] = at(h.losers[k]);
+    }
+    const size = ids.length;
+    const newer = new Int32Array(size);
+    const weight = new Float64Array(n);
+    for (let k = n - 1; k >= 0; k--) {
+        weight[k] = Math.pow(0.5, (newer[w[k]]++ + newer[l[k]]++) / 2 / HALF_LIFE);
+    }
+    const x = new Float64Array(size);
+    const base = new Float64Array(size);
+    const baseInfo = new Float64Array(size);
+    files.forEach((f, i) => {
+        x[i] = f.elo_score - 1000;
+        if (f.base_missing > 0 && f.old_elo != null) {
+            const since = Math.max(0, f.comparison_count - (f.old_count ?? 0));
+            base[i] = f.old_elo - 1000;
+            baseInfo[i] = CLOSE_PICK * Math.min(f.base_missing, 29) * Math.pow(0.5, since / HALF_LIFE);
+        }
+    });
+    return { ids, index, x, w, l, weight, base, baseInfo };
+}
+
+const clampStep = (d: number): number => Math.max(-150, Math.min(150, d));
+
+/** Fits the model, pausing now and then. `keepGoing` false: given up. */
+async function fit(m: Model, keepGoing: () => boolean): Promise<boolean> {
+    const size = m.ids.length;
+    const g = new Float64Array(size);
+    const h = new Float64Array(size);
+    let since = performance.now();
+    for (let round = 0; round < 400; round++) {
+        for (let i = 0; i < size; i++) {
+            g[i] = -m.x[i] * PRIOR - (m.x[i] - m.base[i]) * m.baseInfo[i];
+            h[i] = PRIOR + m.baseInfo[i];
+        }
+        for (let k = 0; k < m.w.length; k++) {
+            const a = m.w[k];
+            const b = m.l[k];
+            const p = 1 / (1 + Math.exp(-C * (m.x[a] - m.x[b])));
+            const d = m.weight[k] * C * (1 - p);
+            const q = m.weight[k] * C * C * p * (1 - p);
+            g[a] += d;
+            g[b] -= d;
+            h[a] += q;
+            h[b] += q;
+        }
+        let biggest = 0;
+        for (let i = 0; i < size; i++) {
+            const d = clampStep((0.7 * g[i]) / h[i]);
+            m.x[i] += d;
+            biggest = Math.max(biggest, Math.abs(d));
+        }
+        if (biggest < 0.05) break;
+        if (performance.now() - since > 8) {
+            await new Promise((r) => setImmediate(r));
+            if (!keepGoing()) return false;
+            since = performance.now();
+        }
+    }
+    return true;
+}
+
+/** How unsure each score is: from how much its picks tell, and doubled when
+ *  its latest ones say otherwise than the score does (taste may have
+ *  changed). */
+function unsureness(m: Model): Float64Array {
+    const size = m.ids.length;
+    const info = new Float64Array(size);
+    for (let i = 0; i < size; i++) info[i] = PRIOR + m.baseInfo[i];
+    const recent = new Int32Array(size);
+    const off = new Float64Array(size);
+    const spread = new Float64Array(size);
+    for (let k = m.w.length - 1; k >= 0; k--) {
+        const a = m.w[k];
+        const b = m.l[k];
+        const p = 1 / (1 + Math.exp(-C * (m.x[a] - m.x[b])));
+        const v = p * (1 - p);
+        info[a] += m.weight[k] * C * C * v;
+        info[b] += m.weight[k] * C * C * v;
+        if (recent[a] < 10) {
+            recent[a]++;
+            off[a] += 1 - p;
+            spread[a] += v;
+        }
+        if (recent[b] < 10) {
+            recent[b]++;
+            off[b] -= 1 - p;
+            spread[b] += v;
+        }
+    }
+    const sd = new Float64Array(size);
+    for (let i = 0; i < size; i++) {
+        const surprised = recent[i] >= 5 && Math.abs(off[i]) > 2 * Math.sqrt(spread[i]);
+        sd[i] = Math.sqrt(1 / info[i]) * (surprised ? 2 : 1);
+    }
+    return sd;
+}
+
+// ── Refitting ───────────────────────────────────────────────────────────────
+
+let timer: ReturnType<typeof setTimeout> | null = null;
+let running = false;
+let again = false;
+/** Files picked since the running refit began (their scores are newer). */
+let touched = new Set<number>();
+let onRefit: () => void = () => {};
+
+/** Called when a refit changed scores. */
+export function onScoresRefitted(fn: () => void): void {
+    onRefit = fn;
+}
+
+export function scheduleRefit(delayMs = 150): void {
+    if (running) {
+        again = true;
+        return;
+    }
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+        timer = null;
+        void refitScores().catch((err) => console.error("Couldn't work out the scores:", err));
+    }, delayMs);
+}
+
+export async function refitScores(): Promise<void> {
+    if (running) {
+        again = true;
+        return;
+    }
+    running = true;
+    touched = new Set();
+    try {
+        const h = picks();
+        const started = epoch;
+        const files = h.db.prepare(`SELECT ${FILE_COLS} FROM files`).all() as FileRow[];
+        const m = buildModel(h, files);
+        const ok = await fit(m, () => h.db.open && epoch === started && getDb() === h.db);
+        if (!ok || !h.db.open) return;
+        const sd = unsureness(m);
+        const set = h.db.prepare(`UPDATE files SET elo_score = ?, score_sd = ? WHERE id = ?`);
+        let changed = false;
+        h.db.transaction(() => {
+            files.forEach((f, i) => {
+                if (touched.has(f.id)) return;
+                const score = 1000 + m.x[i];
+                const known = h.last.has(f.id) || m.baseInfo[i] > 0;
+                const nextSd = known ? sd[i] : null;
+                if (
+                    Math.abs(score - f.elo_score) < 0.05 &&
+                    (nextSd === null) === (f.score_sd === null) &&
+                    Math.abs((nextSd ?? 0) - (f.score_sd ?? 0)) < 0.05
+                )
+                    return;
+                set.run(known ? score : 1000, nextSd, f.id);
+                changed = true;
+            });
+        })();
+        if (changed) onRefit();
+    } finally {
+        running = false;
+        if (again) {
+            again = false;
+            scheduleRefit(0);
+        }
+    }
+}
+
+/** A pick just written down: its two files' scores at once, from all their
+ *  picks with everything else as it is (the refit follows). */
+export function scorePick(winnerId: number, loserId: number): { winner: number; loser: number } {
+    const h = picks();
+    add(h, winnerId, loserId);
+    const ids = new Set([winnerId, loserId]);
+    for (let k = 0; k < h.winners.length; k++) {
+        if (h.winners[k] === winnerId || h.winners[k] === loserId) ids.add(h.losers[k]);
+        if (h.losers[k] === winnerId || h.losers[k] === loserId) ids.add(h.winners[k]);
+    }
+    const files = h.db
+        .prepare(`SELECT ${FILE_COLS} FROM files WHERE id IN (SELECT value FROM json_each(?))`)
+        .all(JSON.stringify([...ids])) as FileRow[];
+    // Only these files' picks, weighed as in the full fit.
+    const total = new Map<number, number>();
+    const part: History = { db: h.db, winners: [], losers: [], last: new Map() };
+    const weights: number[] = [];
+    for (let k = h.winners.length - 1; k >= 0; k--) {
+        const w = h.winners[k];
+        const l = h.losers[k];
+        const nw = total.get(w) ?? 0;
+        const nl = total.get(l) ?? 0;
+        total.set(w, nw + 1);
+        total.set(l, nl + 1);
+        if (w === winnerId || w === loserId || l === winnerId || l === loserId) {
+            part.winners.push(w);
+            part.losers.push(l);
+            weights.push(Math.pow(0.5, (nw + nl) / 2 / HALF_LIFE));
+        }
+    }
+    const m = buildModel(part, files);
+    m.weight.set(weights);
+    const two = [m.index.get(winnerId)!, m.index.get(loserId)!];
+    for (let round = 0; round < 60; round++) {
+        let biggest = 0;
+        for (const i of two) {
+            let g = -m.x[i] * PRIOR - (m.x[i] - m.base[i]) * m.baseInfo[i];
+            let hess = PRIOR + m.baseInfo[i];
+            for (let k = 0; k < m.w.length; k++) {
+                if (m.w[k] !== i && m.l[k] !== i) continue;
+                const p = 1 / (1 + Math.exp(-C * (m.x[m.w[k]] - m.x[m.l[k]])));
+                g += (m.w[k] === i ? 1 : -1) * m.weight[k] * C * (1 - p);
+                hess += m.weight[k] * C * C * p * (1 - p);
+            }
+            const d = clampStep(g / hess);
+            m.x[i] += d;
+            biggest = Math.max(biggest, Math.abs(d));
+        }
+        if (biggest < 0.1) break;
+    }
+    for (const id of [winnerId, loserId]) touched.add(id);
+    scheduleRefit();
+    return { winner: 1000 + m.x[two[0]], loser: 1000 + m.x[two[1]] };
+}

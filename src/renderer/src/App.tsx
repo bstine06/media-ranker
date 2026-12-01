@@ -237,6 +237,8 @@ export default function App(): JSX.Element {
                         <CompareView
                             active={shown === "compare"}
                             setView={setView}
+                            immersive={immersive}
+                            setImmersive={setImmersive}
                         />
                         </MediaScope>
                     </div>

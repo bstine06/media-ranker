@@ -115,8 +115,9 @@ import {
     recordComparison,
     getChallenger,
     refitPair,
-    getWeightedPair,
+    getPair,
     type PoolFilter,
+    type PickOptions,
 } from "./elo";
 import { validateFilter } from "./tagFilter";
 import {
@@ -143,10 +144,8 @@ import { replaceTrackedFile } from "./replaceFile";
 import {
     getPlacementCandidate,
     countPlacementCandidates,
-    initialPlacementBounds,
     getPlacementOpponent,
     recordPlacement,
-    type PlacementBounds,
 } from "./placement";
 import { previousVersionPath } from "./previousVersion";
 import { bakeFile } from "./bake";
@@ -194,6 +193,8 @@ import {
     saveSettings,
     INTERNAL_NAMES,
 } from "./config";
+
+import { onScoresRefitted, picksChanged } from "./scores";
 
 let rootPath: string | null = null;
 
@@ -252,6 +253,8 @@ function openLibraryDb(root: string): void {
         },
     });
     if (hasHeldFiles(root)) void flushHolding(root);
+    onScoresRefitted(() => ranksChanged(undefined));
+    picksChanged();
 }
 
 export const pendingAppRenames = new Set<string>();
@@ -377,6 +380,7 @@ function registerIpcHandlers(): void {
         const win = BrowserWindow.getAllWindows()[0];
         win?.webContents.send("history:applied", res);
         win?.webContents.send("ranks:changed");
+        if (res.meta?.kind !== "filter" && res.meta?.kind !== "selection") picksChanged();
         // A rotation setting changed back: views swap in the fresh record.
         if (res.meta?.kind === "turn") {
             const file = getFileById(res.meta.fileId);
@@ -1537,8 +1541,9 @@ function registerIpcHandlers(): void {
             _event,
             folderPrefixes: string[] | null,
             filter: unknown,
+            options: PickOptions,
         ) => {
-            return getWeightedPair(folderPrefixes, validateFilter(filter));
+            return getPair(folderPrefixes, validateFilter(filter), options);
         },
     );
 
@@ -1551,7 +1556,8 @@ function registerIpcHandlers(): void {
             laneB: PoolFilter,
             kingSide: "a" | "b" | null,
             recentIds: number[],
-        ) => refitPair(ids, pool(laneA), pool(laneB), kingSide, recentIds),
+            unsettled: boolean,
+        ) => refitPair(ids, pool(laneA), pool(laneB), kingSide, recentIds, unsettled),
     );
 
     ipcMain.handle(
@@ -1562,12 +1568,14 @@ function registerIpcHandlers(): void {
             folderPrefixes: string[] | null,
             filter: unknown,
             recentIds: number[],
+            options: PickOptions,
         ) => {
             return getChallenger(
                 kingId,
                 folderPrefixes,
                 validateFilter(filter),
                 recentIds,
+                options,
             );
         },
     );
@@ -1607,20 +1615,14 @@ function registerIpcHandlers(): void {
             countPlacementCandidates(pool(laneA), pool(laneB), matches),
     );
     ipcMain.handle(
-        "placement:bounds",
-        (_event, fileId: number, p: PoolFilter, matches: number) =>
-            initialPlacementBounds(fileId, pool(p), matches),
-    );
-    ipcMain.handle(
         "placement:opponent",
         (
             _event,
             fileId: number,
             p: PoolFilter,
             matches: number,
-            bounds: PlacementBounds,
             recentIds: number[],
-        ) => getPlacementOpponent(fileId, pool(p), matches, bounds, recentIds),
+        ) => getPlacementOpponent(fileId, pool(p), matches, recentIds),
     );
     ipcMain.handle(
         "placement:record",
@@ -1629,9 +1631,6 @@ function registerIpcHandlers(): void {
             placingId: number,
             opponentId: number,
             placingWon: boolean,
-            p: PoolFilter,
-            matches: number,
-            bounds: PlacementBounds,
         ) =>
             ranksChanged(
                 record(
@@ -1643,9 +1642,6 @@ function registerIpcHandlers(): void {
                             placingId,
                             opponentId,
                             placingWon,
-                            pool(p),
-                            matches,
-                            bounds,
                             rootPath ?? "all",
                         ),
                     { kind: "placement", placingId, opponentId },
@@ -1673,7 +1669,11 @@ function registerIpcHandlers(): void {
     ipcMain.handle("count-missing-files", () => countMissingFiles());
     ipcMain.handle("get-library-ranks", () => getLibraryRanks());
     ipcMain.handle("delete-missing-files", () =>
-        record((n) => (n > 0 ? `Removed ${plural(n, "missing file")}` : null), () => deleteMissingFiles()),
+        record((n) => (n > 0 ? `Removed ${plural(n, "missing file")}` : null), () => {
+            const n = deleteMissingFiles();
+            if (n > 0) picksChanged();
+            return n;
+        }),
     );
 
     ipcMain.handle(

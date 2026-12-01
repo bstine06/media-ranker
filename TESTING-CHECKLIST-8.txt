@@ -305,3 +305,17 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] Pass and Sweep with many large images: smooth, all tiles get sharp
 [ ] Sweeping the mouse fast across large tiles stays smooth
 [ ] Replace / bake / undo of a still: the old one stays until the new is in
+
+
+12. COMPARE: SCORING, MATCHMAKING, STRIP, FULL SCREEN (2026-11-30)
+------------------------------------------------------------------
+[ ] F: full screen; F or Esc leaves it (Esc closes a file view first);
+    switching view leaves it
+[ ] First open: ranks shift once. Browse sorted by rank shows the new order
+[ ] Long run of picks: everything comes around, nothing comes straight back
+[ ] Pick, ⌘Z, ⇧⌘Z: pair and ranks back, then forward again
+[ ] Unsettled files button: lights up, next pairs have one unsettled file;
+    remembered after a restart; the pair on screen stays when it's pressed
+[ ] King (K): challengers vary, no quick repeats
+[ ] Place N new: ten matches, "Placed … at #n", the pill clear of the strip
+[ ] Remove missing files: other files' ranks stay put

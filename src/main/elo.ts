@@ -1,36 +1,7 @@
 import { getDb, folderScopeSql, updateEloScores } from "./db";
 import type { DbFile } from "./db";
 import { filterSql, type FilterNode } from "./tagFilter";
-
-const K_LOW = 32; // fewer than 10 comparisons
-const K_MID = 16; // 10–30 comparisons
-const K_HIGH = 8; // 30+ comparisons
-
-function kFactor(comparisonCount: number): number {
-    if (comparisonCount < 10) return K_LOW;
-    if (comparisonCount < 30) return K_MID;
-    return K_HIGH;
-}
-
-function expectedScore(ratingA: number, ratingB: number): number {
-    return 1 / (1 + Math.pow(10, (ratingB - ratingA) / 400));
-}
-
-export function computeEloUpdate(
-    winner: DbFile,
-    loser: DbFile,
-): { newWinnerScore: number; newLoserScore: number } {
-    const expectedWinner = expectedScore(winner.elo_score, loser.elo_score);
-    const expectedLoser = expectedScore(loser.elo_score, winner.elo_score);
-
-    const kWinner = kFactor(winner.comparison_count);
-    const kLoser = kFactor(loser.comparison_count);
-
-    const newWinnerScore = winner.elo_score + kWinner * (1 - expectedWinner);
-    const newLoserScore = loser.elo_score + kLoser * (0 - expectedLoser);
-
-    return { newWinnerScore, newLoserScore };
-}
+import { isUnsettled, lastCompared, picksChanged, scorePick, unsureOf } from "./scores";
 
 // Library-wide rank (1 = best) among active files.
 function rankOf(id: number): number {
@@ -46,38 +17,29 @@ function rankOf(id: number): number {
 }
 
 /**
- * Records a pick and updates both scores: by Elo, or with `scores` when the
- * caller works them out itself (placement). Either way the comparison keeps
- * both files' previous scores, so it can be undone.
+ * Records a pick and updates both files' scores (the others follow with the
+ * refit, see scores.ts).
  */
-export function recordComparison(
-    winnerId: number,
-    loserId: number,
-    domainPath: string,
-    scores?: { newWinnerScore: number; newLoserScore: number },
-) {
+export function recordComparison(winnerId: number, loserId: number, domainPath: string) {
     const db = getDb();
     const getFile = (id: number) =>
         db.prepare("SELECT * FROM files WHERE id = ?").get(id) as DbFile | undefined;
-    const winner = getFile(winnerId);
-    const loser = getFile(loserId);
-    if (!winner || !loser) return null;
+    if (!getFile(winnerId) || !getFile(loserId)) return null;
 
     const winnerRankBefore = rankOf(winnerId);
     const loserRankBefore = rankOf(loserId);
-    const { newWinnerScore, newLoserScore } =
-        scores ?? computeEloUpdate(winner, loser);
-    const comparisonId = updateEloScores(
-        winnerId,
-        loserId,
-        newWinnerScore,
-        newLoserScore,
-        domainPath,
-    );
+    const scores = scorePick(winnerId, loserId);
+    let comparisonId: number;
+    try {
+        comparisonId = updateEloScores(winnerId, loserId, scores.winner, scores.loser, domainPath);
+    } catch (err) {
+        picksChanged(); // it wasn't written down after all
+        throw err;
+    }
     return {
         comparisonId,
-        newWinnerScore,
-        newLoserScore,
+        newWinnerScore: scores.winner,
+        newLoserScore: scores.loser,
         winner: getFile(winnerId)!,
         loser: getFile(loserId)!,
         winnerRank: { before: winnerRankBefore, after: rankOf(winnerId) },
@@ -114,67 +76,75 @@ export function getFilteredFiles(
         .all(...params) as DbFile[];
 }
 
-// Picks an opponent for fileA from `others` (which must not contain fileA).
-// Usually someone with a similar score; occasionally anyone at all.
-function pickOpponent(
-    fileA: DbFile,
-    others: DbFile[],
-    nearChance: number,
-): DbFile {
-    if (Math.random() < nearChance) {
-        const sorted = [...others].sort(
-            (a, b) =>
-                Math.abs(a.elo_score - fileA.elo_score) -
-                Math.abs(b.elo_score - fileA.elo_score),
-        );
-        const pool = sorted.slice(
-            0,
-            Math.max(1, Math.floor(sorted.length * 0.2)),
-        );
-        return pool[Math.floor(Math.random() * pool.length)];
-    }
-    return others[Math.floor(Math.random() * others.length)];
-}
-
-export function getWeightedPair(
-    folderPrefixes: string[] | null,
-    filter: FilterNode | null,
-): [DbFile, DbFile] | null {
-    const allFiles = getFilteredFiles(folderPrefixes, filter);
-    if (allFiles.length < 2) return null;
-
-    let fileA: DbFile;
-    if (Math.random() < 0.3) {
-        const sorted = [...allFiles].sort(
-            (a, b) => a.comparison_count - b.comparison_count,
-        );
-        const pool = sorted.slice(
-            0,
-            Math.max(2, Math.floor(sorted.length * 0.3)),
-        );
-        fileA = pool[Math.floor(Math.random() * pool.length)];
-    } else {
-        fileA = allFiles[Math.floor(Math.random() * allFiles.length)];
-    }
-
-    const others = allFiles.filter((f) => f.id !== fileA.id);
-    return [fileA, pickOpponent(fileA, others, 0.8)];
-}
-
 // What one side of Compare draws from: its folders and the tag filter.
 export interface PoolFilter {
     folderPrefixes: string[] | null;
     filter: FilterNode | null;
 }
 
-// A pair with each side drawn from its own pool. One side (chosen at random,
-// so neither lane is favored) is picked the usual way; the other side then
-// gets a similar-scored opponent from its pool. Pools may overlap; a file
-// never faces itself.
-export function getLanePair(
-    laneA: PoolFilter,
-    laneB: PoolFilter,
-): [DbFile, DbFile] | null {
+/** How Compare picks. */
+export interface PickOptions {
+    /** One unsettled file in every pair, against a settled one. */
+    unsettled: boolean;
+    /** On screen now: not straight back, unless there's nothing else. */
+    avoid: number[];
+}
+
+const randomOf = <T>(list: T[]): T => list[Math.floor(Math.random() * list.length)];
+
+/** The files not compared for the longest first (ties in random order). */
+function longestUnseen(files: DbFile[]): DbFile[] {
+    return files
+        .map((f) => ({ f, last: lastCompared(f.id), tie: Math.random() }))
+        .sort((a, b) => a.last - b.last || a.tie - b.tie)
+        .map((x) => x.f);
+}
+
+const without = (files: DbFile[], ids: Set<number>): DbFile[] => {
+    const left = files.filter((f) => !ids.has(f.id));
+    return left.length > 0 ? left : files;
+};
+
+/** Enough settled files to face the unsettled ones without wearing a few
+ *  out; else the surest there are. */
+function settledOf(files: DbFile[]): DbFile[] {
+    const settled = files.filter((f) => !isUnsettled(f));
+    const enough = Math.min(files.length, Math.max(10, Math.ceil(files.length * 0.25)));
+    if (settled.length >= enough) return settled;
+    return files
+        .map((f) => ({ f, sd: unsureOf(f), tie: Math.random() }))
+        .sort((a, b) => a.sd - b.sd || a.tie - b.tie)
+        .slice(0, enough)
+        .map((x) => x.f);
+}
+
+// Picks an opponent for `file` from `others` (which must not contain it):
+// not seen lately, and usually with a similar score.
+function pickOpponent(file: DbFile, others: DbFile[], { unsettled, avoid }: PickOptions): DbFile {
+    let from = without(others, new Set(avoid));
+    if (unsettled) {
+        if (isUnsettled(file)) from = settledOf(from);
+        else {
+            const open = from.filter(isUnsettled);
+            if (open.length > 0) from = open;
+        }
+    }
+    const unseen = longestUnseen(from);
+    const pool = unseen.slice(0, Math.max(2, Math.ceil(unseen.length * 0.67)));
+    if (Math.random() < 0.1) return randomOf(pool);
+    const near = new Set(
+        [...pool]
+            .sort((a, b) => Math.abs(a.elo_score - file.elo_score) - Math.abs(b.elo_score - file.elo_score))
+            .slice(0, Math.max(2, Math.floor(pool.length * 0.2))),
+    );
+    const list = pool.filter((f) => near.has(f)); // still longest unseen first
+    return randomOf(list.slice(0, Math.max(1, Math.ceil(list.length / 4))));
+}
+
+// A pair with each side drawn from its own pool (they may overlap; a file
+// never faces itself): the file not compared for the longest, give or take,
+// on either side, and an opponent for it.
+export function getLanePair(laneA: PoolFilter, laneB: PoolFilter, options: PickOptions): [DbFile, DbFile] | null {
     const poolA = getFilteredFiles(laneA.folderPrefixes, laneA.filter);
     const poolB = getFilteredFiles(laneB.folderPrefixes, laneB.filter);
     if (poolA.length === 0 || poolB.length === 0) return null;
@@ -185,28 +155,31 @@ export function getLanePair(
 
     // Anchors that have at least one possible opponent.
     const otherIds = new Set(otherPool.map((f) => f.id));
-    const viable = anchorPool.filter(
-        (f) => otherIds.size > 1 || !otherIds.has(f.id),
-    );
-    if (viable.length === 0) return null;
-
-    let anchor: DbFile;
-    if (Math.random() < 0.3) {
-        const sorted = [...viable].sort(
-            (a, b) => a.comparison_count - b.comparison_count,
-        );
-        const pool = sorted.slice(0, Math.max(1, Math.floor(sorted.length * 0.3)));
-        anchor = pool[Math.floor(Math.random() * pool.length)];
-    } else {
-        anchor = viable[Math.floor(Math.random() * viable.length)];
+    let anchors = anchorPool.filter((f) => otherIds.size > 1 || !otherIds.has(f.id));
+    if (anchors.length === 0) return null;
+    anchors = without(anchors, new Set(options.avoid));
+    if (options.unsettled) {
+        const open = anchors.filter(isUnsettled);
+        if (open.length > 0) anchors = open;
+        else options = { ...options, unsettled: false };
     }
-
+    const unseen = longestUnseen(anchors);
+    const anchor = randomOf(unseen.slice(0, Math.max(1, Math.floor(unseen.length * 0.05))));
     const opponent = pickOpponent(
         anchor,
         otherPool.filter((f) => f.id !== anchor.id),
-        0.8,
+        options,
     );
     return anchorIsA ? [anchor, opponent] : [opponent, anchor];
+}
+
+export function getPair(
+    folderPrefixes: string[] | null,
+    filter: FilterNode | null,
+    options: PickOptions,
+): [DbFile, DbFile] | null {
+    const pool = { folderPrefixes, filter };
+    return getLanePair(pool, pool, options);
 }
 
 // After the filters change: keep each side of the current pair that still
@@ -219,6 +192,7 @@ export function refitPair(
     laneB: PoolFilter,
     kingSide: "a" | "b" | null,
     recentIds: number[] = [],
+    unsettled = false,
 ): [DbFile, DbFile] | null {
     const db = getDb();
     const byId = (id: number): DbFile | undefined =>
@@ -237,7 +211,7 @@ export function refitPair(
     });
 
     if (fits[0] && fits[1]) return [current[0]!, current[1]!];
-    if (!fits[0] && !fits[1]) return getLanePair(laneA, laneB);
+    if (!fits[0] && !fits[1]) return getLanePair(laneA, laneB, { unsettled, avoid: ids });
 
     const keep = fits[0] ? 0 : 1;
     const replace = 1 - keep;
@@ -250,7 +224,7 @@ export function refitPair(
     const replacement = pickOpponent(
         kept,
         fresh.length > 0 ? fresh : candidates,
-        0.8,
+        { unsettled, avoid: [] },
     );
     return keep === 0 ? [kept, replacement] : [replacement, kept];
 }
@@ -263,6 +237,7 @@ export function getChallenger(
     folderPrefixes: string[] | null,
     filter: FilterNode | null,
     recentIds: number[] = [],
+    options: PickOptions = { unsettled: false, avoid: [] },
 ): DbFile | null {
     const king = getDb()
         .prepare(`SELECT * FROM files WHERE id = ? AND status = 'active'`)
@@ -276,5 +251,5 @@ export function getChallenger(
 
     const recent = new Set(recentIds);
     const fresh = candidates.filter((f) => !recent.has(f.id));
-    return pickOpponent(king, fresh.length > 0 ? fresh : candidates, 0.8);
+    return pickOpponent(king, fresh.length > 0 ? fresh : candidates, options);
 }

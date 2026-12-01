@@ -37,6 +37,7 @@ export function useLaneFullscreen({
     pickingRef,
     inspected,
     closeInspected,
+    ownKeys = false,
 }: {
     active: boolean;
     immersive: boolean;
@@ -45,6 +46,8 @@ export function useLaneFullscreen({
     /** A file view open over the lane: Esc closes it, F waits. */
     inspected: boolean;
     closeInspected: () => void;
+    /** The view closes its file view itself (its Esc and G are left alone). */
+    ownKeys?: boolean;
 }): { fullscreen: boolean; setFullscreen: (on: boolean) => void } {
     const fullscreen = immersive;
     const byUs = useRef(false);
@@ -77,6 +80,7 @@ export function useLaneFullscreen({
         if (!active) return;
         const onKey = (e: KeyboardEvent) => {
             if (e.metaKey || e.ctrlKey || e.altKey) return;
+            if (inspected && ownKeys) return;
             if (inspected) {
                 // Esc, or G again (it opened it), closes the file view.
                 if (e.code === "Escape") closeInspected();
@@ -108,6 +112,6 @@ export function useLaneFullscreen({
         };
         window.addEventListener("keydown", onKey, true);
         return () => window.removeEventListener("keydown", onKey, true);
-    }, [active, inspected, closeInspected, fullscreen, setFullscreen, pickingRef]);
+    }, [active, inspected, closeInspected, ownKeys, fullscreen, setFullscreen, pickingRef]);
     return { fullscreen, setFullscreen };
 }

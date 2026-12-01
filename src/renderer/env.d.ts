@@ -1,4 +1,4 @@
-import { DbFile, DbTag, DbFolder, DbTagCategory, ComparisonResult, PoolFilter, FilterNode, Feed, FeedHistoryEntry, TagUsage, TagCoverageRaw, PlacementBounds, TagImplication, TagImplicationPreview, FileNo, FolderNoPreview, FolderTagPreview, BatchTagResult, FolderRuleResult, HistoryItem, HistoryApplied, DbExport, ExportJob } from "./src/shared/types/types";
+import { DbFile, DbTag, DbFolder, DbTagCategory, ComparisonResult, PickOptions, PoolFilter, FilterNode, Feed, FeedHistoryEntry, TagUsage, TagCoverageRaw, TagImplication, TagImplicationPreview, FileNo, FolderNoPreview, FolderTagPreview, BatchTagResult, FolderRuleResult, HistoryItem, HistoryApplied, DbExport, ExportJob } from "./src/shared/types/types";
 
 export {};
 
@@ -274,6 +274,7 @@ declare global {
             getPair: (
                 folderPrefixes: string[] | null,
                 filter: FilterNode | null,
+                options: PickOptions,
             ) => Promise<
                 [import("./types").DbFile, import("./types").DbFile] | null
             >;
@@ -284,6 +285,7 @@ declare global {
                 laneB: PoolFilter,
                 kingSide: "a" | "b" | null,
                 recentIds: number[],
+                unsettled: boolean,
             ) => Promise<[DbFile, DbFile] | null>;
             recordComparison: (
                 winnerId: number,
@@ -293,7 +295,8 @@ declare global {
                 kingId: number,
                 folderPrefixes: string[] | null,
                 filter: FilterNode | null,
-                recentIds?: number[],
+                recentIds: number[],
+                options: PickOptions,
             ) => Promise<DbFile | null>;
             getFolderMetadata: (
                 folderRelPath: string,
@@ -433,26 +436,17 @@ declare global {
                 laneB: PoolFilter,
                 matches: number,
             ) => Promise<number>;
-            getPlacementBounds: (
-                fileId: number,
-                pool: PoolFilter,
-                matches: number,
-            ) => Promise<PlacementBounds>;
             getPlacementOpponent: (
                 fileId: number,
                 pool: PoolFilter,
                 matches: number,
-                bounds: PlacementBounds,
                 recentIds: number[],
             ) => Promise<DbFile | null>;
             recordPlacement: (
                 placingId: number,
                 opponentId: number,
                 placingWon: boolean,
-                pool: PoolFilter,
-                matches: number,
-                bounds: PlacementBounds,
-            ) => Promise<(ComparisonResult & { bounds: PlacementBounds }) | null>;
+            ) => Promise<ComparisonResult | null>;
             mergeTags: (
                 sourceId: number,
                 targetId: number,

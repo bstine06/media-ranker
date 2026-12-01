@@ -13,6 +13,8 @@ export interface DbFile {
     media_type: "photo" | "gif" | "video";
     elo_score: number;
     comparison_count: number;
+    /** How unsure the score is, in points; null: never compared (scores.ts). */
+    score_sd: number | null;
     date_indexed: string;
     mtime: number;
     size: number;
@@ -771,6 +773,36 @@ function runMigrations(db: Database.Database): void {
         );
         CREATE INDEX IF NOT EXISTS idx_exports_source ON exports(source_id, edits_key);
     `);
+
+    // Migration 11: scores from all picks together (scores.ts). The scores
+    // and counts as they were are kept (old_elo, old_count), untouched, so
+    // it can be taken back. base_missing: how many of a file's picks aren't
+    // in the history any more (with files removed since): its old score
+    // stands in for those. kept_comparisons: picks with files removed from
+    // the library from now on.
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS kept_comparisons (
+            id        INTEGER PRIMARY KEY,
+            winner_id INTEGER NOT NULL,
+            loser_id  INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_comparisons_winner ON comparisons(winner_id);
+        CREATE INDEX IF NOT EXISTS idx_comparisons_loser ON comparisons(loser_id);
+    `);
+    if (!fileCols.has("old_elo")) {
+        db.transaction(() => {
+            db.exec(`
+                ALTER TABLE files ADD COLUMN old_elo REAL;
+                ALTER TABLE files ADD COLUMN old_count INTEGER;
+                ALTER TABLE files ADD COLUMN base_missing INTEGER NOT NULL DEFAULT 0;
+                ALTER TABLE files ADD COLUMN score_sd REAL;
+                UPDATE files SET old_elo = elo_score, old_count = comparison_count,
+                    base_missing = MAX(0, comparison_count
+                        - (SELECT COUNT(*) FROM comparisons WHERE winner_id = files.id)
+                        - (SELECT COUNT(*) FROM comparisons WHERE loser_id = files.id));
+            `);
+        })();
+    }
 }
 
 export function closeDb(): void {
@@ -2868,7 +2900,7 @@ export function getFileIdsByFilter(tree: FilterNode | null): number[] {
 export function upsertFile(
     file: Omit<
         DbFile,
-        "id" | "elo_score" | "comparison_count" | "date_indexed" | "rotation" | "crop" | "format"
+        "id" | "elo_score" | "comparison_count" | "score_sd" | "date_indexed" | "rotation" | "crop" | "format"
     >,
 ): DbFile {
     const db = getDb();
@@ -3235,14 +3267,21 @@ export function countMissingFiles(): number {
 
 /**
  * Forgets files that are no longer in the library. Their tags and every
- * comparison they were in go with them (ON DELETE CASCADE); the scores and
- * counts of files still in the library are stored on those files and stay.
+ * comparison they were in go with them (ON DELETE CASCADE), but the picks
+ * stay as evidence for the files they were against (kept_comparisons).
  * A file put back afterwards is indexed as new.
  */
 export function deleteMissingFiles(): number {
-    return getDb()
-        .prepare(`DELETE FROM files WHERE status = 'missing'`)
-        .run().changes;
+    const db = getDb();
+    return db.transaction(() => {
+        db.exec(
+            `INSERT OR IGNORE INTO kept_comparisons (id, winner_id, loser_id)
+             SELECT id, winner_id, loser_id FROM comparisons
+             WHERE winner_id IN (SELECT id FROM files WHERE status = 'missing')
+                OR loser_id IN (SELECT id FROM files WHERE status = 'missing')`,
+        );
+        return db.prepare(`DELETE FROM files WHERE status = 'missing'`).run().changes;
+    })();
 }
 
 export function reconcileMissingFiles(rootPath: string): void {

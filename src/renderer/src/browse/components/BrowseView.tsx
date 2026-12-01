@@ -314,6 +314,49 @@ export default function BrowseView({
 
     // An undo/redo can change which files match the tag filter.
     const historyVersion = useHistoryVersion();
+    // Scores move for files that weren't picked too (every pick is weighed
+    // together): the list takes the fresh ones, once Browse is up.
+    const scoresStale = useRef(false);
+    const freshScores = useRef<() => void>(() => {});
+    freshScores.current = () => {
+        if (!active) {
+            scoresStale.current = true;
+            return;
+        }
+        scoresStale.current = false;
+        window.api
+            .getFilesByIds(filesForScores.current.map((f) => f.id))
+            .then((rows) => {
+                const byId = new Map(rows.map((r) => [r.id, r]));
+                setFiles((prev) => {
+                    let changed = false;
+                    const next = prev.map((f) => {
+                        const r = byId.get(f.id);
+                        if (!r || (r.elo_score === f.elo_score && r.comparison_count === f.comparison_count)) return f;
+                        changed = true;
+                        return { ...f, elo_score: r.elo_score, comparison_count: r.comparison_count };
+                    });
+                    return changed ? next : prev;
+                });
+            })
+            .catch(() => {});
+    };
+    const filesForScores = useRef(files);
+    filesForScores.current = files;
+    useEffect(() => {
+        if (active && scoresStale.current) freshScores.current();
+    }, [active]);
+    useEffect(() => {
+        let t: ReturnType<typeof setTimeout> | null = null;
+        const off = window.api.onRanksChanged(() => {
+            if (t) clearTimeout(t);
+            t = setTimeout(() => freshScores.current(), 300);
+        });
+        return () => {
+            off();
+            if (t) clearTimeout(t);
+        };
+    }, []);
     useEffect(() => {
         if (historyVersion > 0) getFilesForFolder(activeFolder, activeFilter, showUnsorted);
         // eslint-disable-next-line react-hooks/exhaustive-deps

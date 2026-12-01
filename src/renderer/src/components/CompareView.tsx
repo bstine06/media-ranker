@@ -7,7 +7,6 @@ import {
 import type {
     DbFile,
     DbTag,
-    PlacementBounds,
     PoolFilter,
     View,
 } from "../shared/types/types";
@@ -27,6 +26,7 @@ import {
     useKingOfHill,
     type KingState,
 } from "@renderer/contexts/KingOfHillContext";
+import { useLaneFullscreen } from "./lane";
 import SingleFileView from "./SingleFileView";
 import { useSettings } from "@renderer/contexts/SettingsContext";
 import { useStatus } from "@renderer/contexts/StatusContext";
@@ -58,7 +58,6 @@ interface PlacementState {
     side: Side;
     /** The opponents' pool (the other side's filters). */
     pool: PoolFilter;
-    bounds: PlacementBounds;
     /** Opponents already faced, so the search doesn't repeat them. */
     recent: number[];
     /** The session it belongs to; a different session starts over. */
@@ -82,9 +81,13 @@ interface UndoEntry {
 export default function CompareView({
     active,
     setView,
+    immersive,
+    setImmersive,
 }: {
     active: boolean;
     setView: (view: View) => void;
+    immersive: boolean;
+    setImmersive: (on: boolean) => void;
 }): JSX.Element {
     const [pair, setPair] = useState<[DbFile, DbFile] | null>(null);
     const [loading, setLoading] = useState(true);
@@ -153,6 +156,17 @@ export default function CompareView({
     // G again, or Esc, closes the file view (back to its side, like ← Back).
     // An open tag picker keeps Esc for itself.
     const inspecting = !!inspect && !inspect.closing;
+    // F / Esc: full screen, as in Sweep and Pass.
+    const noPicking = useRef(false);
+    useLaneFullscreen({
+        active,
+        immersive,
+        setImmersive,
+        pickingRef: noPicking,
+        inspected: inspecting,
+        closeInspected: closeInspect,
+        ownKeys: true,
+    });
     useEffect(() => {
         if (!active || !inspecting) return;
         const onKey = (e: KeyboardEvent) => {
@@ -215,7 +229,12 @@ export default function CompareView({
     const {
         compareBothAudio,
         toggleCompareBothAudio,
+        compareUnsettled,
+        toggleCompareUnsettled,
     } = useSettings();
+    // Read by loadPair, so flipping it only changes the next pair.
+    const unsettledRef = useRef(compareUnsettled);
+    unsettledRef.current = compareUnsettled;
     const { setStatus, resetStatus } = useStatus();
     // Placement runs only as a session: a collection's new files, or one
     // file, against the whole library (see the placement branch in loadPair).
@@ -295,6 +314,7 @@ export default function CompareView({
                 tagKey,
                 rootPath,
                 k?.file.id ?? null,
+                unsettledRef.current,
             ]);
 
             // Folders per side; tags apply to both.
@@ -303,8 +323,12 @@ export default function CompareView({
                 filter: activeFilter,
             });
 
-            const fetchNext = async (): Promise<[DbFile, DbFile] | null> => {
-                if (!k) return window.api.getPair(lanes.a, activeFilter);
+            const fetchNext = async (onScreen: [DbFile, DbFile] | null): Promise<[DbFile, DbFile] | null> => {
+                const options = {
+                    unsettled: unsettledRef.current,
+                    avoid: onScreen?.map((f) => f.id) ?? [],
+                };
+                if (!k) return window.api.getPair(lanes.a, activeFilter, options);
                 // Challengers come from the lane opposite the king.
                 const pool = laneFilter(k.side === "a" ? "b" : "a");
                 const challenger = await window.api.getChallenger(
@@ -312,6 +336,7 @@ export default function CompareView({
                     pool.folderPrefixes,
                     pool.filter,
                     recentChallengersRef.current,
+                    options,
                 );
                 if (!challenger) return null;
                 return k.side === "a"
@@ -343,7 +368,6 @@ export default function CompareView({
                             file: session.file,
                             side: "a",
                             pool: wholeLibrary,
-                            bounds: { lo: 0, hi: 1 },
                             recent: [],
                             key,
                             startCount: start,
@@ -369,11 +393,6 @@ export default function CompareView({
                                 file: cand.file,
                                 side: "a",
                                 pool: wholeLibrary,
-                                bounds: await window.api.getPlacementBounds(
-                                    cand.file.id,
-                                    wholeLibrary,
-                                    PLACEMENT_MATCHES,
-                                ),
                                 recent: [],
                                 key,
                                 startCount: 0,
@@ -393,7 +412,6 @@ export default function CompareView({
                               st.file.id,
                               st.pool,
                               PLACEMENT_MATCHES,
-                              st.bounds,
                               st.recent,
                           )
                         : null;
@@ -435,6 +453,7 @@ export default function CompareView({
                     laneFilter("b"),
                     k?.side ?? null,
                     recentChallengersRef.current,
+                    unsettledRef.current,
                 );
             } else if (prefetched && prefetched.key === filterKey) {
                 result = prefetched.pair;
@@ -447,7 +466,7 @@ export default function CompareView({
                 }
             } else {
                 setLoading(true);
-                result = await fetchNext();
+                result = await fetchNext(pairRef.current);
             }
 
             // King vanished (deleted/missing) or no challengers left: drop
@@ -471,7 +490,7 @@ export default function CompareView({
             setPair(result);
             setLoading(false);
 
-            fetchNext().then((next) => {
+            fetchNext(result).then((next) => {
                 if (!next) return;
                 // Don't queue up the exact pair we're showing right now.
                 const showing = result ? [result[0].id, result[1].id] : [];
@@ -734,7 +753,7 @@ export default function CompareView({
                 ].slice(-UNDO_LIMIT);
             };
 
-            // A placement match: narrows the file's range and sets its score.
+            // A placement match: a pick like any other.
             const st = placementRef.current;
             if (st && !kingBefore && pair.some((f) => f.id === st.file.id)) {
                 const opponent = pair.find((f) => f.id !== st.file.id)!;
@@ -742,9 +761,6 @@ export default function CompareView({
                     st.file.id,
                     opponent.id,
                     winner.id === st.file.id,
-                    st.pool,
-                    PLACEMENT_MATCHES,
-                    st.bounds,
                 );
                 if (res) {
                     pushUndo();
@@ -752,7 +768,6 @@ export default function CompareView({
                     setPlacement({
                         ...st,
                         file: placed,
-                        bounds: res.bounds,
                         recent: [opponent.id, ...st.recent].slice(0, 30),
                     });
                     if (placed.comparison_count >= st.target) {
@@ -928,7 +943,7 @@ export default function CompareView({
 
             const current = pairRef.current;
             if (ids && !applied.error && applied.direction === "redo" && samePair(current)) {
-                // A redone pick (not placement: its range isn't redone here)
+                // A redone pick (not placement: its progress isn't redone here)
                 // moves on like picking it again: the king as after that
                 // pick, then the remembered next pair if there is one.
                 if (meta?.kind === "compare" && current) {
@@ -1138,7 +1153,7 @@ export default function CompareView({
             }}
         >
             {session && (
-                <div className="pointer-events-none absolute inset-x-0 bottom-3 z-50 flex justify-center">
+                <div className="pointer-events-none absolute inset-x-0 bottom-10 z-50 flex justify-center">
                     <div className="pointer-events-auto flex items-center gap-3 rounded-full bg-black/70 px-3 py-1 text-xs text-white/80 shadow">
                         {session.kind === "folder" ? (
                             <span>
@@ -1202,6 +1217,26 @@ export default function CompareView({
                         streak={king?.streak ?? 0}
                         onUncrown={endKing}
                     />
+            </div>
+            {/* The strip: what Compare shows, and the keys (as in Pass). */}
+            <div className="flex h-[30px] shrink-0 items-center gap-3 border-t border-neutral-800 bg-neutral-950 px-3 text-[11px] text-neutral-500">
+                <button
+                    aria-pressed={compareUnsettled}
+                    title="An unsettled file in every pair, against a settled one"
+                    // Never takes the focus (Space picks).
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={toggleCompareUnsettled}
+                    className={`shrink-0 cursor-pointer rounded px-2 py-0.5 transition-colors ${
+                        compareUnsettled
+                            ? "bg-neutral-200 font-medium text-neutral-900 hover:bg-white"
+                            : "text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
+                    }`}
+                >
+                    Unsettled files
+                </button>
+                <span className="ml-auto truncate">
+                    1 / 3 side · Space pick · K keep on screen · G file view · R rotate · X audio · F full screen
+                </span>
             </div>
         </div>
             {inspect && (

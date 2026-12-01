@@ -26,6 +26,9 @@ interface Settings {
     toggleShowLibraryRank: () => void;
     /** Compare: play both sides' audio, not just the focused side's. */
     compareBothAudio: boolean;
+    /** Compare: an unsettled file in every pair. */
+    compareUnsettled: boolean;
+    toggleCompareUnsettled: () => void;
     /** Sweep (X): every video on screen heard, not just the pointer's. */
     sweepAllAudio: boolean;
     toggleSweepAllAudio: () => void;
@@ -104,6 +107,8 @@ const SettingsContext = createContext<Settings>({
     showLibraryRank: true,
     toggleShowLibraryRank: () => {},
     compareBothAudio: false,
+    compareUnsettled: false,
+    toggleCompareUnsettled: () => {},
     sweepAllAudio: false,
     toggleSweepAllAudio: () => {},
     sweepSkipAnswered: true,
@@ -209,6 +214,8 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     const toggleShowHistory = useCallback(() => setShowHistory((s) => !s), []);
 
     const [compareBothAudio, setCompareBothAudio] = useState(() => savedBool("compareBothAudio", false));
+    const [compareUnsettled, setCompareUnsettled] = useState(() => savedBool("compareUnsettled", false));
+    const toggleCompareUnsettled = useCallback(() => setCompareUnsettled((u) => !u), []);
     const [sweepAllAudio, setSweepAllAudio] = useState(() => savedBool("sweepAllAudio", false));
     const toggleSweepAllAudio = useCallback(() => setSweepAllAudio((a) => !a), []);
     const [sweepSkipAnswered, setSweepSkipAnswered] = useState(() => savedBool("sweepSkipAnswered", true));
@@ -311,6 +318,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
                     showHistory,
                     showLibraryRank,
                     compareBothAudio,
+                    compareUnsettled,
                     sweepAllAudio,
                     sweepSkipAnswered,
                     passFfFactor,
@@ -344,6 +352,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         showHistory,
         showLibraryRank,
         compareBothAudio,
+        compareUnsettled,
         sweepAllAudio,
         sweepSkipAnswered,
         passFfFactor,
@@ -385,6 +394,8 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
                 showLibraryRank,
                 toggleShowLibraryRank,
                 compareBothAudio,
+                compareUnsettled,
+                toggleCompareUnsettled,
                 sweepAllAudio,
                 toggleSweepAllAudio,
                 sweepSkipAnswered,

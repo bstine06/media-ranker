@@ -3,41 +3,20 @@
 // screen in Compare until it has had that many, so new files get a real
 // score on intake instead of sitting at the starting 1000.
 //
-// Opponents are picked like a binary search over the ranking. The file's
-// possible position is a range of the opponent pool, as fractions of it
-// from the top (0 = best, 1 = worst). Each match is against a random file
-// from the middle of the range (not always the exact middle, so the same
-// handful of files don't come up every time); a win keeps the part above
-// that opponent, a loss the part below. Ten matches narrow it to well
-// under 1% of the pool on average.
-//
-// Plain Elo would lag far behind that search (a new file beating your top
-// file still only gains ~30 points), so during placement the file's score
-// is set to the score at the middle of its narrowed range. The opponent's
-// score updates by normal Elo. After placement it's ordinary Elo.
+// Each opponent is a file near where the picks so far put it (close matches
+// tell the most), with some room either way. Its score comes from all its
+// picks together (scores.ts), so one odd answer among ten doesn't shut it
+// out of where it belongs.
 
-import { getDb } from "./db";
 import type { DbFile } from "./db";
-import { getFilteredFiles, recordComparison, computeEloUpdate, type PoolFilter } from "./elo";
-
-/** Where the file being placed may rank in the pool: 0 = top, 1 = bottom. */
-export interface PlacementBounds {
-    lo: number;
-    hi: number;
-}
+import { getFileById } from "./db";
+import { getFilteredFiles, recordComparison, type PoolFilter } from "./elo";
 
 const filesIn = (pool: PoolFilter): DbFile[] =>
     getFilteredFiles(pool.folderPrefixes, pool.filter);
 
-/** Middle part of the range an opponent is drawn from (0.4 = the middle 40%). */
-const PIVOT_WINDOW = 0.4;
-
-/**
- * Share of placement matches played against a random never-compared file,
- * to get its stats going. Those files all sit at the starting score, so
- * the result doesn't steer the search; it's a normal Elo match for them.
- */
-const UNCOMPARED_SHARE = 0.25;
+/** How far from its own place an opponent may be, as a share of the pool. */
+const REACH = 0.05;
 
 /**
  * The files a placement is measured against, best first: the pool minus the
@@ -63,18 +42,6 @@ function rankedOpponents(pool: PoolFilter, fileId: number, matches: number): DbF
         if (compared.length >= 2) chosen = compared;
     }
     return [...chosen].sort((a, b) => b.elo_score - a.elo_score);
-}
-
-/** Position of index `i` in a best-first list of `n`, 0 = top, 1 = bottom. */
-const fractionOf = (i: number, n: number): number => (n > 1 ? i / (n - 1) : 0.5);
-
-/** The score at `fraction` of the way down a best-first list. */
-function scoreAt(ranked: DbFile[], fraction: number): number {
-    if (ranked.length === 0) return 1000;
-    const pos = fraction * (ranked.length - 1);
-    const i = Math.floor(pos);
-    const j = Math.min(i + 1, ranked.length - 1);
-    return ranked[i].elo_score + (ranked[j].elo_score - ranked[i].elo_score) * (pos - i);
 }
 
 /**
@@ -134,139 +101,38 @@ export function countPlacementCandidates(
 }
 
 /**
- * Where to start searching for a file. A file with no comparisons could be
- * anywhere. One part-way through placement (e.g. the app was closed) has a
- * score that already reflects its earlier matches, so the search resumes
- * around it, narrowed by half per match it has had.
- */
-export function initialPlacementBounds(
-    fileId: number,
-    pool: PoolFilter,
-    matches: number,
-): PlacementBounds {
-    const file = getDb().prepare(`SELECT * FROM files WHERE id = ?`).get(fileId) as
-        | DbFile
-        | undefined;
-    if (!file || file.comparison_count === 0) return { lo: 0, hi: 1 };
-    const ranked = rankedOpponents(pool, fileId, matches);
-    if (ranked.length < 2) return { lo: 0, hi: 1 };
-    const above = ranked.filter((f) => f.elo_score > file.elo_score).length;
-    const r = above / (ranked.length - 1);
-    const width = Math.pow(0.5, file.comparison_count);
-    const lo = Math.max(0, Math.min(1 - width, r - width / 2));
-    return { lo, hi: Math.min(1, lo + width) };
-}
-
-/**
- * A random opponent from the middle of the file's range, skipping recent
- * ones (the range can get narrower than one file) by stepping outward.
+ * An opponent near the file's own place, skipping recent ones by stepping
+ * outward.
  */
 export function getPlacementOpponent(
     fileId: number,
     pool: PoolFilter,
     matches: number,
-    bounds: PlacementBounds,
     recentIds: number[],
 ): DbFile | null {
+    const file = getFileById(fileId);
     const ranked = rankedOpponents(pool, fileId, matches);
+    if (!file || ranked.length === 0) return null;
     const recent = new Set(recentIds);
-
-    if (Math.random() < UNCOMPARED_SHARE) {
-        const rankedIds = new Set(ranked.map((f) => f.id));
-        const uncompared = filesIn(pool).filter(
-            (f) =>
-                f.id !== fileId &&
-                f.comparison_count === 0 &&
-                !rankedIds.has(f.id) &&
-                !recent.has(f.id),
-        );
-        if (uncompared.length > 0) {
-            return uncompared[Math.floor(Math.random() * uncompared.length)];
-        }
-    }
-
-    if (ranked.length === 0) return null;
-    const pivot =
-        bounds.lo +
-        (bounds.hi - bounds.lo) * (0.5 + (Math.random() - 0.5) * PIVOT_WINDOW);
-    const target = Math.round(pivot * (ranked.length - 1));
+    const place = ranked.filter((f) => f.elo_score > file.elo_score).length;
+    const off = (Math.random() * 2 - 1) * REACH * ranked.length;
+    const target = Math.max(0, Math.min(ranked.length - 1, Math.round(place + off)));
     for (let step = 0; step < ranked.length; step++) {
-        for (const i of [target - step, target + step]) {
-            if (i >= 0 && i < ranked.length && !recent.has(ranked[i].id)) {
-                return ranked[i];
-            }
+        for (const i of Math.random() < 0.5 ? [target - step, target + step] : [target + step, target - step]) {
+            if (i >= 0 && i < ranked.length && !recent.has(ranked[i].id)) return ranked[i];
         }
     }
     return ranked[target];
 }
 
-/**
- * Records a placement match: narrows the range by the result, sets the
- * placed file's score to the middle of the new range, updates the opponent
- * by Elo. Returns the usual comparison result plus the new range.
- */
+/** Records a placement match: a pick like any other. */
 export function recordPlacement(
     placingId: number,
     opponentId: number,
     placingWon: boolean,
-    pool: PoolFilter,
-    matches: number,
-    bounds: PlacementBounds,
     domainPath: string,
 ) {
-    const db = getDb();
-    const get = (id: number) =>
-        db.prepare(`SELECT * FROM files WHERE id = ?`).get(id) as DbFile | undefined;
-    const placing = get(placingId);
-    const opponent = get(opponentId);
-    if (!placing || !opponent) return null;
-
-    const ranked = rankedOpponents(pool, placingId, matches);
-    // Narrow at the opponent's own position (it was drawn at random from
-    // the middle of the range). An opponent outside the ranked list (a
-    // never-compared file, played to get its stats going) says nothing
-    // about where this file belongs: the range stays as it was.
-    const at = ranked.findIndex((f) => f.id === opponentId);
-    let next: PlacementBounds = bounds;
-    if (at >= 0) {
-        const split = Math.min(
-            bounds.hi,
-            Math.max(bounds.lo, fractionOf(at, ranked.length)),
-        );
-        next = placingWon
-            ? { lo: bounds.lo, hi: split }
-            : { lo: split, hi: bounds.hi };
-    }
-
-    // The opponent's side of a normal Elo update.
-    const elo = placingWon
-        ? computeEloUpdate(placing, opponent)
-        : computeEloUpdate(opponent, placing);
-    const opponentScore = placingWon ? elo.newLoserScore : elo.newWinnerScore;
-
-    let placedScore = scoreAt(ranked, (next.lo + next.hi) / 2);
-    // Never lost (range still touches the top): above everyone, even though
-    // its wins lowered the scores of the files it beat. Likewise never won.
-    // Not while the range is still the whole pool (only side matches so
-    // far): that's neither.
-    const scoresAfter = ranked.map((f) =>
-        f.id === opponentId ? opponentScore : f.elo_score,
-    );
-    if (scoresAfter.length > 0 && next.lo === 0 && next.hi < 1) {
-        placedScore = Math.max(placedScore, Math.max(...scoresAfter) + 1);
-    }
-    if (scoresAfter.length > 0 && next.hi === 1 && next.lo > 0) {
-        placedScore = Math.min(placedScore, Math.min(...scoresAfter) - 1);
-    }
-
-    const result = placingWon
-        ? recordComparison(placingId, opponentId, domainPath, {
-              newWinnerScore: placedScore,
-              newLoserScore: opponentScore,
-          })
-        : recordComparison(opponentId, placingId, domainPath, {
-              newWinnerScore: opponentScore,
-              newLoserScore: placedScore,
-          });
-    return result ? { ...result, bounds: next } : null;
+    return placingWon
+        ? recordComparison(placingId, opponentId, domainPath)
+        : recordComparison(opponentId, placingId, domainPath);
 }
