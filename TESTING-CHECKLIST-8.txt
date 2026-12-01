@@ -481,3 +481,11 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] − / + : 2 or 3. A / D move the lens. A 3 works as in 16
 [ ] Q / E move the lens (instead of A / D)
 [ ] The mouse hides on Q / E, Space, Tab and comes back when moved
+
+
+23. COMPARE: BEST OF THREE (dropping in 16 is gone; so is Tab there)
+[ ] Three: Space or a click picks the best; the other two blur (videos stop),
+    the next three come in from below; nothing resizes
+[ ] The focus stays in its place; a pinned file too, win or lose
+[ ] One ⌘Z brings the set back; ⇧⌘Z moves on
+[ ] − / + : the middle one goes / comes back

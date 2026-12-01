@@ -287,13 +287,7 @@ declare global {
                 fixed: number[],
                 unsettled: boolean,
             ) => Promise<DbFile[] | null>;
-            /** Where `show` would be with some of these files dropped (nothing is saved). */
-            previewDrops: (
-                ids: number[],
-                dropped: number[],
-                show: number[],
-            ) => Promise<{ total: number; places: import("./src/shared/types/types").RankPlace[] }>;
-            /** A pick, best first. Returns the files as they are now, in that order. */
+            /** A pick: the first is the best of these. Returns them as they are now. */
             recordPick: (order: number[]) => Promise<DbFile[] | null>;
             getFolderMetadata: (
                 folderRelPath: string,

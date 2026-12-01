@@ -357,30 +357,6 @@ export interface PickScore {
     sd: number;
     settled: number;
 }
-let trying = false;
-/** Runs `fn` as if its picks (and whatever it writes) were made, then takes
- *  it all back. */
-export function tryPicks<T>(fn: () => T): T {
-    const h = picks();
-    const n = h.winners.length;
-    const last = new Map(h.last);
-    let result: T | undefined;
-    const back = new Error("taken back");
-    trying = true;
-    try {
-        h.db.transaction(() => {
-            result = fn();
-            throw back;
-        })();
-    } catch (err) {
-        if (err !== back) throw err;
-    } finally {
-        trying = false;
-        for (const list of [h.winners, h.losers, h.outside, h.counts]) list.length = n;
-        h.last = last;
-    }
-    return result as T;
-}
 export function scorePick(winnerId: number, loserId: number, count = 1): { winner: PickScore; loser: PickScore; outside: boolean } {
     const h = picks();
     const outsidePick = isOutsidePick(winnerId, loserId);
@@ -438,10 +414,8 @@ export function scorePick(winnerId: number, loserId: number, count = 1): { winne
         }
         if (biggest < 0.1) break;
     }
-    if (!trying) {
-        for (const id of [winnerId, loserId]) touched.add(id);
-        scheduleRefit();
-    }
+    for (const id of [winnerId, loserId]) touched.add(id);
+    scheduleRefit();
     const { sd, settled } = assess(m, files, countFolders(h.db));
     const of = (i: number): PickScore => ({ score: 1000 + m.x[i], sd: sd[i], settled: settled[i] });
     return { winner: of(two[0]), loser: of(two[1]), outside: outsidePick };

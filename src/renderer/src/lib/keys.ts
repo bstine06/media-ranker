@@ -1,7 +1,7 @@
 // The keyboard scheme, in one place: every view takes its keys from here (by
 // where they are on the keyboard, so it holds on any layout). The left hand
 // rests on Q W E / A S D; the right is on the mouse.
-//   Q / E       Compare: move the lens; Space acts on the file it's on
+//   Q / E       Compare: move the lens; Space picks the file it's on
 //   Q / W / E   a pass: back / skip / no. The file view, Exports: Q previous,
 //               E next. Sweep: Q / E direction, W next lane
 //   1 / 2 / 3   the focused video: back, play / pause, forward (also ← P →);
@@ -9,8 +9,7 @@
 //   R rotate    F full screen    G file view    K pin in Compare
 //   X audio     H hide (the tag pointer; Compare's info)
 // Space, Tab / Shift+Tab, T, ` and H belong to the tag pointer everywhere it is
-// (contexts/TagPointerContext). Compare has no pointer: there Space drops or
-// picks the focused file, and Tab brings back the last dropped.
+// (contexts/TagPointerContext). Compare has no pointer: there Space picks.
 
 /** Held or pressed: the physical key (KeyboardEvent.code). */
 export const KEYS = {

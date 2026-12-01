@@ -115,7 +115,6 @@ import {
     existsSync,
 } from "fs";
 import {
-    previewDrops,
     recordPick,
     refitSet,
     getSet,
@@ -1544,16 +1543,10 @@ function registerIpcHandlers(): void {
             refitSet(ids, pool(from), fixed, unsettled),
     );
 
-    ipcMain.handle("preview-drops", (_event, ids: number[], dropped: number[], show: number[]) =>
-        previewDrops(ids, dropped, show));
     ipcMain.handle("record-pick", (_event, order: number[]) =>
         ranksChanged(
             record(
-                order.length === 2
-                    ? `Picked ${fileLabel(order[0])} over ${fileLabel(order[1])}`
-                    : order.length === 3
-                    ? `Ranked ${order.map(fileLabel).join(" over ")}`
-                    : `Ranked ${order.length} files, ${fileLabel(order[0])} first`,
+                `Picked ${fileLabel(order[0])} over ${order.slice(1).map(fileLabel).join(" and ")}`,
                 () => recordPick(order, rootPath ?? "all"),
                 { kind: "compare", order },
             ),

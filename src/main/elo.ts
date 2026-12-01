@@ -1,18 +1,15 @@
 import { getDb, folderScopeSql, updateEloScores } from "./db";
 import type { DbFile } from "./db";
 import { filterSql, type FilterNode } from "./tagFilter";
-import { getRankPlaces, isUnsettled, lastCompared, outsideOf, picksChanged, scorePick, tryPicks, unsureOf } from "./scores";
+import { isUnsettled, lastCompared, outsideOf, picksChanged, scorePick, unsureOf } from "./scores";
 
-/** What each result of an ordered set counts for: together, what the order
- *  tells (log2 of how many there are), against one bit for a single pick. */
-const weightOf = (n: number): number => {
-    let bits = 0;
-    for (let i = 2; i <= n; i++) bits += Math.log2(i);
-    return bits / ((n * (n - 1)) / 2);
-};
+/** What each win of a pick counts for: together, what picking one of `n`
+ *  tells (1 bit for one of two, 1.58 for one of three). */
+const weightOf = (n: number): number => Math.log2(n) / (n - 1);
 
 /**
- * Records a pick, best first (2 files, or more in order), and updates their
+ * Records a pick: the first file is the best of these (nothing is said
+ * between the others). Updates their
  * scores (the others follow with the refit, see scores.ts). Returns them as
  * they are now, in that order.
  */
@@ -24,11 +21,9 @@ export function recordPick(order: number[], domainPath: string): DbFile[] | null
     const weight = weightOf(order.length);
     try {
         db.transaction(() => {
-            for (let i = 0; i < order.length; i++) {
-                for (let j = i + 1; j < order.length; j++) {
-                    const s = scorePick(order[i], order[j], weight);
-                    updateEloScores(order[i], order[j], s.winner, s.loser, s.outside, weight, domainPath);
-                }
+            for (const loser of order.slice(1)) {
+                const s = scorePick(order[0], loser, weight);
+                updateEloScores(order[0], loser, s.winner, s.loser, s.outside, weight, domainPath);
             }
         })();
     } catch (err) {
@@ -36,23 +31,6 @@ export function recordPick(order: number[], domainPath: string): DbFile[] | null
         throw err;
     }
     return now();
-}
-
-/** Where these files would be in the ranking with some dropped (in that
- *  order: each lost to all that were still there). Nothing is saved. */
-export function previewDrops(ids: number[], dropped: number[], show: number[]): ReturnType<typeof getRankPlaces> {
-    const weight = weightOf(ids.length);
-    return tryPicks(() => {
-        let left = ids;
-        for (const id of dropped) {
-            left = left.filter((x) => x !== id);
-            for (const other of left) {
-                const s = scorePick(other, id, weight);
-                updateEloScores(other, id, s.winner, s.loser, s.outside, weight, "");
-            }
-        }
-        return getRankPlaces(show);
-    });
 }
 
 export function getFilteredFiles(

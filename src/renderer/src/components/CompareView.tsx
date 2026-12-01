@@ -1,7 +1,6 @@
 import {
     useEffect,
     useLayoutEffect,
-    useMemo,
     useState,
     useCallback,
     useRef,
@@ -17,14 +16,13 @@ import { preloadImage } from "../lib/imageCache";
 import { MediaSpot, playerSelector, useMediaScope } from "@renderer/media/MediaLayer";
 import { Liftable } from "@renderer/media/Liftable";
 import { KEYS, claimSpaceAndTab, isTyping } from "@renderer/lib/keys";
-import { isEditable, setUndoOverride } from "@renderer/lib/undoOverride";
 import { useTags } from "@renderer/contexts/TagsContext";
 import { useFolders } from "@renderer/contexts/FolderContext";
 import { showInFolder } from "@renderer/lib/filesystem";
 import { TagPill } from "./TagPill";
 import { PinIcon } from "./icons/PinIcon";
 import { useRotation } from "@renderer/hooks/useRotation";
-import { RankScale, useRankScale, type ScaleState } from "./RankScale";
+import { RankScale, useRankScale } from "./RankScale";
 import { CollectionChip } from "./ScopeSummary";
 import { usePin } from "@renderer/contexts/PinContext";
 import { tapeStop } from "@renderer/lib/tapeStop";
@@ -42,43 +40,6 @@ async function preloadFile(rootPath: string, file: DbFile): Promise<void> {
 /** How many files − / + step through. */
 const SIZES = [2, 3];
 
-/** Where a file is (% of the width). */
-interface Place {
-    left: number;
-    width: number;
-    live: boolean;
-}
-interface Layout {
-    places: Place[];
-    /** The ones still there, left to right. */
-    order: number[];
-}
-/** Where each of `n` files side by side is, with `out` of them dropped, in
- *  that order: an outer one is off its own side at the size it had, the
- *  middle one stays where it was and its neighbours close over it. */
-function layoutOf(n: number, out: number[]): Layout {
-    const places: Place[] = Array.from({ length: n }, () => ({ left: 0, width: 0, live: true }));
-    const live = (): number[] => places.map((_, i) => i).filter((i) => places[i].live);
-    const share = (): void => {
-        const ids = live();
-        ids.forEach((i, x) => Object.assign(places[i], { left: (x * 100) / ids.length, width: 100 / ids.length }));
-    };
-    share();
-    for (const i of out) {
-        const p = places[i];
-        if (!p?.live) continue;
-        const row = live();
-        p.live = false;
-        if (i === row[0]) p.left = -p.width;
-        else if (i === row[row.length - 1]) p.left = 100;
-        share();
-    }
-    return { places, order: live() };
-}
-const indexesOf = (files: DbFile[], out: number[]): number[] =>
-    out.map((id) => files.findIndex((f) => f.id === id)).filter((i) => i >= 0);
-const layoutFor = (files: DbFile[], out: number[]): Layout => layoutOf(files.length, indexesOf(files, out));
-
 const allActive = (files: (DbFile | undefined)[]): files is DbFile[] => files.every((f) => f?.status === "active");
 const sameFiles = (a: DbFile[] | null, b: DbFile[] | null): boolean =>
     a?.length === b?.length && !!a && a.every((f, i) => f.id === b?.[i].id);
@@ -92,22 +53,11 @@ const SHOW_SHARE = 0.7;
 const LOSE_BLUR = 4;
 /** The lens going from one file to another. */
 const LENS_MS = 120;
-/** A drop that leaves two: Space and clicks (they'd save the pick) wait. */
-const PAIR_GUARD_MS = 400;
 
 // Matchups remembered for undo (⌘Z): undoing a pick puts it back on screen.
 const UNDO_LIMIT = 200;
 /** Pairs remembered for replaying after an undo (see replayRef). */
 const REPLAY_LIMIT = 5;
-
-/** A set on its way out (see show). */
-interface OldPage {
-    key: number;
-    files: DbFile[];
-    cols: number[];
-    out: number[];
-    scale: ScaleState;
-}
 
 interface UndoEntry {
     pair: DbFile[];
@@ -132,30 +82,7 @@ export default function CompareView({
     // Always one file focused (its place in `pair`): it has the sound and
     // gets Space / 1 / 3 / T / K / G. The keys and the mouse move it.
     const [focusAt, setFocusAt] = useState(0);
-    // Dropped so far, in order, with the ones that don't count any more
-    // (− was pressed) among them. Nothing is saved until two are left and
-    // one of them is picked.
-    const [out, setOutState] = useState<number[]>([]);
-    const [removed, setRemovedState] = useState<number[]>([]);
-    const outRef = useRef(out);
-    const removedRef = useRef(removed);
-    const setOut = (ids: number[], gone: number[]): void => {
-        outRef.current = ids;
-        removedRef.current = gone;
-        setOutState(ids);
-        setRemovedState(gone);
-    };
-    const dropped = out.filter((id) => !removed.includes(id));
-    const focus = ((): number => {
-        if (!pair) return 0;
-        const { order } = layoutFor(pair, out);
-        const ok = (i: number): boolean => order.includes(i);
-        for (let d = 0; d <= pair.length; d++) {
-            if (ok(focusAt + d)) return focusAt + d;
-            if (ok(focusAt - d)) return focusAt - d;
-        }
-        return 0;
-    })();
+    const focus = Math.max(0, Math.min(focusAt, (pair?.length ?? 1) - 1));
     // A side open in the file view, as an inspection: its very player flies
     // from that side to the file view and back on closing (Compare stays
     // underneath, dimmed).
@@ -474,7 +401,7 @@ export default function CompareView({
     pairRef.current = pair;
     const idsKey = pair?.map((f) => f.id).join(",") ?? "";
     useLayoutEffect(() => {
-        const on = activeFiles(pairRef.current ?? []);
+        const on = pairRef.current ?? [];
         heldRef.current = heldRef.current.filter((h) => !on.some((f) => f.id === h.id));
     }, [idsKey]);
     const loadedRootRef = useRef(rootPath);
@@ -486,7 +413,7 @@ export default function CompareView({
             unpin();
             pinnedRef.current = null;
         }
-        if (current && sameLibrary) loadPair(activeFiles(current));
+        if (current && sameLibrary) loadPair(current);
         else loadPair();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [loadPair]);
@@ -499,7 +426,7 @@ export default function CompareView({
         const offRemoved = window.api.onMediaRemoved(({ relativePath }) => {
             const gone = (f: DbFile) => f.path === relativePath;
             // Kept for an undo of this delete (see lostRef).
-            const onScreen = pairRef.current?.some(gone) ? activeFiles(pairRef.current) : null;
+            const onScreen = pairRef.current?.some(gone) ? pairRef.current : null;
             const goneFile =
                 onScreen?.find(gone) ??
                 undoStackRef.current.flatMap((e) => e.pair).find(gone);
@@ -529,9 +456,8 @@ export default function CompareView({
             }
             const current = pairRef.current;
             if (!current?.some(gone)) return;
-            // Refit keeps the ones still there (a dropped one comes back) and
-            // replaces the rest.
-            loadPairRef.current(activeFiles(current));
+            // Refit keeps the ones still there and replaces the rest.
+            loadPairRef.current(current);
         });
 
         const offRenamed = window.api.onMediaRenamed(
@@ -583,34 +509,11 @@ export default function CompareView({
         pairShownAtRef.current = performance.now();
     }, [pair]);
 
-    /** The files this set is about (not ones taken away with −). */
-    const activeFiles = (files: DbFile[]): DbFile[] => files.filter((f) => !removedRef.current.includes(f.id));
-
-    // ── Dropping ────────────────────────────────────────────────────────────
-    // The columns take their new places; otherwise (other files) they're
-    // just there.
-    const [moving, setMoving] = useState(0);
-    const moveTimer = useRef<ReturnType<typeof setTimeout>>();
-    useEffect(() => () => clearTimeout(moveTimer.current), []);
-    const moveMs = (): number => (activeRef.current ? transitionMs.current * (1 - SHOW_SHARE) : 0);
-    const startMoving = (): void => {
-        lensAlong.current = true;
-        const ms = moveMs();
-        clearTimeout(moveTimer.current);
-        setMoving(ms);
-        if (ms > 0) moveTimer.current = setTimeout(() => setMoving(0), ms + 40);
-    };
-    /** Just come (back): under their neighbours while those open on them. */
-    const [under, setUnder] = useState<number[]>([]);
-    /** Just dropped: still seen as they go. (Ones dropped before aren't.) */
-    const [going, setGoing] = useState<number[]>([]);
-    /** When the last drop left two. */
-    const pairSince = useRef(0);
     // What moved the focus last, and where the mouse was last over Compare.
     const lastInput = useRef<"keys" | "mouse">("keys");
     /** Put away once the keys are used, back as soon as it moves. */
     const [mouseHidden, setMouseHidden] = useState(false);
-    const mouseAt = useRef<{ x: number; y: number; sx: number; sy: number } | null>(null);
+    const mouseAt = useRef<{ x: number; sx: number; sy: number } | null>(null);
     useEffect(() => {
         if (!active) return;
         const onMove = (event: Event) => {
@@ -621,7 +524,6 @@ export default function CompareView({
             const last = mouseAt.current;
             mouseAt.current = {
                 x: ((e.clientX - box.left) / box.width) * 100,
-                y: ((e.clientY - box.top) / box.height) * 100,
                 sx: e.screenX,
                 sy: e.screenY,
             };
@@ -629,22 +531,15 @@ export default function CompareView({
             lastInput.current = "mouse";
             setMouseHidden(false);
             // The lens goes there now, not with the next drawing of the view
-            // (with eight videos that's late enough to see); the focus and
-            // the sound follow.
+            // (late enough to see, with videos playing); the focus and the
+            // sound follow.
             const p = pairRef.current;
             const lens = lensRef.current;
-            if (!p || !lens || oldPageRef.current || !(e.target instanceof Node) || !cardsRef.current?.contains(e.target)) return;
-            const { places, order } = layoutNow(p);
-            const { x } = mouseAt.current;
-            const i = order.find((k) => x >= places[k].left && x < places[k].left + places[k].width);
-            if (i === undefined || i === focusRef.current) return;
-            const at = places[i];
-            Object.assign(lens.style, {
-                transition: "none",
-                left: `${at.left}%`,
-                width: `${at.width}%`,
-            });
-            lensAlong.current = false;
+            if (!p || !lens || !(e.target instanceof Node) || !cardsRef.current?.contains(e.target)) return;
+            const width = 100 / p.length;
+            const i = Math.max(0, Math.min(p.length - 1, Math.floor(mouseAt.current.x / width)));
+            if (i === focusRef.current) return;
+            Object.assign(lens.style, { transition: "none", left: `${i * width}%`, width: `${width}%` });
             focusRef.current = i;
             setFocusAt(i);
         };
@@ -657,110 +552,12 @@ export default function CompareView({
         };
     }, [active]);
     const lensRef = useRef<HTMLDivElement>(null);
-    /** The lens moves along with the columns (not once the mouse takes it
-     *  elsewhere meanwhile). */
-    const lensAlong = useRef(false);
-    const layoutCache = useRef<{ key: string; layout: Layout } | null>(null);
-    const layoutNow = (files: DbFile[]): Layout => {
-        const key = `${files.map((f) => f.id).join()}|${outRef.current.join()}`;
-        if (layoutCache.current?.key !== key) {
-            layoutCache.current = { key, layout: layoutFor(files, outRef.current) };
-        }
-        return layoutCache.current.layout;
-    };
-    /** Where the focus goes when the file it's on leaves: with the mouse, to
-     *  what ends up under it; else to the neighbour that closes in. */
-    const focusWithout = (files: DbFile[], ids: number[], from: number): number => {
-        const { places, order } = layoutFor(files, ids);
-        const x = mouseAt.current?.x;
-        if (lastInput.current === "mouse" && x !== undefined) {
-            const i = order.find((k) => x >= places[k].left && x <= places[k].left + places[k].width);
-            if (i !== undefined) return i;
-        }
-        return order.find((k) => k > from) ?? order[order.length - 1] ?? 0;
-    };
-    /** Changes what's dropped: the columns take their new places. */
-    const setDrops = (p: DbFile[], ids: number[], gone: number[], came: number[], left: number[]): void => {
-        startMoving();
-        setUnder(came);
-        setGoing(left);
-        setOut(ids, gone);
-        if (p.length - ids.length === 2) pairSince.current = performance.now();
-    };
-    const leave = (p: DbFile[], at: number): void => {
-        const id = p[at].id;
-        const ids = [...outRef.current, id];
-        if (at === focus) setFocusAt(focusWithout(p, ids, at));
-        setDrops(p, ids, removedRef.current, [], [id]);
-    };
-    /** Tab / ⌘Z: the last one dropped comes back, focused. */
-    const bringBack = (): boolean => {
-        const p = pairRef.current;
-        const id = outRef.current.filter((x) => !removedRef.current.includes(x)).pop();
-        if (!p || id === undefined) return false;
-        setDrops(p, outRef.current.filter((x) => x !== id), removedRef.current, [id], []);
-        setFocusAt(p.findIndex((f) => f.id === id));
-        return true;
-    };
-
     // ── The next set ────────────────────────────────────────────────────────
-    // Another file in the same place pushes the old one out (enterRef). When
-    // the places differ, the new set loads behind the old one, and once it's
-    // all there it's a straight cut.
-    const pageKey = useRef(0);
+    // A new file in a place pushes the old one out (enterRef).
+    /** A key per place: one in the middle comes and goes with the third file. */
     const colKeys = useRef<number[]>([]);
     const nextCol = useRef(0);
-    const [oldPage, setOldPage] = useState<OldPage | null>(null);
-    const oldPageRef = useRef(oldPage);
-    oldPageRef.current = oldPage;
-    const pushTimer = useRef<ReturnType<typeof setTimeout>>();
-    const arriving = useRef(new Set<number>());
-    const endPage = (): void => {
-        clearTimeout(pushTimer.current);
-        arriving.current.clear();
-        oldPageRef.current = null;
-        setOldPage(null);
-    };
-    useEffect(() => () => clearTimeout(pushTimer.current), []);
-    const onCardReady = (id: number): void => {
-        if (oldPageRef.current && arriving.current.delete(id) && arriving.current.size === 0) endPage();
-    };
-    /** A pick leads to the next set (not an undo, a filter…). */
-    const afterPick = useRef(false);
-    /** A cut to the next set: the lens is just there, too. */
-    const lensCut = useRef(-Infinity);
-    const shownCount = useRef(2);
-    const show = (files: DbFile[] | null): void => {
-        const p = pairRef.current;
-        const picked = afterPick.current;
-        afterPick.current = false;
-        endPage();
-        clearTimeout(moveTimer.current);
-        setMoving(0);
-        setUnder([]);
-        setGoing([]);
-        shownCount.current = files?.length ?? 2;
-        if (p && files && picked && (outRef.current.length > 0 || files.length !== p.length)) {
-            enterRef.current = null;
-            const o: OldPage = {
-                key: pageKey.current,
-                files: p,
-                cols: colKeys.current,
-                out: outRef.current,
-                scale: scaleRef.current!.frozen(),
-            };
-            lensCut.current = performance.now();
-            pageKey.current++;
-            colKeys.current = [];
-            oldPageRef.current = o;
-            setOldPage(o);
-            // It waits for its pictures (a file that's in both is there).
-            arriving.current = new Set(files.filter((f) => !p.some((x) => x.id === f.id)).map((f) => f.id));
-            pushTimer.current = setTimeout(endPage, arriving.current.size > 0 ? 1200 : 32);
-        }
-        setOut([], []);
-        setPair(files);
-    };
+    const show = (files: DbFile[] | null): void => setPair(files);
     const showRef = useRef(show);
     showRef.current = show;
 
@@ -769,65 +566,30 @@ export default function CompareView({
         setCompareCount(n);
         const p = pairRef.current;
         // (During a pick: from the next ones on.)
-        if (comparing || oldPageRef.current || !p) return;
-        const now = activeFiles(p);
-        const gone = outRef.current.filter((id) => !removedRef.current.includes(id));
-        const byId = (id: number): DbFile[] => p.filter((f) => f.id === id);
-        if (n < now.length) {
-            let ids = outRef.current;
-            const away: number[] = [];
-            while (now.length - away.length > n) {
-                // The one already dropped, only not counted any more; else
-                // the middle one (the last, if that's pinned).
-                let id = gone.filter((x) => !away.includes(x)).pop();
-                if (id === undefined) {
-                    const { order } = layoutFor(p, ids);
-                    const mid = order[order.length >> 1];
-                    const i = p[mid].id === pinnedRef.current?.id ? order[order.length - 1] : mid;
-                    id = p[i].id;
-                    ids = [...ids, id];
-                    if (i === focus) setFocusAt(focusWithout(p, ids, i));
-                }
-                away.push(id);
-            }
-            heldRef.current = [...away.flatMap(byId), ...heldRef.current];
-            setDrops(p, ids, [...removedRef.current, ...away], [], away);
-            prefetch(p);
-        } else if (removedRef.current.length > 0 && n > now.length) {
-            // As many as that takes, the last ones taken away first.
-            const back = removedRef.current.slice(-(n - now.length));
-            heldRef.current = heldRef.current.filter((f) => !back.includes(f.id));
-            setDrops(
-                p,
-                outRef.current.filter((id) => !back.includes(id)),
-                removedRef.current.filter((id) => !back.includes(id)),
-                back,
-                [],
-            );
-            prefetch(p);
-        } else if (n > now.length && outRef.current.length === 0) {
+        if (comparing || !p) return;
+        if (n < p.length) {
+            // The middle one goes (the last, if that's pinned).
+            const at = p[1].id === pinnedRef.current?.id ? 2 : 1;
+            const next = p.filter((_, i) => i !== at);
+            const was = p[focus].id;
+            heldRef.current = [p[at], ...heldRef.current];
+            setFocusAt(Math.max(0, next.findIndex((f) => f.id === was)));
+            setPair(next);
+            prefetch(next);
+        } else if (n > p.length) {
             setComparing(true);
             try {
-                // The new one in the middle.
-                const slots: (DbFile | null)[] = p.slice();
-                while (slots.length < n) slots.splice(slots.length >> 1, 0, null);
-                const keep = heldRef.current.slice();
-                const ids = slots.map((f) => f?.id ?? keep.shift()?.id ?? null);
                 const pinId = pinnedRef.current?.id;
                 const fixed = [...p].sort((a, b) => Number(b.id === pinId) - Number(a.id === pinId)).map((f) => f.id);
-                const next = await window.api.refitSet(ids, poolRef.current, fixed, unsettledRef.current);
+                const next = await window.api.refitSet(
+                    [p[0].id, heldRef.current[0]?.id ?? null, p[1].id],
+                    poolRef.current,
+                    fixed,
+                    unsettledRef.current,
+                );
                 if (!next || next.length <= p.length || !sameFiles(pairRef.current, p)) return;
                 const was = p[focus].id;
-                heldRef.current = heldRef.current.filter((f) => !next.some((x) => x.id === f.id));
-                // There already, under the others, which then open on them.
-                colKeys.current = next.map((f) => {
-                    const i = p.findIndex((x) => x.id === f.id);
-                    return i >= 0 ? colKeys.current[i] : nextCol.current++;
-                });
                 setFocusAt(next.findIndex((f) => f.id === was));
-                shownCount.current = next.length;
-                startMoving();
-                setUnder(next.filter((f) => !p.some((x) => x.id === f.id)).map((f) => f.id));
                 setPair(next);
                 prefetchRef.current(next);
             } finally {
@@ -875,27 +637,13 @@ export default function CompareView({
     // In a pair, the loser blurs (a video stops) while the ticks glide; the
     // winner stays as it is, until the next pair pushes both out. Any key cuts it short (see below).
     const undoneRef = useRef(false);
-    const lay = pair ? layoutFor(pair, out) : null;
-    const scaleKey = pair ? activeFiles(pair).map((f) => f.id).join(",") : "";
-    const scaleFiles = useMemo(
-        () => {
-            const ids = scaleKey ? scaleKey.split(",").map(Number) : [];
-            return pair ? ids.flatMap((id) => pair.filter((f) => f.id === id)) : null;
-        },
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-        [scaleKey],
-    );
     const scale = useRankScale(
-        scaleFiles,
+        pair,
         compareInfo && showLibraryRank,
         compareTransition * SHOW_SHARE,
         compareTransition * (1 - SHOW_SHARE),
         undoneRef,
-        dropped,
-        pair ? pair.map((f) => f.id).filter((id) => !removed.includes(id)) : [],
     );
-    const scaleRef = useRef<ScaleState | null>(null);
-    scaleRef.current = scale;
     const [losing, setLosing] = useState(false);
     const cutRef = useRef<(() => void) | null>(null);
     /** The look is on the loser's own player, not its spot: the player stays
@@ -925,17 +673,18 @@ export default function CompareView({
     const enterNext = (): void => {
         const ms = activeRef.current ? transitionMs.current * (1 - SHOW_SHARE) : 0;
         enterRef.current =
-            ms > 0 && pairRef.current ? { ms, before: activeFiles(pairRef.current).map((f) => f.id) } : null;
+            ms > 0 && pairRef.current ? { ms, before: pairRef.current.map((f) => f.id) } : null;
     };
     const activeRef = useRef(active);
     activeRef.current = active;
-    const showPick = (loser: DbFile): Promise<void> => {
+    const showPick = (losers: DbFile[]): Promise<void> => {
         const ms = transitionMs.current * SHOW_SHARE;
         if (ms <= 0 || !activeRef.current) return Promise.resolve();
         setLosing(true);
-        let endStop: (() => void) | null = null;
-        const el = rootOf(loser.id);
-        if (el) {
+        const endStops: (() => void)[] = [];
+        for (const loser of losers) {
+            const el = rootOf(loser.id);
+            if (!el) continue;
             // Clipped to the picture: the blur would spill over its edges.
             const box = el.getBoundingClientRect();
             const pic = pictureRect(el) ?? box;
@@ -943,7 +692,7 @@ export default function CompareView({
             const clipPath = `inset(${px(pic.top - box.top)} ${px(box.right - pic.right)} ${px(box.bottom - pic.bottom)} ${px(pic.left - box.left)})`;
             const video = shownVideo(el);
             const stopped = video && !video.paused ? video : null;
-            endStop = stopped ? tapeStop(stopped, ms) : null;
+            if (stopped) endStops.push(tapeStop(stopped, ms));
             const anim = el.animate(
                 [
                     { filter: "blur(0px)", clipPath },
@@ -957,9 +706,9 @@ export default function CompareView({
             const done = (): void => {
                 clearTimeout(timer);
                 cutRef.current = null;
-                endStop?.();
+                endStops.forEach((end) => end());
                 scale.settle();
-                for (const x of faded.current) if (x.fileId === loser.id) x.anim.finish();
+                for (const x of faded.current) if (losers.some((f) => f.id === x.fileId)) x.anim.finish();
                 resolve();
             };
             const timer = setTimeout(done, ms);
@@ -991,41 +740,25 @@ export default function CompareView({
         async (winner: DbFile) => {
             const p = pairRef.current;
             if (comparing || !p) return;
-            const left = p.filter((f) => !outRef.current.includes(f.id));
-            const loser = left.find((f) => f.id !== winner.id);
-            if (left.length !== 2 || !loser) return;
-            const files = activeFiles(p);
-            // Best first: the winner, the other, then the last dropped first.
-            const order = [
-                winner.id,
-                loser.id,
-                ...outRef.current.filter((id) => !removedRef.current.includes(id)).reverse(),
-            ];
-            const onLeft = left[0].id === winner.id;
+            const losers = p.filter((f) => f.id !== winner.id);
             setComparing(true);
             scale.picking = transitionMs.current > 0;
             const undo: UndoEntry = {
-                pair: files,
-                focus: files.findIndex((f) => f.id === winner.id),
+                pair: p,
+                focus: p.findIndex((f) => f.id === winner.id),
                 held: heldRef.current,
             };
             try {
-                scale.saving = true;
-                const res = await window.api.recordPick(order);
+                const res = await window.api.recordPick([winner, ...losers].map((f) => f.id));
                 if (res) {
                     undoStackRef.current = [...undoStackRef.current, undo].slice(-UNDO_LIMIT);
-                    await showPick(loser);
+                    await showPick(losers);
                     enterNext();
-                    afterPick.current = true;
                 }
-                if (!(res && (await playReplay(files)))) await loadPair();
-                // The focus stays on its side.
-                const n = shownCount.current;
-                setFocusAt(onLeft ? 0 : n - 1);
+                // (The focus stays where it was.)
+                if (!(res && (await playReplay(p)))) await loadPair();
             } finally {
-                scale.saving = false;
                 enterRef.current = null;
-                afterPick.current = false;
                 setLosing(false);
                 setComparing(false);
             }
@@ -1033,34 +766,15 @@ export default function CompareView({
         // eslint-disable-next-line react-hooks/exhaustive-deps
         [comparing, loadPair],
     );
-    /** Space or a click on a file: drops it, or, of two, picks it. */
+    /** Space or a click on a file: it's the best of them. */
     const act = (file: DbFile | undefined): void => {
         // A click on a picture meanwhile skips, like a key.
         if (cutRef.current) return cutRef.current();
-        const p = pairRef.current;
-        if (!p || !file || comparing || oldPageRef.current) return;
-        const at = p.findIndex((f) => f.id === file.id);
-        const { order } = layoutNow(p);
-        if (!order.includes(at)) return;
-        if (performance.now() - pairSince.current < PAIR_GUARD_MS) return;
-        if (order.length > 2) return leave(p, at);
+        if (!pairRef.current || !file || comparing) return;
         pickDone.current = doPick(file).catch((err) => console.error("Pick failed:", err));
     };
     const actRef = useRef(act);
     actRef.current = act;
-    // ⌘Z with one dropped brings it back (nothing is saved yet).
-    const canBringBack = active && !inspecting && dropped.length > 0 && !comparing;
-    const bringBackRef = useRef(bringBack);
-    bringBackRef.current = bringBack;
-    useEffect(() => {
-        if (!canBringBack) return;
-        return setUndoOverride((action) => {
-            if (isEditable(document.activeElement)) return "pass";
-            if (action === "redo") return "empty";
-            lastInput.current = "keys";
-            return bringBackRef.current() ? "done" : "empty";
-        });
-    }, [canBringBack]);
 
     // A pick undone from the app-wide history (⌘Z, here or in any view):
     // the scores are already back; that matchup returns to the screen as
@@ -1098,10 +812,10 @@ export default function CompareView({
                 // The pair that replaced it goes to the front of the replay,
                 // as after undoing a pick.
                 const now = pairRef.current;
-                if (now && pairKey(activeFiles(now)) !== pairKey(restored)) {
+                if (now && pairKey(now) !== pairKey(restored)) {
                     replayRef.current = [
                         {
-                            pair: activeFiles(now),
+                            pair: now,
                             scope: scopeRef.current,
                         },
                         ...replayRef.current,
@@ -1132,7 +846,7 @@ export default function CompareView({
                 prefetchedRef.current = null;
                 // The pair on screen goes to the front of the replay, as it
                 // was shown.
-                const onScreen = pairRef.current && activeFiles(pairRef.current);
+                const onScreen = pairRef.current;
                 if (onScreen && pairKey(onScreen) !== pairKey(restored)) {
                     replayRef.current = [
                         {
@@ -1153,10 +867,10 @@ export default function CompareView({
             }
 
             const current = pairRef.current;
-            if (ids && !applied.error && applied.direction === "redo" && current && samePair(activeFiles(current))) {
+            if (ids && !applied.error && applied.direction === "redo" && current && samePair(current)) {
                 // A redone pick moves on like picking it again: the
                 // remembered next pair if there is one.
-                const files = activeFiles(current);
+                const files = current;
                 undoStackRef.current = [
                     ...undoStackRef.current,
                     { pair: files, focus: files.findIndex((f) => f.id === ids[0]), held: heldRef.current },
@@ -1186,8 +900,8 @@ export default function CompareView({
     };
     /** To the next file that way; at an edge it stays. */
     const moveLens = (by: 1 | -1): void => {
-        const to = lay?.order[lay.order.indexOf(focus) + by];
-        if (to !== undefined) focusKey(to);
+        const to = focus + by;
+        if (pair?.[to]) focusKey(to);
     };
     const keys = { submit, moveLens, focus, stepCount };
     const keysRef = useRef(keys);
@@ -1198,8 +912,7 @@ export default function CompareView({
     const keysEnabled = active && !inspecting;
 
     // No tag pointer in Compare (it's for scoring; tagging is Sweep's, Pass's
-    // and the file view's). Its keys here: Space drops or picks, Tab brings
-    // back the last one dropped.
+    // and the file view's). Its keys here: Space picks, Tab does nothing.
 
     useEffect(() => {
         if (!keysEnabled) return;
@@ -1212,20 +925,13 @@ export default function CompareView({
             // Physical keys, so the left-hand layout holds on any keyboard
             // layout. The scheme is in lib/keys.ts.
             const keys = keysRef.current;
-            if ([KEYS.lensLeft, KEYS.lensRight, "Space", "ArrowDown", "Tab"].includes(e.code)) setMouseHidden(true);
+            if ([KEYS.lensLeft, KEYS.lensRight, "Space", "ArrowDown"].includes(e.code)) setMouseHidden(true);
             if (e.code === KEYS.lensLeft || e.code === KEYS.lensRight) {
                 e.preventDefault();
                 keys.moveLens(e.code === KEYS.lensLeft ? -1 : 1);
                 return;
             }
             switch (e.code) {
-                case "Tab":
-                    // Tab: the last one dropped comes back.
-                    e.preventDefault();
-                    if (e.repeat || e.shiftKey || comparing || cutRef.current) return;
-                    lastInput.current = "keys";
-                    bringBackRef.current();
-                    break;
                 case "Equal":
                 case "NumpadAdd":
                     e.preventDefault();
@@ -1349,114 +1055,7 @@ export default function CompareView({
         ? { opacity: inspect.shown && !inspect.closing ? 0 : 1, ms: inspect.closing ? INSPECT_OUT_MS : INSPECT_MS }
         : null;
 
-    const layout = lay ?? layoutFor(pair, out);
-    const dropping = layout.order.length > 2;
-    const places = layout.places;
-    const ease = (what: string, ms: number): string | undefined =>
-        ms > 0 ? what.split(" ").map((w) => `${w} ${ms}ms ${INSPECT_EASE}`).join(", ") : undefined;
-    const page = (
-        key: number,
-        files: DbFile[],
-        cols: number[],
-        outIds: number[],
-        state: ScaleState,
-        leaving: boolean,
-        ms: number,
-    ): JSX.Element => {
-        const { places: at } = leaving ? layoutFor(files, outIds) : layout;
-        // A line before each file but the first: where the next one still
-        // there begins.
-        const lines = files.map((_, i) => {
-            const x = at.slice(i).find((p) => p.live)?.left ?? 100;
-            return { x, on: i > 0 && x > 0 && x < 100 };
-        });
-        const onScreen = (f: DbFile): boolean => !oldPage || leaving || !oldPage.files.some((x) => x.id === f.id);
-        const there = files.map((_, i) => i).filter((i) => at[i].live);
-        const sideOf = (i: number): "a" | "m" | "b" =>
-            i === there[0] ? "a" : i === there[there.length - 1] ? "b" : "m";
-        return (
-            <div
-                key={`page-${key}`}
-                // The old set stays on top until the new one is all there.
-                className={`absolute inset-0 bg-black ${leaving ? "z-[1]" : "z-0"}`}
-            >
-                {files.map((f, i) => {
-                    const isOut = outIds.includes(f.id);
-                    const on = !leaving && !isOut && !oldPage;
-                    const seen = !isOut || (!leaving && going.includes(f.id) && moving > 0);
-                    return (
-                        <div
-                            key={`col-${cols[i]}`}
-                            className="absolute inset-y-0 flex bg-black"
-                            style={{
-                                left: `${at[i].left}%`,
-                                width: `${at[i].width}%`,
-                                visibility: seen ? undefined : "hidden",
-                                zIndex: isOut || (!leaving && under.includes(f.id)) ? 0 : 1,
-                                transition: ease("left width", ms),
-                            }}
-                        >
-                            <CompareCard
-                                file={f}
-                                side={sideOf(i)}
-                                rootPath={rootPath!}
-                                // Dropped: it stops until it's brought back.
-                                disabled={!active || isOut}
-                                focused={on && i === focus}
-                                audible={on && (compareBothAudio || i === focus) && audibleDuringInspect(f.id)}
-                                shown={onScreen(f)}
-                                arriveMs={inspect ? INSPECT_OUT_MS : 0}
-                                liftFade={liftFade}
-                                info={compareInfo}
-                                enter={leaving ? null : enterOf(f)}
-                                rotates={rotates}
-                                onReady={leaving ? undefined : () => onCardReady(f.id)}
-                                onFocus={() => {
-                                    lensAlong.current = false;
-                                    setFocusAt(i);
-                                }}
-                                onPick={leaving ? undefined : () => actRef.current(f)}
-                                pinned={pinned?.id === f.id}
-                                onUnpin={unpin}
-                            />
-                        </div>
-                    );
-                })}
-                {lines.map((l, i) => (
-                    <div
-                        key={`line-${cols[i]}`}
-                        className="pointer-events-none absolute inset-y-0 z-10 w-px bg-neutral-800"
-                        style={{
-                            left: `${l.x}%`,
-                            opacity: l.on ? 1 : 0,
-                            transition: ease("left opacity", ms),
-                        }}
-                    />
-                ))}
-                {/* The scale, on each line (the same one; above the player
-                    flying past while a file view is up). */}
-                {compareInfo && showLibraryRank && (
-                    <Liftable over={cardsRef} fade={leaving ? null : liftFade}>
-                        {lines.map((l, i) => (
-                            <RankScale
-                                key={`scale-${cols[i]}`}
-                                state={state}
-                                left={i > 0 && at[i - 1].live ? files[i - 1].id : null}
-                                right={at[i].live ? files[i].id : null}
-                                line={i <= 1 || lines[i - 1].x !== l.x}
-                                style={{
-                                    left: `${l.x}%`,
-                                    opacity: l.on ? 1 : 0,
-                                    transition: ease("left opacity", ms),
-                                }}
-                            />
-                        ))}
-                    </Liftable>
-                )}
-            </div>
-        );
-    };
-
+    const width = 100 / pair.length;
     return (
         <div className="relative flex flex-1 flex-col overflow-hidden">
         <div
@@ -1468,34 +1067,67 @@ export default function CompareView({
             }}
         >
             <div ref={cardsRef} className={`relative flex flex-1 min-h-0 overflow-hidden bg-black ${mouseHidden ? "cursor-none [&_*]:!cursor-none" : ""}`}>
-                {[
-                    ...(oldPage
-                        ? [page(oldPage.key, oldPage.files, oldPage.cols, oldPage.out, oldPage.scale, true, 0)]
-                        : []),
-                    page(pageKey.current, pair, colKeys.current, out, scale, false, moving),
-                ]}
-                {/* The lens: the focused file. Red: Space drops it; white:
-                    Space picks it. */}
+                {pair.map((f, i) => (
+                    <div
+                        key={`col-${colKeys.current[i]}`}
+                        className="absolute inset-y-0 flex"
+                        style={{ left: `${i * width}%`, width: `${width}%` }}
+                    >
+                        <CompareCard
+                            file={f}
+                            side={i === 0 ? "a" : i === pair.length - 1 ? "b" : "m"}
+                            rootPath={rootPath!}
+                            disabled={!active}
+                            focused={i === focus}
+                            audible={(compareBothAudio || i === focus) && audibleDuringInspect(f.id)}
+                            arriveMs={inspect ? INSPECT_OUT_MS : 0}
+                            liftFade={liftFade}
+                            info={compareInfo}
+                            enter={enterOf(f)}
+                            rotates={rotates}
+                            onFocus={() => setFocusAt(i)}
+                            onPick={() => actRef.current(f)}
+                            pinned={pinned?.id === f.id}
+                            onUnpin={unpin}
+                        />
+                    </div>
+                ))}
+                {pair.slice(1).map((_, i) => (
+                    <div
+                        key={`line-${i}`}
+                        className="pointer-events-none absolute inset-y-0 z-10 w-px bg-neutral-800"
+                        style={{ left: `${(i + 1) * width}%` }}
+                    />
+                ))}
+                {/* The scale, on each line (the same one; above the player
+                    flying past while a file view is up). */}
+                {compareInfo && showLibraryRank && (
+                    <Liftable over={cardsRef} fade={liftFade}>
+                        {pair.slice(1).map((f, i) => (
+                            <RankScale
+                                key={`scale-${i}`}
+                                state={scale}
+                                left={pair[i].id}
+                                right={f.id}
+                                style={{ left: `${(i + 1) * width}%` }}
+                            />
+                        ))}
+                    </Liftable>
+                )}
+                {/* The lens: the focused file. */}
                 <Liftable over={cardsRef} fade={liftFade}>
                     <div
                         ref={lensRef}
-                        className={`pointer-events-none absolute inset-y-0 z-20 border-2 ${dropping ? "border-rose-500" : "border-white/90"}`}
+                        className="pointer-events-none absolute inset-y-0 z-20 border-2 border-white/90"
                         style={{
-                            visibility: oldPage ? "hidden" : undefined,
-                            left: `${places[focus]?.left ?? 0}%`,
-                            width: `${places[focus]?.width ?? 0}%`,
-                            transition: ease(
-                                "left width border-color",
-                                // Glides with the keys; with the mouse it's there at
-                                // once (the pointer already is).
-                                compareTransition === 0 || oldPage || performance.now() - lensCut.current < 250
-                                    ? 0
-                                    : lastInput.current === "keys"
-                                      ? Math.max(moving, LENS_MS)
-                                      : lensAlong.current
-                                        ? moving
-                                        : 0,
-                            ),
+                            left: `${focus * width}%`,
+                            width: `${width}%`,
+                            // Glides with the keys; with the mouse it's there
+                            // at once (the pointer already is).
+                            transition:
+                                compareTransition > 0 && lastInput.current === "keys"
+                                    ? `left ${LENS_MS}ms ${INSPECT_EASE}`
+                                    : undefined,
                         }}
                     />
                 </Liftable>
@@ -1536,8 +1168,8 @@ export default function CompareView({
                     </button>
                 </div>
                 <span className="ml-auto truncate">
-                    Q / E move · Space {dropping ? "drop" : "pick"}
-                    {dropped.length > 0 && " · Tab bring back"} · K pin · G file view · R rotate · X audio · H hide info · F full screen
+                    Q / E move · Space pick
+                    · K pin · G file view · R rotate · X audio · H hide info · F full screen
                 </span>
             </div>
         </div>
@@ -1568,10 +1200,8 @@ function CompareCard({
     disabled,
     focused,
     audible,
-    shown,
     arriveMs,
     rotates,
-    onReady,
     onFocus,
     onPick,
     pinned,
@@ -1594,20 +1224,17 @@ function CompareCard({
     disabled: boolean;
     focused: boolean;
     audible: boolean;
-    /** Its player may come here (not yet: the set on its way out has it). */
-    shown: boolean;
     /** Its player, coming from another place, flies here over this long. */
     arriveMs: number;
     /** Filled with this file's rotate-left (R on the focused one). */
     rotates: Map<number, () => void>;
-    onReady?: () => void;
     onFocus: () => void;
-    onPick?: () => void;
+    onPick: () => void;
     pinned: boolean;
     onUnpin: () => void;
 }): JSX.Element {
     const { rotateLeft } = useRotation(file);
-    if (onPick) rotates.set(file.id, rotateLeft);
+    rotates.set(file.id, rotateLeft);
 
     // Only real mouse movement takes focus. The browser can fire mousemove
     // when the content under a resting cursor changes (a new pair loading),
@@ -1646,7 +1273,7 @@ function CompareCard({
             className="relative flex min-w-0 flex-1 flex-col overflow-hidden"
         >
             <div ref={mediaRef} className="relative min-h-0 flex-1">
-                {shown && <MediaSpot
+                <MediaSpot
                     file={file}
                     className="absolute inset-0"
                     // (Not on an ordinary pick, where a file may change sides.)
@@ -1665,9 +1292,8 @@ function CompareCard({
                         // bar (the player's own keys).
                         focused: focused && !disabled,
                         rotation: file.rotation,
-                        onReady,
                     }}
-                />}
+                />
                 <Liftable over={mediaRef} fade={liftFade}>
                     {cardTop}
                 </Liftable>
