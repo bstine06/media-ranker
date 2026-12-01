@@ -47,6 +47,8 @@ type Side = "a" | "b";
 const PICK_LOCKOUT_MS = 175;
 /** The loser's way out (less if the whole transition is shorter). */
 const SLIDE_MS = 200;
+/** The next pair's way in (less if the transition is shorter). */
+const ENTER_MS = 220;
 
 // The info bar slides in when the cursor is within this many px of a card's top.
 
@@ -742,6 +744,23 @@ export default function CompareView({
         });
         while (slides.current.length > 4) slides.current.shift();
     }, [pair]);
+    // The next pair: each file slides in from the top or the bottom, as its
+    // score is above or below this round's winner's. Only the pair a pick
+    // leads to; read as it's drawn, then done with.
+    const enterRef = useRef<{ score: number; ms: number; before: number[] } | null>(null);
+    const enterOf = (f: DbFile): { from: "top" | "bottom"; ms: number } | null => {
+        const e = enterRef.current;
+        if (!e || e.before.includes(f.id)) return null;
+        return { from: f.elo_score >= e.score ? "top" : "bottom", ms: e.ms };
+    };
+    useEffect(() => {
+        enterRef.current = null;
+    }, [pair]);
+    const enterNext = (winner: DbFile): void => {
+        const ms = activeRef.current ? Math.min(ENTER_MS, transitionMs.current) : 0;
+        enterRef.current =
+            ms > 0 && pairRef.current ? { score: winner.elo_score, ms, before: pairRef.current.map((f) => f.id) } : null;
+    };
     const activeRef = useRef(active);
     activeRef.current = active;
     const showPick = (loserSide: Side): Promise<void> => {
@@ -846,7 +865,10 @@ export default function CompareView({
                     }
                     bump();
                 }
-                if (res) await showPick(loserSide);
+                if (res) {
+                    await showPick(loserSide);
+                    enterNext(res.winner);
+                }
                 if (!(await playReplay(pair, winner.id))) await loadPair(null);
                 setFocus(focusNext.current ?? winnerSide);
                 focusNext.current = null;
@@ -882,7 +904,10 @@ export default function CompareView({
                 setKing(nextKing);
             }
 
-            if (res) await showPick(loserSide);
+            if (res) {
+                await showPick(loserSide);
+                enterNext(res.winner);
+            }
             if (!(res && (await playReplay(pair, winner.id)))) await loadPair(nextKing);
             setFocus(focusNext.current ?? winnerSide);
             focusNext.current = null;
@@ -915,6 +940,7 @@ export default function CompareView({
             // A pick still being shown: to its end first.
             cutRef.current?.();
             await pickDone.current;
+            enterRef.current = null;
             // A delete undone: what it took away comes back (the earliest
             // of a batch's: the state before any of it).
             if (meta?.kind === "delete") {
@@ -1286,6 +1312,7 @@ export default function CompareView({
                         liftFade={liftFade}
                         info={compareInfo}
                         going={losing === "a"}
+                        enter={enterOf(a)}
                         rotateRef={rotateA}
                         onFocus={() => setFocus("a")}
                         onPick={() => handlePick("a")}
@@ -1306,6 +1333,7 @@ export default function CompareView({
                         liftFade={liftFade}
                         info={compareInfo}
                         going={losing === "b"}
+                        enter={enterOf(b)}
                         rotateRef={rotateB}
                         onFocus={() => setFocus("b")}
                         onPick={() => handlePick("b")}
@@ -1379,6 +1407,7 @@ function CompareCard({
     onUncrown,
     hudLifted,
     liftFade,
+    enter,
     info,
     going,
 }: {
@@ -1388,6 +1417,8 @@ function CompareCard({
     /** While a file view is up: the top pieces sit above the flying player
      *  (the lift box), at this opacity. */
     liftFade: { opacity: number; ms: number } | null;
+    /** How its file comes in, if it's new (see enterRef). */
+    enter: { from: "top" | "bottom"; ms: number } | null;
     /** Its labels show (H). */
     info: boolean;
     /** It lost and is sliding out: its labels go with it. */
@@ -1459,6 +1490,7 @@ function CompareCard({
                     arriveMs={hudLifted ? INSPECT_OUT_MS : 0}
                     // Both sides of a new pair appear at once.
                     group="compare"
+                    enter={enter}
                     player={{
                         disabled,
                         muted: !audible || disabled,

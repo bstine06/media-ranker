@@ -351,3 +351,7 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] G and back: scale, pills and labels above the flying picture, fading
 [ ] Settings, Library: "reset all scores" with its confirm; ⌘Z brings the
     scores back; the backup is in the library folder
+[ ] After a pick each file of the next pair slides in: from the top if its
+    score is above the winner's, from the bottom if below; it pushes the
+    winner out. King: only the challenger. Videos too
+[ ] Undo, filter changes, deletes: no slide in. Transition at 0: none

@@ -96,6 +96,9 @@ interface SpotState {
     /** Spots that change file together (Compare's two sides): their old
      *  players all go at once, when every new one is ready. */
     group?: string;
+    /** When the spot changes file: the new one slides in from this edge once
+     *  it's ready (and its group is), pushing the old one out. */
+    enter?: { from: "top" | "bottom"; ms: number } | null;
     /** A new player for this spot (none existed) starts from this plain
      *  picture of the file and grows here (over arriveMs), its crop opening
      *  up. */
@@ -167,6 +170,10 @@ interface Leaving {
     spot: Spot;
     /** The spot's new player is ready. */
     ready: boolean;
+    /** The new file's way in (see SpotState.enter), … */
+    enter: SpotState["enter"];
+    /** … under way. */
+    entering?: boolean;
 }
 
 export function MediaLayerProvider({ children }: { children: ReactNode }): JSX.Element {
@@ -227,13 +234,24 @@ export function MediaLayerProvider({ children }: { children: ReactNode }): JSX.E
         (spotId: number, force = false) => {
             const l = leaving.current.get(spotId);
             if (!l) return;
+            if (l.entering && !force) return;
             l.ready = true;
             const group = l.spot.group;
             const together = group
                 ? [...leaving.current.values()].filter((x) => x.spot.group === group)
                 : [l];
             if (force || together.every((x) => x.ready)) {
-                for (const x of together) leaving.current.delete(x.spotId);
+                const ms = force ? 0 : Math.max(0, ...together.map((x) => x.enter?.ms ?? 0));
+                if (ms > 0) {
+                    // Sliding in: the old ones stay till it's done.
+                    for (const x of together) x.entering = true;
+                    setTimeout(() => {
+                        for (const x of together) {
+                            if (leaving.current.get(x.spotId) === x) leaving.current.delete(x.spotId);
+                        }
+                        changed();
+                    }, ms);
+                } else for (const x of together) leaving.current.delete(x.spotId);
                 changed();
             }
         },
@@ -260,7 +278,7 @@ export function MediaLayerProvider({ children }: { children: ReactNode }): JSX.E
                     // has a player showing (it was on another spot) needs no
                     // waiting for.
                     const alreadyShowing = readyFiles.current.has(keyOf(state));
-                    leaving.current.set(id, { spotId: id, spot: s, ready: alreadyShowing });
+                    leaving.current.set(id, { spotId: id, spot: s, ready: alreadyShowing, enter: state.enter });
                     spots.current.set(id, { ...state, id, order: nextOrder++ });
                     if (alreadyShowing) newReady(id);
                 } else {
@@ -360,6 +378,12 @@ export function MediaLayerProvider({ children }: { children: ReactNode }): JSX.E
         [changed, forget],
     );
 
+    const slideOf = (spotId: number, old: boolean): Slide | null => {
+        const l = leaving.current.get(spotId);
+        if (!l?.enter || (old && !l.entering)) return null;
+        return { ...l.enter, old, going: !!l.entering };
+    };
+
     // Each player (a file in a view) goes to its newest claim in that view.
     // A spot's old file (it changed file) keeps its player, the same one, on
     // top until the new one is ready: same key, so nothing is torn down.
@@ -398,6 +422,7 @@ export function MediaLayerProvider({ children }: { children: ReactNode }): JSX.E
                                 keep={(b) => keepBox(key, b)}
                                 spot={spot}
                                 leaving={leavingFrom !== null}
+                                slide={slideOf(leavingFrom ?? spot.id, leavingFrom !== null)}
                                 readyFiles={readyFiles.current}
                                 onShown={() => newReady(spot.id)}
                                 onLeft={() => leavingFrom !== null && newReady(leavingFrom, true)}
@@ -550,6 +575,16 @@ function followWhileFlying(box: HTMLDivElement, el: HTMLElement): () => void {
     return () => cancelAnimationFrame(raf);
 }
 
+/** A new file sliding in (or, `old`, the one it pushes out). */
+interface Slide {
+    from: "top" | "bottom";
+    ms: number;
+    old: boolean;
+    /** Under way; until then the new one waits outside. */
+    going: boolean;
+}
+const SLIDE_EASE = "cubic-bezier(0.22, 0.8, 0.3, 1)";
+
 /** Put `box` inside `el`, filling it. */
 function seat(box: HTMLDivElement, el: HTMLElement): void {
     if (box.parentElement !== el) el.appendChild(box);
@@ -569,6 +604,7 @@ function LayerPlayer({
     keep,
     spot,
     leaving,
+    slide = null,
     gone = false,
     departTo,
     readyFiles,
@@ -582,6 +618,8 @@ function LayerPlayer({
     keep: (box: HTMLDivElement | null) => void;
     spot: Spot;
     leaving: boolean;
+    /** Part of a new file's slide in (SpotState.enter). */
+    slide?: Slide | null;
     /** Its file was deleted: it stays where it is and fades out (sound
      *  too), then onLeft. */
     gone?: boolean;
@@ -649,6 +687,36 @@ function LayerPlayer({
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [departTo != null, box]);
+    // Sliding in / pushed out. (One that's been moved out of the way already,
+    // a pick's loser, stays there.)
+    const from = slide?.from;
+    const going = slide?.going;
+    useLayoutEffect(() => {
+        if (!slide) return;
+        const away = (top: boolean) => `translateY(${top ? "-101%" : "101%"})`;
+        const inTop = slide.from === "top";
+        if (slide.old) {
+            if (box.getAnimations().some((a) => !(a instanceof CSSTransition))) return;
+            const a = box.animate([{ transform: "none" }, { transform: away(!inTop) }], {
+                duration: slide.ms,
+                easing: SLIDE_EASE,
+                fill: "forwards",
+            });
+            return () => a.cancel();
+        }
+        if (!slide.going) {
+            box.style.transform = away(inTop);
+            return () => {
+                box.style.transform = "";
+            };
+        }
+        const a = box.animate([{ transform: away(inTop) }, { transform: "none" }], {
+            duration: slide.ms,
+            easing: SLIDE_EASE,
+        });
+        return () => a.cancel();
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [box, from, going, slide?.old]);
     const keepRef = useRef(keep);
     keepRef.current = keep;
     // Out of the page only after a real unmount: development's strict mode
@@ -945,6 +1013,7 @@ export function MediaSpot({
     player = {},
     arriveMs,
     group,
+    enter,
     arriveFrom,
     leaveTo,
     className,
@@ -956,6 +1025,8 @@ export function MediaSpot({
     arriveMs?: number;
     /** Spots that change file together (see SpotState.group). */
     group?: string;
+    /** A new file's way in (see SpotState.enter). */
+    enter?: SpotState["enter"];
     /** A new player starts from this plain picture (see SpotState). */
     arriveFrom?: () => TileShape | null;
     /** Let go: onto this plain picture (see SpotState). */
@@ -969,7 +1040,7 @@ export function MediaSpot({
     const ref = useRef<HTMLDivElement>(null);
     const id = useRef(0);
     if (id.current === 0) id.current = nextSpotId++;
-    const state = (): SpotState => ({ file, scope, el: ref.current, player, arriveMs, group, arriveFrom, leaveTo });
+    const state = (): SpotState => ({ file, scope, el: ref.current, player, arriveMs, group, enter, arriveFrom, leaveTo });
     // Claimed when it appears, let go when it goes.
     useLayoutEffect(() => {
         api.claim(id.current, state());
