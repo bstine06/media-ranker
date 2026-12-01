@@ -133,7 +133,7 @@ const LABEL_ROOM = 12;
 /** A mark's width at its longest, and settled; a settled one's height (px). */
 const THIN = 1;
 const FAT = 6;
-const TICK = 4;
+const TICK = 1;
 /** The longest a mark gets, of the whole height. */
 const MAX_BLOCK = 0.1;
 
