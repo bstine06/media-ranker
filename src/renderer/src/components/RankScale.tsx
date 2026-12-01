@@ -177,11 +177,11 @@ export function RankScale({ state }: { state: ScaleState }): JSX.Element {
                 const y = yOf(p.rank);
                 ctx.globalAlpha = appear;
                 // A bar along the line that shrinks as the file settles, and a
-                // tick across it that grows (steeply: mostly near the end),
+                // tick across it that grows (more towards the end),
                 // drawn as one shape (one edge, one fill: no overlap shows).
                 // Fainter if it has never been compared.
                 const length = THIN + Math.max(0, inner * MAX_BLOCK - THIN) * p.toGo;
-                const wide = THIN + (FAT - THIN) * (1 - p.toGo) ** 12;
+                const wide = THIN + (FAT - THIN) * (1 - p.toGo) ** 4;
                 const top = Math.max(0, y - length / 2);
                 const bottom = Math.min(h, y + length / 2);
                 const shape = (grow: number): void => {
