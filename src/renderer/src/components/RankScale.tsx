@@ -128,7 +128,7 @@ const HALF = 90;
 const PAD = 5;
 const LABEL_ROOM = 12;
 /** A mark's width, and a settled one's height (px). */
-const BLOCK = 4;
+const BLOCK = 2;
 const TICK = 4;
 
 export function RankScale({ state }: { state: ScaleState }): JSX.Element {
