@@ -438,3 +438,12 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] A pinned file, the file view, full screen, with six or eight
 [ ] 2 up to 8, down to 2, up to 8 again: every press of − / + does something
 [ ] The lens: at once with the mouse, gliding with the keys
+
+
+18. COMPARE: MARKS AND CUTS (instead of 17's uneven rows and sliding sets)
+[ ] 6 / 8: Space or a click marks a file (dim, paler, video paused), again
+    takes it off; nothing moves; Tab takes off the last
+[ ] The last mark (2nd / 4th): marked ones fade, the other four glide into one
+    row; Tab: back to the grid; a fast second press does nothing
+[ ] Lens grey on a marked file
+[ ] End of a three or more: the loser blurs, then a straight cut
