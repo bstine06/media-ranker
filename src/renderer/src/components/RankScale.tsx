@@ -183,7 +183,8 @@ export function RankScale({ state }: { state: ScaleState }): JSX.Element {
                 const half = (TICK + Math.max(0, inner * MAX_BLOCK - TICK) * p.toGo) / 2;
                 const top = Math.max(0, y - half);
                 const bottom = Math.min(h, y + half);
-                const wide = FAT + (THIN - FAT) * p.toGo;
+                // (Cubed: thin for long, fat mostly near the end.)
+                const wide = THIN + (FAT - THIN) * (1 - p.toGo) ** 3;
                 const x0 = dir < 0 ? HALF - 1 - wide : HALF + 1;
                 ctx.fillStyle = "rgba(0,0,0,0.5)";
                 ctx.fillRect(x0 - 1, top - 1, wide + 2, bottom - top + 2);
