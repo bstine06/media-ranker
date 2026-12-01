@@ -496,7 +496,7 @@ function SettingsModal({
                 if (e.target === e.currentTarget) onClose();
             }}
         >
-            <div className="w-[26rem] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-4rem)] overflow-y-auto rounded-lg border border-neutral-700 bg-neutral-900 p-5 shadow-2xl">
+            <div className="w-[46rem] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-4rem)] overflow-y-auto rounded-lg border border-neutral-700 bg-neutral-900 p-5 shadow-2xl">
                 <div className="mb-3 flex items-center justify-between">
                     <h2 className="text-sm font-semibold text-neutral-200">Settings</h2>
                     <button
@@ -508,117 +508,135 @@ function SettingsModal({
                     </button>
                 </div>
 
-                <SettingsGroup title="Display">
-                    <ToggleRow
-                        label="Hover preview"
-                        on={hoverPreviewEnabled}
-                        onToggle={toggleHoverPreview}
-                    />
-                    <ToggleRow
-                        label="Show library rank on files"
-                        on={showLibraryRank}
-                        onToggle={toggleShowLibraryRank}
-                    />
-                    <ToggleRow
-                        label="Show tag category names"
-                        on={showTagCategoryNames}
-                        onToggle={toggleShowTagCategoryNames}
-                    />
-                    <ToggleRow
-                        label="Show Unsorted when empty"
-                        on={alwaysShowUnsorted}
-                        onToggle={toggleAlwaysShowUnsorted}
-                    />
-                    <ToggleRow
-                        label="Show undo history"
-                        on={showHistory}
-                        onToggle={toggleShowHistory}
-                    />
-                    <ToggleRow
-                        label="Sweep: extra lanes vary in speed"
-                        on={sweepVarispeed}
-                        onToggle={toggleSweepVarispeed}
-                    />
-                    <ToggleRow
-                        label="Sweep: 1 / 3 move all lanes"
-                        on={sweepAllLanes}
-                        onToggle={toggleSweepAllLanes}
-                    />
-                    <ToggleRow
-                        label="Sweep: scrubbing stops lanes until 3"
-                        on={sweepScrubHold}
-                        onToggle={toggleSweepScrubHold}
-                    />
-                    <ToggleRow
-                        label="Compare: animate picks"
-                        on={compareTransition > 0}
-                        onToggle={toggleCompareTransition}
-                    />
-                    <SliderInput
-                        name="Pass: hold 4 to fast-forward at"
-                        min={2}
-                        max={10}
-                        value={passFfFactor}
-                        unit="×"
-                        onChange={setPassFfFactor}
-                    />
-                    <SliderInput
-                        name="tile size"
-                        min={100}
-                        max={300}
-                        value={tileSize}
-                        onChange={handleTileSizeChange}
-                    />
-                </SettingsGroup>
-
-                <SettingsGroup title="Playback">
-                    <ToggleRow
-                        label="Pause videos when app not focused"
-                        on={pauseWhenUnfocused}
-                        onToggle={togglePauseWhenUnfocused}
-                    />
-                    <ToggleRow
-                        label="Compare: play both sides' audio"
-                        on={compareBothAudio}
-                        onToggle={toggleCompareBothAudio}
-                    />
-                    <SliderInput
-                        name="volume"
-                        min={0}
-                        max={100}
-                        value={volume}
-                        onChange={handleVolumeChange}
-                    />
-                </SettingsGroup>
-
-                <SettingsGroup title="Library">
-                    <ActionRow
-                        label="Look for files added, moved or removed outside the app"
-                        button="Rescan"
-                        onClick={() => {
-                            onClose();
-                            onRescanLibrary();
-                        }}
-                    />
-                    <ActionRow
-                        label="Open a different library folder"
-                        button="Change library…"
-                        onClick={() => {
-                            onClose();
-                            onChangeLibrary();
-                        }}
-                    />
-                    <ResetScoresRow
-                        onConfirmingChange={(c) => {
-                            confirmOpen.current = c;
-                        }}
-                    />
-                    <MissingRecordsRow
-                        onConfirmingChange={(c) => {
-                            confirmOpen.current = c;
-                        }}
-                    />
-                </SettingsGroup>
+                {/* By where each setting applies; the rows that delete things
+                    are on their own, last. */}
+                <div className="grid grid-cols-1 gap-x-10 gap-y-5 md:grid-cols-2">
+                    <div>
+                        <SettingsGroup title="General">
+                            <SliderInput
+                                name="Volume"
+                                min={0}
+                                max={100}
+                                value={volume}
+                                onChange={handleVolumeChange}
+                            />
+                            <ToggleRow
+                                label="Pause videos when the app isn't focused"
+                                on={pauseWhenUnfocused}
+                                onToggle={togglePauseWhenUnfocused}
+                            />
+                            <ToggleRow
+                                label="Library ranks"
+                                on={showLibraryRank}
+                                onToggle={toggleShowLibraryRank}
+                            />
+                            <ToggleRow
+                                label="Tag category names"
+                                on={showTagCategoryNames}
+                                onToggle={toggleShowTagCategoryNames}
+                            />
+                            <ToggleRow
+                                label="Unsorted in the sidebar when empty"
+                                on={alwaysShowUnsorted}
+                                onToggle={toggleAlwaysShowUnsorted}
+                            />
+                            <ToggleRow
+                                label="Undo history panel"
+                                on={showHistory}
+                                onToggle={toggleShowHistory}
+                            />
+                        </SettingsGroup>
+                        <SettingsGroup title="Browse">
+                            <ToggleRow
+                                label="Hover preview"
+                                on={hoverPreviewEnabled}
+                                onToggle={toggleHoverPreview}
+                            />
+                            <SliderInput
+                                name="Tile size"
+                                min={100}
+                                max={300}
+                                value={tileSize}
+                                onChange={handleTileSizeChange}
+                            />
+                        </SettingsGroup>
+                    </div>
+                    <div>
+                        <SettingsGroup title="Compare">
+                            <ToggleRow
+                                label="Animate picks"
+                                on={compareTransition > 0}
+                                onToggle={toggleCompareTransition}
+                            />
+                            <ToggleRow
+                                label="Both sides' audio"
+                                on={compareBothAudio}
+                                onToggle={toggleCompareBothAudio}
+                            />
+                        </SettingsGroup>
+                        <SettingsGroup title="Sweep">
+                            <ToggleRow
+                                label="Extra lanes vary in speed"
+                                on={sweepVarispeed}
+                                onToggle={toggleSweepVarispeed}
+                            />
+                            <ToggleRow
+                                label="1 / 3 move all lanes"
+                                on={sweepAllLanes}
+                                onToggle={toggleSweepAllLanes}
+                            />
+                            <ToggleRow
+                                label="Scrubbing stops lanes until 3"
+                                on={sweepScrubHold}
+                                onToggle={toggleSweepScrubHold}
+                            />
+                        </SettingsGroup>
+                        <SettingsGroup title="Pass">
+                            <SliderInput
+                                name="Hold 4 to fast-forward at"
+                                min={2}
+                                max={10}
+                                value={passFfFactor}
+                                unit="×"
+                                onChange={setPassFfFactor}
+                            />
+                        </SettingsGroup>
+                    </div>
+                    <div className="border-t border-neutral-800 pt-4">
+                        <SettingsGroup title="Library">
+                            <ActionRow
+                                label="Look for files added, moved or removed outside the app"
+                                button="Rescan"
+                                onClick={() => {
+                                    onClose();
+                                    onRescanLibrary();
+                                }}
+                            />
+                            <ActionRow
+                                label="Open a different library folder"
+                                button="Change library…"
+                                onClick={() => {
+                                    onClose();
+                                    onChangeLibrary();
+                                }}
+                            />
+                        </SettingsGroup>
+                    </div>
+                    <div className="border-t border-neutral-800 pt-4">
+                        <SettingsGroup title="Delete records">
+                            <ResetScoresRow
+                                onConfirmingChange={(c) => {
+                                    confirmOpen.current = c;
+                                }}
+                            />
+                            <MissingRecordsRow
+                                onConfirmingChange={(c) => {
+                                    confirmOpen.current = c;
+                                }}
+                            />
+                        </SettingsGroup>
+                    </div>
+                </div>
             </div>
         </div>,
         document.body,
@@ -634,7 +652,7 @@ function SettingsGroup({
 }): JSX.Element {
     return (
         <section className="mt-4 first-of-type:mt-0">
-            <h3 className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-neutral-600">
+            <h3 className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-neutral-400">
                 {title}
             </h3>
             <div className="divide-y divide-neutral-800">{children}</div>
@@ -674,7 +692,7 @@ function ToggleRow({
     onToggle: () => void;
 }): JSX.Element {
     return (
-        <div className="flex items-center justify-between py-2">
+        <div className="flex items-center justify-between gap-3 py-2">
             <p className="text-xs text-neutral-400">{label}</p>
             <button
                 onClick={onToggle}

@@ -378,3 +378,5 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] (Latest:) the bar (1 px) shrinks as a tick (1 px) grows across it; one
     shape, no darker overlap
 [ ] Settings: "Compare: animate picks" on / off (instead of the slider)
+[ ] Settings: two columns, by view; Library and Delete records at the
+    bottom; every setting still works
