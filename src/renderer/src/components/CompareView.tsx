@@ -608,6 +608,8 @@ export default function CompareView({
     const pairSince = useRef(0);
     // What moved the focus last, and where the mouse was last over Compare.
     const lastInput = useRef<"keys" | "mouse">("keys");
+    /** Put away once the keys are used, back as soon as it moves. */
+    const [mouseHidden, setMouseHidden] = useState(false);
     const mouseAt = useRef<{ x: number; y: number; sx: number; sy: number } | null>(null);
     useEffect(() => {
         if (!active) return;
@@ -625,6 +627,7 @@ export default function CompareView({
             };
             if (!last || (last.sx === e.screenX && last.sy === e.screenY)) return;
             lastInput.current = "mouse";
+            setMouseHidden(false);
             // The lens goes there now, not with the next drawing of the view
             // (with eight videos that's late enough to see); the focus and
             // the sound follow.
@@ -1209,6 +1212,7 @@ export default function CompareView({
             // Physical keys, so the left-hand layout holds on any keyboard
             // layout. The scheme is in lib/keys.ts.
             const keys = keysRef.current;
+            if ([KEYS.lensLeft, KEYS.lensRight, "Space", "ArrowDown", "Tab"].includes(e.code)) setMouseHidden(true);
             if (e.code === KEYS.lensLeft || e.code === KEYS.lensRight) {
                 e.preventDefault();
                 keys.moveLens(e.code === KEYS.lensLeft ? -1 : 1);
@@ -1463,7 +1467,7 @@ export default function CompareView({
                 transition: `opacity ${inspect?.closing ? INSPECT_OUT_MS : INSPECT_MS}ms ease-out`,
             }}
         >
-            <div ref={cardsRef} className="relative flex flex-1 min-h-0 overflow-hidden bg-black">
+            <div ref={cardsRef} className={`relative flex flex-1 min-h-0 overflow-hidden bg-black ${mouseHidden ? "cursor-none [&_*]:!cursor-none" : ""}`}>
                 {[
                     ...(oldPage
                         ? [page(oldPage.key, oldPage.files, oldPage.cols, oldPage.out, oldPage.scale, true, 0)]
