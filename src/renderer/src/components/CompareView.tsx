@@ -195,7 +195,7 @@ export default function CompareView({
     const undoStackRef = useRef<UndoEntry[]>([]);
     // What a delete took away, by the deleted file: the matchup on screen
     // (if the file was in it) as it was, with the focus, the crown and
-    // and the undo list before the delete dropped its pairs.
+    // the undo list before the delete dropped its pairs.
     // Undoing that delete (here or in any view) puts them back.
     type LostToDelete = {
         n: number;
@@ -239,8 +239,8 @@ export default function CompareView({
     };
     const { rootPath, folderPrefixes } = useFolders();
     // Both sides draw from the sidebar's ticked collections (the shared
-    // selection). Kept per side because a king's challengers, refits and
-    // all in sides.
+    // selection). Kept per side because a king's challengers and refits think
+    // in sides.
     const laneKey = JSON.stringify({ a: folderPrefixes, b: folderPrefixes });
 
     // Next pair, fetched + preloaded in the background. Tagged with the filter
@@ -255,8 +255,7 @@ export default function CompareView({
     // to the front of this list (the last REPLAY_LIMIT, sides kept). Picking
     // again, or redoing, shows those pairs again in order instead of new
     // ones. In King of the Hill the next pair depends on who
-    // won, so a different result drops the list (the king or the file being
-    // placed no longer matches). So does a different selection or filter.
+    // won, so a different result drops the list (the king no longer matches). So does a different selection or filter.
     type ReplayEntry = {
         pair: [DbFile, DbFile];
         kingId: number | null;
@@ -875,8 +874,7 @@ export default function CompareView({
 
             const current = pairRef.current;
             if (ids && !applied.error && applied.direction === "redo" && samePair(current)) {
-                // A redone pick
-                // moves on like picking it again: the king as after that
+                // A redone pick moves on like picking it again: the king as after that
                 // pick, then the remembered next pair if there is one.
                 if (meta?.kind === "compare" && current) {
                     const rows = await window.api.getFilesByIds([meta.winnerId]);

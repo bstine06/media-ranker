@@ -23,19 +23,19 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
                     <StatusProvider>
                         <DragProvider>
                                 <KingOfHillProvider>
-                                        <RankProvider>
-                                            <TagPointerProvider>
-                                                <PassProvider>
-                                                    <PendingChangeProvider>
-                                                        <MediaLayerProvider>
-                                                            <ExportsProvider>
-                                                                <App />
-                                                            </ExportsProvider>
-                                                        </MediaLayerProvider>
-                                                    </PendingChangeProvider>
-                                                </PassProvider>
-                                            </TagPointerProvider>
-                                        </RankProvider>
+                                    <RankProvider>
+                                        <TagPointerProvider>
+                                            <PassProvider>
+                                                <PendingChangeProvider>
+                                                    <MediaLayerProvider>
+                                                        <ExportsProvider>
+                                                            <App />
+                                                        </ExportsProvider>
+                                                    </MediaLayerProvider>
+                                                </PendingChangeProvider>
+                                            </PassProvider>
+                                        </TagPointerProvider>
+                                    </RankProvider>
                                 </KingOfHillProvider>
                         </DragProvider>
                     </StatusProvider>
