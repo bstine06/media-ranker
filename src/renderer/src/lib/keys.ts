@@ -1,7 +1,7 @@
 // The keyboard scheme, in one place: every view takes its keys from here (by
 // where they are on the keyboard, so it holds on any layout). The left hand
 // rests on Q W E / A S D; the right is on the mouse.
-//   A / D       Compare: move the lens; Space acts on the file it's on
+//   Q / E       Compare: move the lens; Space acts on the file it's on
 //   Q / W / E   a pass: back / skip / no. The file view, Exports: Q previous,
 //               E next. Sweep: Q / E direction, W next lane
 //   1 / 2 / 3   the focused video: back, play / pause, forward (also ← P →);
@@ -24,8 +24,8 @@ export const KEYS = {
     fastForward: "Digit4",
     rotate: "KeyR",
     fullscreen: "KeyF",
-    lensLeft: "KeyA",
-    lensRight: "KeyD",
+    lensLeft: "KeyQ",
+    lensRight: "KeyE",
 } as const;
 /** The same on the arrows and P, for the other hand. */
 export const isScrubBack = (code: string): boolean => code === KEYS.scrubBack || code === "ArrowLeft";

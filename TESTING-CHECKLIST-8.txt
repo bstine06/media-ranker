@@ -479,3 +479,4 @@ Tick each box as you go. Note anything odd next to the item.
 
 22. COMPARE: 2 OR 3 ONLY (17, 18 and 20 are gone, and W / S in 21)
 [ ] − / + : 2 or 3. A / D move the lens. A 3 works as in 16
+[ ] Q / E move the lens (instead of A / D)
