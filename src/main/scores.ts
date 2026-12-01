@@ -13,7 +13,7 @@
 // and refits.
 
 import type Database from "better-sqlite3";
-import { getDb, type DbFile } from "./db";
+import { getDb, isOutsidePick, type DbFile } from "./db";
 
 const HALF_LIFE = 20;
 const C = Math.log(10) / 400;
@@ -53,6 +53,8 @@ interface History {
     db: Database.Database;
     winners: number[];
     losers: number[];
+    /** Between files of different collections, when it was made (1 / 0). */
+    outside: number[];
     /** When each file was last in a pick (a counter, not a date). */
     last: Map<number, number>;
 }
@@ -66,18 +68,19 @@ function picks(): History {
     // Picks with files since removed from the library stay as evidence.
     const rows = db
         .prepare(
-            `SELECT id, winner_id AS w, loser_id AS l FROM comparisons
-             UNION SELECT id, winner_id, loser_id FROM kept_comparisons
+            `SELECT id, winner_id AS w, loser_id AS l, outside AS o FROM comparisons
+             UNION SELECT id, winner_id, loser_id, outside FROM kept_comparisons
              ORDER BY 1`,
         )
-        .all() as { w: number; l: number }[];
-    const h: History = { db, winners: [], losers: [], last: new Map() };
-    for (const r of rows) add(h, r.w, r.l);
+        .all() as { w: number; l: number; o: number }[];
+    const h: History = { db, winners: [], losers: [], outside: [], last: new Map() };
+    for (const r of rows) add(h, r.w, r.l, r.o);
     history = h;
     return h;
 }
 
-function add(h: History, w: number, l: number): void {
+function add(h: History, w: number, l: number, outside: number): void {
+    h.outside.push(outside);
     h.winners.push(w);
     h.losers.push(l);
     h.last.set(w, h.winners.length);
@@ -118,6 +121,7 @@ interface Model {
     w: Int32Array;
     l: Int32Array;
     weight: Float64Array;
+    outside: number[];
     /** Per file: the score picks missing from the history left it at, and
      *  what that's worth (fading with newer picks, like a pick). */
     base: Float64Array;
@@ -162,7 +166,7 @@ function buildModel(h: History, files: FileRow[]): Model {
             baseInfo[i] = CLOSE_PICK * Math.min(f.base_missing, 29) * Math.pow(0.5, since / HALF_LIFE);
         }
     });
-    return { ids, index, x, w, l, weight, base, baseInfo };
+    return { ids, index, x, w, l, weight, outside: h.outside.slice(), base, baseInfo };
 }
 
 const clampStep = (d: number): number => Math.max(-150, Math.min(150, d));
@@ -231,10 +235,7 @@ function assess(
         const v = p * (1 - p);
         info[a] += m.weight[k] * C * C * v;
         info[b] += m.weight[k] * C * C * v;
-        // (A file removed since: whose collection isn't known doesn't count.)
-        const fa = files[a];
-        const fb = files[b];
-        if (fa && fb && (fa.folder_id !== fb.folder_id || fa.folder_id === null)) {
+        if (m.outside[k]) {
             outside[a] += Math.pow(0.5, own[a] / HALF_LIFE);
             outside[b] += Math.pow(0.5, own[b] / HALF_LIFE);
         }
@@ -350,9 +351,10 @@ export interface PickScore {
     sd: number;
     settled: number;
 }
-export function scorePick(winnerId: number, loserId: number): { winner: PickScore; loser: PickScore } {
+export function scorePick(winnerId: number, loserId: number): { winner: PickScore; loser: PickScore; outside: boolean } {
     const h = picks();
-    add(h, winnerId, loserId);
+    const outsidePick = isOutsidePick(winnerId, loserId);
+    add(h, winnerId, loserId, outsidePick ? 1 : 0);
     const ids = new Set([winnerId, loserId]);
     for (let k = 0; k < h.winners.length; k++) {
         if (h.winners[k] === winnerId || h.winners[k] === loserId) ids.add(h.losers[k]);
@@ -363,7 +365,7 @@ export function scorePick(winnerId: number, loserId: number): { winner: PickScor
         .all(JSON.stringify([...ids])) as FileRow[];
     // Only these files' picks, weighed as in the full fit.
     const total = new Map<number, number>();
-    const part: History = { db: h.db, winners: [], losers: [], last: new Map() };
+    const part: History = { db: h.db, winners: [], losers: [], outside: [], last: new Map() };
     const weights: number[] = [];
     for (let k = h.winners.length - 1; k >= 0; k--) {
         const w = h.winners[k];
@@ -375,12 +377,14 @@ export function scorePick(winnerId: number, loserId: number): { winner: PickScor
         if (w === winnerId || w === loserId || l === winnerId || l === loserId) {
             part.winners.push(w);
             part.losers.push(l);
+            part.outside.push(h.outside[k]);
             weights.push(Math.pow(0.5, (nw + nl) / 2 / HALF_LIFE));
         }
     }
     // (Collected newest first; in order, as everywhere.)
     part.winners.reverse();
     part.losers.reverse();
+    part.outside.reverse();
     weights.reverse();
     const m = buildModel(part, files);
     m.weight.set(weights);
@@ -406,5 +410,5 @@ export function scorePick(winnerId: number, loserId: number): { winner: PickScor
     scheduleRefit();
     const { sd, settled } = assess(m, files, countFolders(h.db));
     const of = (i: number): PickScore => ({ score: 1000 + m.x[i], sd: sd[i], settled: settled[i] });
-    return { winner: of(two[0]), loser: of(two[1]) };
+    return { winner: of(two[0]), loser: of(two[1]), outside: outsidePick };
 }

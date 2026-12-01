@@ -118,6 +118,18 @@ export function getDb(): Database.Database {
     return db;
 }
 
+/** SQL: files a and b aren't in the same collection (a file in none isn't in
+ *  the same one as anything). 1 or 0. */
+const OUTSIDE = `(a.folder_id IS NULL OR a.folder_id IS NOT b.folder_id)`;
+
+/** Whether a pick between these files is one between collections. */
+export function isOutsidePick(fileA: number, fileB: number): boolean {
+    const row = getDb()
+        .prepare(`SELECT ${OUTSIDE} AS o FROM files a, files b WHERE a.id = ? AND b.id = ?`)
+        .get(fileA, fileB) as { o: number } | undefined;
+    return row?.o === 1;
+}
+
 export function initDb(rootPath: string): Database.Database {
     const dbPath = join(rootPath, "_media_index.db");
 
@@ -741,6 +753,21 @@ function runMigrations(db: Database.Database): void {
         db.exec(`ALTER TABLE comparisons ADD COLUMN loser_score_before REAL`);
     }
 
+    // Migration 7b: whether a pick was between files of different collections
+    // when it was made (see OUTSIDE), so filing them elsewhere later doesn't
+    // change it. Picks made before are filled in once, by where the files
+    // are at this point.
+    if (!comparisonCols.has("outside")) {
+        normalizeFolderIds(); // (where they really are)
+        db.transaction(() => {
+            db.exec(`ALTER TABLE comparisons ADD COLUMN outside INTEGER NOT NULL DEFAULT 0`);
+            db.exec(
+                `UPDATE comparisons SET outside = COALESCE(
+                    (SELECT ${OUTSIDE} FROM files a, files b WHERE a.id = winner_id AND b.id = loser_id), 0)`,
+            );
+        })();
+    }
+
     // Migration 8: a third kind of check, the pass no (stepped past a file
     // untagged in a Sweep pass). Kept apart from rejected so it can be
     // counted differently later without losing anything.
@@ -786,11 +813,19 @@ function runMigrations(db: Database.Database): void {
         CREATE TABLE IF NOT EXISTS kept_comparisons (
             id        INTEGER PRIMARY KEY,
             winner_id INTEGER NOT NULL,
-            loser_id  INTEGER NOT NULL
+            loser_id  INTEGER NOT NULL,
+            outside   INTEGER NOT NULL DEFAULT 0
         );
         CREATE INDEX IF NOT EXISTS idx_comparisons_winner ON comparisons(winner_id);
         CREATE INDEX IF NOT EXISTS idx_comparisons_loser ON comparisons(loser_id);
     `);
+    if (
+        !(db.prepare(`PRAGMA table_info(kept_comparisons)`).all() as { name: string }[]).some(
+            (c) => c.name === "outside",
+        )
+    ) {
+        db.exec(`ALTER TABLE kept_comparisons ADD COLUMN outside INTEGER NOT NULL DEFAULT 0`);
+    }
     if (!fileCols.has("settled")) {
         db.exec(`ALTER TABLE files ADD COLUMN settled INTEGER NOT NULL DEFAULT 0`);
     }
@@ -3280,8 +3315,8 @@ export function deleteMissingFiles(): number {
     const db = getDb();
     return db.transaction(() => {
         db.exec(
-            `INSERT OR IGNORE INTO kept_comparisons (id, winner_id, loser_id)
-             SELECT id, winner_id, loser_id FROM comparisons
+            `INSERT OR IGNORE INTO kept_comparisons (id, winner_id, loser_id, outside)
+             SELECT id, winner_id, loser_id, outside FROM comparisons
              WHERE winner_id IN (SELECT id FROM files WHERE status = 'missing')
                 OR loser_id IN (SELECT id FROM files WHERE status = 'missing')`,
         );
@@ -3311,6 +3346,7 @@ export function updateEloScores(
     loserId: number,
     winner: { score: number; sd: number; settled: number },
     loser: { score: number; sd: number; settled: number },
+    outside: boolean,
     domainPath: string,
 ): number {
     const db = getDb();
@@ -3319,8 +3355,8 @@ export function updateEloScores(
         `UPDATE files SET elo_score = ?, score_sd = ?, settled = ?, comparison_count = comparison_count + 1 WHERE id = ?`,
     );
     const insertComparison = db.prepare(
-        `INSERT INTO comparisons (winner_id, loser_id, domain_path, winner_score_before, loser_score_before)
-         VALUES (?, ?, ?, ?, ?)`,
+        `INSERT INTO comparisons (winner_id, loser_id, domain_path, winner_score_before, loser_score_before, outside)
+         VALUES (?, ?, ?, ?, ?, ?)`,
     );
     return db.transaction(() => {
         const winnerBefore = (scoreOf.get(winnerId) as { elo_score: number })
@@ -3335,6 +3371,7 @@ export function updateEloScores(
             domainPath,
             winnerBefore,
             loserBefore,
+            outside ? 1 : 0,
         );
         return Number(info.lastInsertRowid);
     })();

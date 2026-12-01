@@ -329,3 +329,5 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] The file view's Place: ends once settled, 10 at most
 [ ] ⌘Z during a placement: the pair comes back
 [ ] Unsettled files with everything ticked: brings out a culled set
+[ ] Cull a set, file keepers and rejects into different collections: they
+    stay unsettled

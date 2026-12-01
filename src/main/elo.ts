@@ -31,7 +31,7 @@ export function recordComparison(winnerId: number, loserId: number, domainPath: 
     const scores = scorePick(winnerId, loserId);
     let comparisonId: number;
     try {
-        comparisonId = updateEloScores(winnerId, loserId, scores.winner, scores.loser, domainPath);
+        comparisonId = updateEloScores(winnerId, loserId, scores.winner, scores.loser, scores.outside, domainPath);
     } catch (err) {
         picksChanged(); // it wasn't written down after all
         throw err;
