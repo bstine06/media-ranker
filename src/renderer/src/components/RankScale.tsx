@@ -130,8 +130,9 @@ const HALF = 90;
  *  there moves in so it isn't cut off.) */
 const PAD = 5;
 const LABEL_ROOM = 12;
-/** A mark's width, and a settled one's height (px). */
-const BLOCK = 1;
+/** A mark's width at its longest, and settled; a settled one's height (px). */
+const THIN = 1;
+const FAT = 6;
 const TICK = 4;
 /** The longest a mark gets, of the whole height. */
 const MAX_BLOCK = 0.1;
@@ -176,17 +177,18 @@ export function RankScale({ state }: { state: ScaleState }): JSX.Element {
                 const dir = i === 0 ? -1 : 1;
                 const y = yOf(p.rank);
                 ctx.globalAlpha = appear;
-                // A block against the line, always as wide: the further from
-                // settled the longer, down to a tick. Fainter if it has never
+                // A block against the line: the further from settled the longer
+                // and thinner, down to a short, fat tick. Fainter if it has never
                 // been compared.
                 const half = (TICK + Math.max(0, inner * MAX_BLOCK - TICK) * p.toGo) / 2;
                 const top = Math.max(0, y - half);
                 const bottom = Math.min(h, y + half);
-                const x0 = dir < 0 ? HALF - 1 - BLOCK : HALF + 1;
+                const wide = FAT + (THIN - FAT) * p.toGo;
+                const x0 = dir < 0 ? HALF - 1 - wide : HALF + 1;
                 ctx.fillStyle = "rgba(0,0,0,0.5)";
-                ctx.fillRect(x0 - 1, top - 1, BLOCK + 2, bottom - top + 2);
+                ctx.fillRect(x0 - 1, top - 1, wide + 2, bottom - top + 2);
                 ctx.fillStyle = `rgba(255,255,255,${0.35 + 0.65 * p.tick})`;
-                ctx.fillRect(x0, top, BLOCK, bottom - top);
+                ctx.fillRect(x0, top, wide, bottom - top);
                 if (p.tick > 0.01) {
                     ctx.globalAlpha = appear * p.tick;
                     const text = `${p.unsure > 0.5 ? "~" : ""}#${Math.max(1, Math.round(p.rank)).toLocaleString()}`;
@@ -194,7 +196,7 @@ export function RankScale({ state }: { state: ScaleState }): JSX.Element {
                     ctx.textBaseline = "middle";
                     ctx.textAlign = dir < 0 ? "right" : "left";
                     const w = ctx.measureText(text).width + 14;
-                    const x = HALF + dir * (BLOCK + 5);
+                    const x = HALF + dir * (FAT + 5);
                     const ly = Math.max(LABEL_ROOM, Math.min(h - LABEL_ROOM, y));
                     ctx.fillStyle = "rgba(0,0,0,0.6)";
                     ctx.beginPath();

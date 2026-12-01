@@ -373,3 +373,4 @@ Tick each box as you go. Note anything odd next to the item.
     and plays again if undone; marks fade in with the push
 [ ] A losing video winds down like a tape (sound too), then stops
 [ ] A mark shrinks on every pick, gradually, into a tick (no jump at the end)
+[ ] A mark gets fatter (1 to 6 px) as it gets shorter
