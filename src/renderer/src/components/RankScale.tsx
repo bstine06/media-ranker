@@ -3,8 +3,8 @@ import type { DbFile } from "@renderer/shared/types/types";
 import { makeLens, mix, placeOn, posOf, type Lens, type Pos } from "@renderer/lib/rankScale";
 
 // Compare's scale, on the line between the two sides (lib/rankScale): each
-// file's mark on its own side, with its number: a block along the line where
-// it could be, shrinking to a tick as it settles. On a pick they glide to
+// file's mark on its own side, with its number: a block along the line,
+// shrinking to a tick as it settles. On a pick they glide to
 // their new places; the lens holds still meanwhile and is made anew for the
 // next pair.
 
@@ -176,17 +176,12 @@ export function RankScale({ state }: { state: ScaleState }): JSX.Element {
                 const dir = i === 0 ? -1 : 1;
                 const y = yOf(p.rank);
                 ctx.globalAlpha = appear;
-                // A block against the line, always as wide: as long as where
-                // the file could be, down to a tick (settled). Fainter if it
-                // has never been compared.
-                // (Never longer than MAX_BLOCK: eased towards it, so it still
-                // shrinks with every bit of certainty.)
-                const up = Math.max(0, y - yOf(p.lo));
-                const down = Math.max(0, yOf(p.hi) - y);
-                const most = inner * MAX_BLOCK;
-                const fit = up + down > 0 ? (most * (1 - Math.exp(-(up + down) / most))) / (up + down) : 1;
-                const top = y - Math.max(up * fit, TICK / 2);
-                const bottom = y + Math.max(down * fit, TICK / 2);
+                // A block against the line, always as wide: the further from
+                // settled the longer, down to a tick. Fainter if it has never
+                // been compared.
+                const half = (TICK + Math.max(0, inner * MAX_BLOCK - TICK) * p.toGo) / 2;
+                const top = Math.max(0, y - half);
+                const bottom = Math.min(h, y + half);
                 const x0 = dir < 0 ? HALF - 1 - BLOCK : HALF + 1;
                 ctx.fillStyle = "rgba(0,0,0,0.5)";
                 ctx.fillRect(x0 - 1, top - 1, BLOCK + 2, bottom - top + 2);

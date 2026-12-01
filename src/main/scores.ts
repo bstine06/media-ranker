@@ -415,12 +415,36 @@ export function scorePick(winnerId: number, loserId: number): { winner: PickScor
 
 // ── Places in the ranking ───────────────────────────────────────────────────
 
+/** How far a file is from settled: 1 (nothing known) to 0 (settled). By the
+ *  score's unsureness (a log scale: each pick takes about its share off) or
+ *  by the picks against other collections it still needs, whichever is more. */
+function toGo(f: DbFile): number {
+    if (f.settled) return 0;
+    const sd = Math.log(unsureOf(f) / UNSETTLED_SD) / Math.log(PRIOR_SD / UNSETTLED_SD);
+    let outside = 0;
+    const canFace =
+        f.folder_id == null ||
+        getDb()
+            .prepare(`SELECT 1 FROM files WHERE status = 'active' AND folder_id IS NOT ? LIMIT 1`)
+            .get(f.folder_id) !== undefined;
+    if (canFace) {
+        const h = picks();
+        let own = 0;
+        for (let k = h.winners.length - 1; k >= 0 && own < 200; k--) {
+            if (h.winners[k] !== f.id && h.losers[k] !== f.id) continue;
+            if (h.outside[k]) outside += Math.pow(0.5, own / HALF_LIFE);
+            own++;
+        }
+    }
+    return Math.max(0, Math.min(1, Math.max(sd, canFace ? 1 - outside / OUTSIDE_PICKS : 0)));
+}
+
 /** Where these files are among the library's compared files (best = 1), and
  *  where each could plausibly be: its score give or take what it's unsure
  *  by (an unsettled one, at least the settling point). */
 export function getRankPlaces(ids: number[]): {
     total: number;
-    places: { id: number; rank: number | null; lo: number; hi: number; settled: boolean }[];
+    places: { id: number; rank: number | null; lo: number; hi: number; settled: boolean; toGo: number }[];
 } {
     const db = getDb();
     const total = (
@@ -447,6 +471,7 @@ export function getRankPlaces(ids: number[]): {
                 lo: at(f.elo_score + sd),
                 hi: at(f.elo_score - sd),
                 settled: !!f.settled,
+                toGo: toGo(f),
             },
         ];
     });

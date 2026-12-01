@@ -1325,7 +1325,6 @@ export default function CompareView({
                         hudLifted={!!inspect}
                         liftFade={liftFade}
                         info={compareInfo}
-                        going={losing === "a"}
                         enter={enterOf(a)}
                         rotateRef={rotateA}
                         onFocus={() => setFocus("a")}
@@ -1346,7 +1345,6 @@ export default function CompareView({
                         hudLifted={!!inspect}
                         liftFade={liftFade}
                         info={compareInfo}
-                        going={losing === "b"}
                         enter={enterOf(b)}
                         rotateRef={rotateB}
                         onFocus={() => setFocus("b")}
@@ -1423,7 +1421,6 @@ function CompareCard({
     liftFade,
     enter,
     info,
-    going,
 }: {
     /** A file view is up over Compare: the player flies home when it
      *  comes back. */
@@ -1435,8 +1432,6 @@ function CompareCard({
     enter: { from: "top" | "bottom"; ms: number } | null;
     /** Its labels show (H). */
     info: boolean;
-    /** It lost and is going grey: its labels dim with it. */
-    going: boolean;
     file: DbFile;
     side: Side;
     rootPath: string;
@@ -1480,7 +1475,6 @@ function CompareCard({
             focused={focused && !disabled}
             collection={file.path.includes("/") ? file.path.split("/")[0] : ""}
             info={info}
-            going={going}
             placingLabel={placingLabel}
             isKing={isKing}
             streak={streak}
@@ -1537,7 +1531,6 @@ function CardTop({
     focused,
     collection,
     info,
-    going,
     placingLabel,
     isKing,
     streak,
@@ -1548,7 +1541,6 @@ function CardTop({
     /** The file's collection ("" = Unsorted). */
     collection: string;
     info: boolean;
-    going: boolean;
     placingLabel?: string;
     isKing: boolean;
     streak: number;
@@ -1558,13 +1550,12 @@ function CardTop({
         <div className="pointer-events-none absolute inset-0">
             {/* Focus marker: a thin line across the top of the focused side. */}
             <div
-                className={`pointer-events-none absolute inset-x-0 top-0 z-30 h-0.5 bg-white/80 transition-opacity duration-100 ${focused && !going ? "opacity-100" : "opacity-0"}`}
+                className={`pointer-events-none absolute inset-x-0 top-0 z-30 h-0.5 bg-white/80 transition-opacity duration-100 ${focused ? "opacity-100" : "opacity-0"}`}
             />
             {info && (
             <div
                 // Outer corner on each side (the left one mirrored).
                 className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-end gap-1 px-2 pt-2 ${side === "a" ? "flex-row-reverse" : ""}`}
-                style={{ opacity: going ? 0.4 : 1, transition: going ? "opacity 120ms ease-out" : "none" }}
             >
                 {placingLabel && (
                     <span

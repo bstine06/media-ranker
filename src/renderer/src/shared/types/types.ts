@@ -255,6 +255,8 @@ export interface RankPlace {
     lo: number;
     hi: number;
     settled: boolean;
+    /** How far it is from settled: 1 to 0. */
+    toGo: number;
 }
 
 /** How Compare picks pairs: one unsettled file in each, against a settled

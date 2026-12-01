@@ -67,14 +67,16 @@ export interface Pos {
     tick: number;
     /** 1: unsettled (its band shows). */
     unsure: number;
+    /** How far from settled: 1 to 0 (its mark's length). */
+    toGo: number;
 }
 
 export function posOf(p: RankPlace): Pos {
     const middle = (p.lo + p.hi) / 2;
     const rank = p.rank ?? middle;
     return p.settled
-        ? { rank, lo: rank, hi: rank, tick: 1, unsure: 0 }
-        : { rank, lo: Math.min(p.lo, rank), hi: Math.max(p.hi, rank), tick: p.rank === null ? 0 : 1, unsure: 1 };
+        ? { rank, lo: rank, hi: rank, tick: 1, unsure: 0, toGo: 0 }
+        : { rank, lo: Math.min(p.lo, rank), hi: Math.max(p.hi, rank), tick: p.rank === null ? 0 : 1, unsure: 1, toGo: p.toGo };
 }
 
 export const mix = (a: Pos, b: Pos, k: number): Pos => ({
@@ -83,4 +85,5 @@ export const mix = (a: Pos, b: Pos, k: number): Pos => ({
     hi: a.hi + (b.hi - a.hi) * k,
     tick: a.tick + (b.tick - a.tick) * k,
     unsure: a.unsure + (b.unsure - a.unsure) * k,
+    toGo: a.toGo + (b.toGo - a.toGo) * k,
 });
