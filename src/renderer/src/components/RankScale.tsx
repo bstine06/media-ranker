@@ -130,6 +130,8 @@ const LABEL_ROOM = 12;
 /** A mark's width, and a settled one's height (px). */
 const BLOCK = 1;
 const TICK = 4;
+/** The longest a mark gets, of the whole height. */
+const MAX_BLOCK = 0.1;
 
 export function RankScale({ state }: { state: ScaleState }): JSX.Element {
     const ref = useRef<HTMLCanvasElement>(null);
@@ -184,8 +186,14 @@ export function RankScale({ state }: { state: ScaleState }): JSX.Element {
                 // A block against the line, always as wide: as long as where
                 // the file could be, down to a tick (settled). Fainter if it
                 // has never been compared.
-                const top = Math.min(yOf(p.lo), y - TICK / 2);
-                const bottom = Math.max(yOf(p.hi), y + TICK / 2);
+                // (Never longer than MAX_BLOCK: eased towards it, so it still
+                // shrinks with every bit of certainty.)
+                const up = Math.max(0, y - yOf(p.lo));
+                const down = Math.max(0, yOf(p.hi) - y);
+                const most = inner * MAX_BLOCK;
+                const fit = up + down > 0 ? (most * (1 - Math.exp(-(up + down) / most))) / (up + down) : 1;
+                const top = y - Math.max(up * fit, TICK / 2);
+                const bottom = y + Math.max(down * fit, TICK / 2);
                 const x0 = dir < 0 ? HALF - 1 - BLOCK : HALF + 1;
                 ctx.fillStyle = "rgba(0,0,0,0.5)";
                 ctx.fillRect(x0 - 1, top - 1, BLOCK + 2, bottom - top + 2);
