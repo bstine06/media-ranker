@@ -125,14 +125,14 @@ export function useRankScale(
     return state;
 }
 /** Half the drawing's width. */
-const HALF = 90;
+const HALF = 100;
 /** Full height: the ends just clear of the focus line at the top. (A number
  *  there moves in so it isn't cut off.) */
 const PAD = 5;
 const LABEL_ROOM = 12;
 /** A mark's width at its longest, and settled; a settled one's height (px). */
 const THIN = 1;
-const FAT = 6;
+const FAT = 12;
 const TICK = 1;
 /** The longest a mark gets, of the whole height. */
 const MAX_BLOCK = 0.1;
