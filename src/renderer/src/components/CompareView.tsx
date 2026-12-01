@@ -46,8 +46,8 @@ type Side = "a" | "b";
 // After a new pair appears, ignore S this long so an extra keypress meant
 // for the last round doesn't pick on the new one.
 const PICK_LOCKOUT_MS = 175;
-/** The transition setting is the whole of it: this share for the loser going
- *  grey while the ticks glide, the rest for the next pair coming in. */
+/** The transition setting is the whole of it: this share for the loser
+ *  dimming while the ticks glide, the rest for the next pair coming in. */
 const SHOW_SHARE = 0.7;
 const LOSE_BLUR = 4;
 
@@ -725,7 +725,7 @@ export default function CompareView({
     };
 
     // ── Showing a pick ──────────────────────────────────────────────────────
-    // The loser goes grey and blurred (a video stops) while the ticks glide; the
+    // The loser dims and blurs (a video stops) while the ticks glide; the
     // winner stays as it is, until the next pair pushes both out. Any key cuts it short (see below).
     const undoneRef = useRef(false);
     const scale = useRankScale(pair, compareInfo && showLibraryRank, compareTransition * SHOW_SHARE, compareTransition * (1 - SHOW_SHARE), undoneRef);
@@ -783,8 +783,8 @@ export default function CompareView({
             endStop = stopped ? tapeStop(stopped, ms) : null;
             const anim = el.animate(
                 [
-                    { filter: "grayscale(0) brightness(1) blur(0px)", clipPath },
-                    { filter: `grayscale(0.9) brightness(0.6) blur(${LOSE_BLUR}px)`, clipPath },
+                    { filter: "brightness(1) blur(0px)", clipPath },
+                    { filter: `brightness(0.6) blur(${LOSE_BLUR}px)`, clipPath },
                 ],
                 { duration: ms, easing: "ease-out", fill: "forwards" },
             );
