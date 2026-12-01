@@ -631,7 +631,11 @@ export default function CompareView({
     const moveTimer = useRef<ReturnType<typeof setTimeout>>();
     useEffect(() => () => clearTimeout(moveTimer.current), []);
     const moveMs = (): number => (activeRef.current ? transitionMs.current * (1 - SHOW_SHARE) : 0);
+    /** The lens moves along with the columns (not once the mouse takes it
+     *  elsewhere meanwhile). */
+    const lensAlong = useRef(false);
     const startMoving = (): void => {
+        lensAlong.current = true;
         const ms = moveMs();
         clearTimeout(moveTimer.current);
         setMoving(ms);
@@ -1491,7 +1495,10 @@ export default function CompareView({
                                 enter={leaving ? null : enterOf(f)}
                                 rotates={rotates}
                                 onReady={leaving ? undefined : () => onCardReady(f.id)}
-                                onFocus={() => setFocusAt(i)}
+                                onFocus={() => {
+                                    lensAlong.current = false;
+                                    setFocusAt(i);
+                                }}
                                 onPick={leaving ? undefined : () => actRef.current(f)}
                                 pinned={pinned?.id === f.id}
                                 onUnpin={unpin}
@@ -1571,7 +1578,15 @@ export default function CompareView({
                             height: `${places[focus]?.height ?? 100}%`,
                             transition: ease(
                                 "left width top height border-color",
-                                compareTransition === 0 ? 0 : Math.max(moving, LENS_MS),
+                                // Glides with the keys; with the mouse it's there at
+                                // once (the pointer already is).
+                                compareTransition === 0
+                                    ? 0
+                                    : lastInput.current === "keys"
+                                      ? Math.max(moving, LENS_MS)
+                                      : lensAlong.current
+                                        ? moving
+                                        : 0,
                             ),
                         }}
                     />

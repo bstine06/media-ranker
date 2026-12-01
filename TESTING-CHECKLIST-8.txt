@@ -437,3 +437,4 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] Eight videos at once: smooth enough? Sound only from the lens
 [ ] A pinned file, the file view, full screen, with six or eight
 [ ] 2 up to 8, down to 2, up to 8 again: every press of − / + does something
+[ ] The lens: at once with the mouse, gliding with the keys
