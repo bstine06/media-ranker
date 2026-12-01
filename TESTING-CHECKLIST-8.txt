@@ -366,3 +366,5 @@ Tick each box as you go. Note anything odd next to the item.
     line, numbers not cut off
 [ ] Tick and band are one white shape: a long thin swelling when unsure,
     pulling in to a spike as it settles, on every pick
+[ ] (Instead of that shape:) a plain block, always as wide; long when unsure,
+    a small tick once settled, fainter if never compared

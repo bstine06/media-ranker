@@ -3,8 +3,8 @@ import type { DbFile } from "@renderer/shared/types/types";
 import { makeLens, mix, placeOn, posOf, rulerMarks, type Lens, type Pos } from "@renderer/lib/rankScale";
 
 // Compare's scale, on the line between the two sides (lib/rankScale): each
-// file's mark on its own side, with its number: a swelling of the line where
-// it could be, sharpening to a spike as it settles. On a pick they glide to
+// file's mark on its own side, with its number: a block along the line where
+// it could be, shrinking to a tick as it settles. On a pick they glide to
 // their new places; the lens holds still meanwhile and is made anew for the
 // next pair.
 
@@ -127,8 +127,9 @@ const HALF = 90;
  *  there moves in so it isn't cut off.) */
 const PAD = 5;
 const LABEL_ROOM = 12;
-/** Half a settled file's spike at its base, px. */
-const SPIKE = 1.5;
+/** A mark's width, and a settled one's height (px). */
+const BLOCK = 4;
+const TICK = 4;
 
 export function RankScale({ state }: { state: ScaleState }): JSX.Element {
     const ref = useRef<HTMLCanvasElement>(null);
@@ -180,40 +181,16 @@ export function RankScale({ state }: { state: ScaleState }): JSX.Element {
                 const dir = i === 0 ? -1 : 1;
                 const y = yOf(p.rank);
                 ctx.globalAlpha = appear;
-                // One shape: the line swells where the file could be, most
-                // where it likeliest is. The surer, the shorter and further
-                // out, down to a spike (settled).
-                const up = Math.max(SPIKE, y - yOf(p.lo));
-                const down = Math.max(SPIKE, yOf(p.hi) - y);
-                const sharp = Math.pow(SPIKE / ((up + down) / 2), 0.42);
-                const peak = 2.4 + (6.6 + 8 * sharp) * p.tick;
-                // A narrow bump with a rounded tip at its rank (narrower than
-                // it's really unsure: easier to read), a round-ended needle
-                // once sharp. Never compared: no rank, just the swelling.
-                const needle = sharp * sharp;
-                const out = (t: number): number => {
-                    const round = Math.cos((Math.PI * t) / 2);
-                    const bump = Math.exp(-((t * 5.5) ** 2)) * (1 - needle) + Math.pow(round, 0.6) * needle;
-                    const flat = 2.4 * (1 - p.tick);
-                    return HALF + dir * (flat * round ** 2 + (peak - flat) * bump);
-                };
-                const edge: [number, number][] = [];
-                for (let k = -40; k <= 40; k++) {
-                    const t = (k / 40) ** 2; // (closer together near the tip)
-                    edge.push([t === 1 ? HALF : out(t), y + t * (k < 0 ? -up : down)]);
-                }
-                // Outlined where it stands out from the line.
-                ctx.beginPath();
-                edge.filter(([x]) => Math.abs(x - HALF) > 1).forEach(([x, ey]) => ctx.lineTo(x, ey));
-                ctx.lineJoin = "round";
-                ctx.lineWidth = 1.5;
-                ctx.strokeStyle = "rgba(0,0,0,0.5)";
-                ctx.stroke();
-                ctx.beginPath();
-                edge.forEach(([x, ey]) => ctx.lineTo(x, ey));
-                ctx.closePath();
-                ctx.fillStyle = "#fff";
-                ctx.fill();
+                // A block against the line, always as wide: as long as where
+                // the file could be, down to a tick (settled). Fainter if it
+                // has never been compared.
+                const top = Math.min(yOf(p.lo), y - TICK / 2);
+                const bottom = Math.max(yOf(p.hi), y + TICK / 2);
+                const x0 = dir < 0 ? HALF - 1 - BLOCK : HALF + 1;
+                ctx.fillStyle = "rgba(0,0,0,0.5)";
+                ctx.fillRect(x0 - 1, top - 1, BLOCK + 2, bottom - top + 2);
+                ctx.fillStyle = `rgba(255,255,255,${0.35 + 0.65 * p.tick})`;
+                ctx.fillRect(x0, top, BLOCK, bottom - top);
                 if (p.tick > 0.01) {
                     ctx.globalAlpha = appear * p.tick;
                     const text = `${p.unsure > 0.5 ? "~" : ""}#${Math.max(1, Math.round(p.rank)).toLocaleString()}`;
@@ -221,7 +198,7 @@ export function RankScale({ state }: { state: ScaleState }): JSX.Element {
                     ctx.textBaseline = "middle";
                     ctx.textAlign = dir < 0 ? "right" : "left";
                     const w = ctx.measureText(text).width + 14;
-                    const x = HALF + dir * (peak + 4);
+                    const x = HALF + dir * (BLOCK + 5);
                     const ly = Math.max(LABEL_ROOM, Math.min(h - LABEL_ROOM, y));
                     ctx.fillStyle = "rgba(0,0,0,0.6)";
                     ctx.beginPath();
