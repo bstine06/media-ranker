@@ -58,41 +58,6 @@ function raw(lens: Lens, u: number): number {
 /** Where a rank is on the line: 0 (top) to 1 (bottom). */
 export const placeOn = (lens: Lens, rank: number): number => raw(lens, fractionOf(rank, lens.total)) / lens.mass;
 
-/** The ruler's marks: places on the line, and how big each is (0–1). Round
- *  ranks, finer ones only where the lens gives them room. */
-export function rulerMarks(lens: Lens, height: number): { y: number; size: number }[] {
-    const { total } = lens;
-    if (total < 2) return [];
-    const marks: { y: number; size: number }[] = [];
-    const taken = new Set<number>();
-    const steps: number[] = [];
-    for (let p = 1; p <= total; p *= 10) steps.push(p, p * 5);
-    steps.reverse();
-    const ranges = lens.bumps.map((b) => [
-        Math.max(1, Math.floor(1 + (b.center - b.half) * (total - 1))),
-        Math.min(total, Math.ceil(1 + (b.center + b.half) * (total - 1))),
-    ]);
-    for (const step of steps) {
-        if (step >= total) continue;
-        const spans = total / step <= 400 ? [[1, total]] : ranges;
-        for (const [from, to] of spans) {
-            for (let r = Math.max(step, Math.ceil(from / step) * step); r <= to; r += step) {
-                if (taken.has(r)) continue;
-                const y = placeOn(lens, r);
-                // Room for it and its neighbours of the same step?
-                const gap = Math.min(
-                    y - placeOn(lens, Math.max(1, r - step)),
-                    placeOn(lens, Math.min(total, r + step)) - y || Infinity,
-                );
-                if (gap * height < 4.5) continue;
-                taken.add(r);
-                marks.push({ y, size: Math.min(1, (gap * height) / 40) });
-            }
-        }
-    }
-    return marks;
-}
-
 /** A file on the scale, every value between two states while it glides. */
 export interface Pos {
     rank: number;

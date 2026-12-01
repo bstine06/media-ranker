@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DbFile } from "@renderer/shared/types/types";
-import { makeLens, mix, placeOn, posOf, rulerMarks, type Lens, type Pos } from "@renderer/lib/rankScale";
+import { makeLens, mix, placeOn, posOf, type Lens, type Pos } from "@renderer/lib/rankScale";
 
 // Compare's scale, on the line between the two sides (lib/rankScale): each
 // file's mark on its own side, with its number: a block along the line where
@@ -143,7 +143,6 @@ export function RankScale({ state }: { state: ScaleState }): JSX.Element {
         const ctx = canvas?.getContext("2d");
         if (!canvas || !ctx) return;
         let raf = 0;
-        let marksFor: { lens: Lens; h: number; marks: { y: number; size: number }[] } | null = null;
         const draw = (): void => {
             raf = 0;
             const h = canvas.clientHeight;
@@ -170,16 +169,7 @@ export function RankScale({ state }: { state: ScaleState }): JSX.Element {
             };
             // A soft dark edge, so it reads over bright pictures.
             line(HALF, 0, HALF, h, "rgba(0,0,0,0.35)", 5);
-            if (marksFor?.lens !== lens || marksFor.h !== inner) {
-                marksFor = { lens, h: inner, marks: rulerMarks(lens, inner) };
-            }
-            for (const m of marksFor.marks) {
-                const y = Math.round(PAD + m.y * inner) + 0.5;
-                const r = 2 + m.size * 4;
-                line(HALF - r, y, HALF + r, y, `rgba(255,255,255,${0.14 + m.size * 0.2})`);
-            }
             line(HALF, 0, HALF, h, "rgba(255,255,255,0.35)");
-            for (const y of [PAD, h - PAD]) line(HALF - 5, y, HALF + 5, y, "rgba(255,255,255,0.45)");
 
             const appear = state.appearMs > 0 ? Math.min(1, (performance.now() - state.shownAt) / state.appearMs) : 1;
             state.now().forEach((p, i) => {
