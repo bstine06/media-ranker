@@ -28,6 +28,7 @@ import {
     useKingOfHill,
     type KingState,
 } from "@renderer/contexts/KingOfHillContext";
+import { tapeStop } from "@renderer/lib/tapeStop";
 import { useLaneFullscreen } from "./lane";
 import SingleFileView from "./SingleFileView";
 import { useSettings } from "@renderer/contexts/SettingsContext";
@@ -48,7 +49,7 @@ const PICK_LOCKOUT_MS = 175;
 /** The transition setting is the whole of it: this share for the loser going
  *  grey while the ticks glide, the rest for the next pair coming in. */
 const SHOW_SHARE = 0.7;
-const LOSE_BLUR = 10;
+const LOSE_BLUR = 4;
 
 // The info bar slides in when the cursor is within this many px of a card's top.
 
@@ -770,6 +771,7 @@ export default function CompareView({
         if (ms <= 0 || !activeRef.current || !loser) return Promise.resolve();
         focusNext.current = null;
         setLosing(loserSide);
+        let endStop: (() => void) | null = null;
         if (el) {
             // Clipped to the picture: the blur would spill over its edges.
             const box = el.getBoundingClientRect();
@@ -778,7 +780,7 @@ export default function CompareView({
             const clipPath = `inset(${px(pic.top - box.top)} ${px(box.right - pic.right)} ${px(box.bottom - pic.bottom)} ${px(pic.left - box.left)})`;
             const video = shownVideo(el);
             const stopped = video && !video.paused ? video : null;
-            stopped?.pause();
+            endStop = stopped ? tapeStop(stopped, ms) : null;
             const anim = el.animate(
                 [
                     { filter: "grayscale(0) brightness(1) blur(0px)", clipPath },
@@ -792,6 +794,7 @@ export default function CompareView({
             const done = (): void => {
                 clearTimeout(timer);
                 cutRef.current = null;
+                endStop?.();
                 scale.settle();
                 for (const s of faded.current) if (s.fileId === loser.id) s.anim.finish();
                 resolve();

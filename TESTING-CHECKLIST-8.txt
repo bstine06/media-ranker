@@ -371,3 +371,4 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] (Latest:) all new pictures come in from the bottom; the loser goes grey
     and blurred, not past its own edges, no shrink; a losing video pauses,
     and plays again if undone; marks fade in with the push
+[ ] A losing video winds down like a tape (sound too), then stops
