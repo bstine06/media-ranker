@@ -382,7 +382,7 @@ export function CursorPointer(): JSX.Element | null {
     const ref = useRef<HTMLDivElement>(null);
     const at = useRef({ x: 0, y: 0 });
     const show = enabled && target != null && !target.ownPointer && (!hidden || picking);
-    // Moved off the mouse (Compare's 1 / 3): drawn there until the target
+    // Moved off the mouse: drawn there until the target
     // says otherwise.
     const pointAt = useRef(target?.pointAt);
     pointAt.current = target?.pointAt;

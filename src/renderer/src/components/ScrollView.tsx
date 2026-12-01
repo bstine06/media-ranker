@@ -4,7 +4,7 @@ import { CropOverlay, useEditSession } from "./EditMode";
 import { DbFile } from "@renderer/shared/types/types";
 import { SlotResolver, useScrollSlots } from "@renderer/hooks/useScrollSlots";
 import { TagPanel } from "./TagPanel";
-import { isTyping } from "@renderer/lib/keys";
+import { KEYS, isTyping } from "@renderer/lib/keys";
 import { FolderIcon } from "./icons/FolderIcon";
 import ThumbnailImage from "@renderer/shared/components/ThumbnailImage";
 import { formatFileSize } from "@renderer/lib/media";
@@ -150,7 +150,7 @@ export default function ScrollView({
             const ed = editRef.current;
             if (e.code === "Escape") ed.cancel();
             else if (e.code === "Enter" || e.code === "NumpadEnter") void ed.done();
-            else if (e.code === "KeyR") {
+            else if (e.code === KEYS.rotate) {
                 if (!e.repeat && ed.draft) ed.change({ rotation: (ed.draft.rotation + 1) % 4 });
             } else return;
             e.preventDefault();
@@ -264,13 +264,13 @@ export default function ScrollView({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [jumpTo?.n]);
 
-    // R: rotate the file on screen left. K: pin it in Compare.
+    // T: rotate the file on screen left. K: pin it in Compare.
     // (The rest of the keys: lib/keys.ts.)
     useEffect(() => {
         if (!active || !currentFile || editing) return;
         const onKey = (e: KeyboardEvent) => {
             if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || isTyping()) return;
-            if (e.code === "KeyR") {
+            if (e.code === KEYS.rotate) {
                 e.preventDefault();
                 rotateLeft();
             } else if (e.code === "KeyK" && onPin) {

@@ -24,7 +24,7 @@ export default function HoverPreview({
 }): JSX.Element {
   // The media is a spot: the file's one player (media layer), drawn turned
   // by its rotation setting; the box takes the turned shape. It's the
-  // focused player while it shows (Q / E, hold 4, P, its bar), heard, and
+  // focused player while it shows (1 / 3, hold 4, P, its bar), heard, and
   // never takes the mouse (that's on the tile). G flies it to the file view.
   const rotation = file.rotation ?? 0
   const libraryRank = useLibraryRank(file.id)

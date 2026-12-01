@@ -34,7 +34,7 @@ export function volumeLevel(volume: number): number {
 }
 
 /**
- * Q / E (and ← / →) on a video: playing, skip 3 seconds (past the end: back
+ * 1 / 3 (and ← / →) on a video: playing, skip 3 seconds (past the end: back
  * to the start); paused, step one frame.
  */
 export function stepVideo(video: HTMLVideoElement, direction: -1 | 1): void {

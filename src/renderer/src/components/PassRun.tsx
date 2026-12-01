@@ -23,7 +23,7 @@ import {
 } from "@renderer/contexts/TagPointerContext";
 import { useTags } from "@renderer/contexts/TagsContext";
 import { useFileTags, publishFileTags } from "@renderer/hooks/useFileTags";
-import { isTyping } from "@renderer/lib/keys";
+import { KEYS, isTyping } from "@renderer/lib/keys";
 import { PointerLabel, MediaFlash } from "./TagPointer";
 import { measureAspect } from "./lane";
 import { MediaScope, MediaSpot } from "@renderer/media/MediaLayer";
@@ -49,17 +49,17 @@ import { plural } from "@renderer/lib/pending";
 // side, very slightly dimmed. Below the lane, a thin strip:
 // the tag, where you are, key hints, and the whole run's progress.
 //
-//   Space  toggle the tag on the current file   3  next (untagged: a no)
-//   2  skip: next, no answer (clears a no)      1  back
+//   Space  toggle the tag on the current file   E  next (untagged: a no)
+//   W  skip: next, no answer (clears a no)      Q  back
 //   On a start card, V adds the suggested second tag; on the last end card
-//   3 goes on to the next tag (a suggested run), Space back to the lobby.
+//   E goes on to the next tag (a suggested run), Space back to the lobby.
 //   N  a no for the file's whole collection (⇧N: a pair's upper tag): a
 //      look at its files first, N again applies it
 //   B  (in that look) the answer goes on each of its files instead: no rule,
 //      and files added to the collection later don't get it
 //   Y  the same, giving the whole collection the tag (⇧Y: the upper tag)
-//   Q / E  scrub   hold 4  fast-forward (2–10×, a setting)
-//   R  rotate left   G  file view   K  to Compare   F  full screen
+//   1 / 3  scrub   2  play / pause   hold 4  fast-forward (2–10×, a setting)
+//   T  rotate left   G  file view   K  pin in Compare   J  full screen
 
 /** Space on the end card waits this long after it comes up. */
 const END_GUARD_MS = 500;
@@ -479,7 +479,7 @@ export default function PassRun({
     }, [run != null]);
 
     // ── Videos ──
-    // Q / E scrub, hold 4 fast-forward and P play / pause the current video:
+    // 1 / 3 scrub, hold 4 fast-forward and P play / pause the current video:
     // its player does it (it's the focused one, see PassTile).
     const curMediaRef = useRef<HTMLDivElement>(null);
 
@@ -673,7 +673,7 @@ export default function PassRun({
             if (tagId != null) asks.push({ id: tagId, has: tagged });
             if (upperTag) asks.push({ id: upperTag.id, has: upperTagged });
             switch (e.code) {
-                case "Digit3":
+                case KEYS.next:
                     e.preventDefault();
                     if (e.repeat || !current) return;
                     // Stepping past is a firm no for each tag asked about
@@ -693,7 +693,7 @@ export default function PassRun({
                     }
                     void forward();
                     break;
-                case "Digit2":
+                case KEYS.middle:
                     e.preventDefault();
                     if (e.repeat || !current || current.kind === "end") return;
                     // Skip: no noes, for either tag (yeses already pressed
@@ -718,7 +718,7 @@ export default function PassRun({
                     }
                     void forward();
                     break;
-                case "Digit1":
+                case KEYS.back:
                     e.preventDefault();
                     if (!e.repeat) back();
                     break;
@@ -754,7 +754,7 @@ export default function PassRun({
                         }
                     });
                     break;
-                case "KeyR":
+                case KEYS.rotate:
                     // A turn on the file's rotation setting (one undo entry,
                     // the file untouched); the fresh record comes back
                     // through media:updated, like a turn made elsewhere.
@@ -975,7 +975,7 @@ export default function PassRun({
                             </span>
                         )}
                         <span className="ml-auto truncate">
-                            {paired ? "1 back · Space / V yes · 2 skip · 3 no (each missing) · collection: N no, Y yes (lower tag) · ⇧N no, ⇧Y yes (upper tag) · hold 4 fast" : "1 back · Space yes · 2 skip · 3 no · N no / Y yes for collection · hold 4 fast"}
+                            {paired ? "Q back · Space / V yes · W skip · E no (each missing) · collection: N no, Y yes (lower tag) · ⇧N no, ⇧Y yes (upper tag) · hold 4 fast" : "Q back · Space yes · W skip · E no · N no / Y yes for collection · hold 4 fast"}
                         </span>
                     </div>
                     <div className="h-[3px] bg-neutral-800">

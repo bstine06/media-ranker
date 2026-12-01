@@ -581,12 +581,12 @@ function SettingsModal({
                                 onToggle={toggleSweepVarispeed}
                             />
                             <ToggleRow
-                                label="1 / 3 move all lanes"
+                                label="Q / E move all lanes"
                                 on={sweepAllLanes}
                                 onToggle={toggleSweepAllLanes}
                             />
                             <ToggleRow
-                                label="Scrubbing stops lanes until 3"
+                                label="Scrubbing stops lanes until E"
                                 on={sweepScrubHold}
                                 onToggle={toggleSweepScrubHold}
                             />

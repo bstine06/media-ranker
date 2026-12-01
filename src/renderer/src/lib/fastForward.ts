@@ -3,7 +3,7 @@
 // carries it over (the newly focused player reads it). Letting go, or the
 // window losing focus, goes back to normal speed.
 
-import { isTyping } from "./keys";
+import { KEYS, isTyping } from "./keys";
 
 type Listener = (held: boolean) => void;
 const listeners = new Set<Listener>();
@@ -20,12 +20,12 @@ function install(): void {
     if (installed) return;
     installed = true;
     window.addEventListener("keydown", (e) => {
-        if (e.code !== "Digit4" || e.repeat || e.metaKey || e.ctrlKey || e.altKey || isTyping()) return;
+        if (e.code !== KEYS.fastForward || e.repeat || e.metaKey || e.ctrlKey || e.altKey || isTyping()) return;
         if (document.querySelector('[data-modal]:not([data-modal="peek"])')) return;
         set(true);
     });
     window.addEventListener("keyup", (e) => {
-        if (e.code === "Digit4") set(false);
+        if (e.code === KEYS.fastForward) set(false);
     });
     window.addEventListener("blur", () => set(false));
 }

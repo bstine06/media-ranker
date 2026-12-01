@@ -1,4 +1,4 @@
-import { isTyping, claimSpaceAndTab } from "@renderer/lib/keys";
+import { KEYS, isTyping, claimSpaceAndTab } from "@renderer/lib/keys";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DbFile } from "@renderer/shared/types/types";
 
@@ -137,13 +137,13 @@ export function useScrollSlots({
     // Keyboard
     useEffect(() => {
         if (!active || locked) return;
-        // 3 next, 1 previous, as in a pass (Space is the tag pointer's).
+        // E next, Q previous, as in a pass (Space is the tag pointer's).
         const onKey = (e: KeyboardEvent) => {
             if (e.metaKey || e.ctrlKey || e.altKey || isTyping()) return;
-            if (e.code === "Digit3") {
+            if (e.code === KEYS.next) {
                 e.preventDefault();
                 if (!e.repeat) navigate("down");
-            } else if (e.code === "Digit1") {
+            } else if (e.code === KEYS.back) {
                 e.preventDefault();
                 if (!e.repeat) navigate("up");
             }

@@ -13,7 +13,7 @@ import { useSettings } from "@renderer/contexts/SettingsContext";
 import { attach, detach, setAudible, setMasterVolume } from "@renderer/lib/audioMix";
 import { playableUrl, playbackFailed, usePlayable } from "@renderer/lib/playable";
 import { holdVideo } from "@renderer/lib/releaseVideo";
-import { isTyping } from "@renderer/lib/keys";
+import { isTyping, isPlayPause, isScrubBack, isScrubForward } from "@renderer/lib/keys";
 import { fastForwardHeld, onFastForward } from "@renderer/lib/fastForward";
 import { cropLayer, cropWindow, parseCrop, TurnedImg, turnedAspect, type Crop } from "@renderer/lib/turn";
 
@@ -79,7 +79,7 @@ interface MediaPlayerProps {
      *  volume become its gain there and the master's. Read on mount. */
     mixed?: boolean;
     /** The focused media of its view (Compare's focused side, the file view):
-     *  only the focused player answers the playback keys (Q / E scrub, hold
+     *  only the focused player answers the playback keys (1 / 3 scrub, hold
      *  4 fast-forward, P play / pause) and shows its bar on the mouse nearing
      *  its bottom. Unset: focused while keyboardEnabled and it's live (heard,
      *  or hovered). */
@@ -584,14 +584,13 @@ export function MediaPlayer({
         const onKey = (e: KeyboardEvent) => {
             if (e.metaKey || e.ctrlKey || e.altKey || isTyping()) return;
             if (document.querySelector('[data-modal]:not([data-modal="peek"])')) return;
-            // P play / pause, Q / ← back, E / → forward (lib/keys.ts); hold 4
-            // fast-forward (lib/fastForward).
-            if (e.code === "KeyP") {
+            // (Which keys: lib/keys.ts. Fast-forward: lib/fastForward.)
+            if (isPlayPause(e.code)) {
                 e.preventDefault();
                 if (!e.repeat) togglePlay();
-            } else if (["KeyQ", "KeyE", "ArrowLeft", "ArrowRight"].includes(e.code)) {
+            } else if (isScrubBack(e.code) || isScrubForward(e.code)) {
                 e.preventDefault();
-                step(e.code === "KeyQ" || e.code === "ArrowLeft" ? -1 : 1);
+                step(isScrubBack(e.code) ? -1 : 1);
                 setPoked(Date.now());
             }
         };

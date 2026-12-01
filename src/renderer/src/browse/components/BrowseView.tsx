@@ -28,7 +28,7 @@ import { usePreloadNext } from "@renderer/hooks/usePreloadNext";
 import FolderTagPanel from "./FolderTagPanel";
 import { isEditable, setUndoOverride } from "@renderer/lib/undoOverride";
 import { useGuardedMove } from "@renderer/hooks/useGuardedMove";
-import { isTyping } from "@renderer/lib/keys";
+import { KEYS, isTyping } from "@renderer/lib/keys";
 import ConfirmDialog from "@renderer/components/ConfirmDialog";
 import { usePin } from "@renderer/contexts/PinContext";
 
@@ -215,7 +215,7 @@ export default function BrowseView({
     }, [activeFolder, activeFilter, showUnsorted]);
 
     // G: the tile (or row) under the mouse in the file view, as in Sweep,
-    // Pass and Compare; G again, or Esc, closes it. R: turns the tile (or
+    // Pass and Compare; G again, or Esc, closes it. T: turns the tile (or
     // row) under the mouse, zoomed or not (one undo step per press). Not
     // while picking a folder picture. (An open tag picker keeps Esc for
     // itself.)
@@ -230,12 +230,12 @@ export default function BrowseView({
                 closeFileView();
                 return;
             }
-            if (e.code !== "KeyG" && e.code !== "KeyR") return;
+            if (e.code !== "KeyG" && e.code !== KEYS.rotate) return;
             const el = document.querySelector<HTMLElement>("[data-browse-index]:hover");
             if (!el) return;
             e.preventDefault();
             const index = Number(el.dataset.browseIndex);
-            if (e.code === "KeyR") {
+            if (e.code === KEYS.rotate) {
                 const file = sortedFilesRef.current[index];
                 if (file) window.api.turnFile(file.id).catch((err: unknown) => console.error("Rotate failed:", err));
                 return;

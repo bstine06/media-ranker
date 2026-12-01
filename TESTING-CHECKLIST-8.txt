@@ -447,3 +447,16 @@ Tick each box as you go. Note anything odd next to the item.
     row; Tab: back to the grid; a fast second press does nothing
 [ ] Lens grey on a marked file
 [ ] End of a three or more: the loser blurs, then a straight cut
+
+
+19. NEW KEYS, APP-WIDE (every older key named above is replaced)
+[ ] Compare: Q W E R / A S D F are the files as laid out; once focuses, again
+    marks / drops / picks. 6: the first three of each row. 4: either row.
+    3: middle is W E S D. 2: left half, right half
+[ ] Moving the mouse to another file between two taps: the second only focuses
+[ ] Pass: Q back, W skip, E no. File view and Exports: Q / E. Sweep: Q / E
+    direction (held too), W next lane
+[ ] Videos everywhere: 1 back, 2 (or P) play / pause, 3 forward, hold 4 fast
+[ ] T rotates (Compare, Pass, Sweep, file view, Edit mode, Browse); T no
+    longer opens the tag picker. J full screen. H as before
+[ ] Tag picker: Tab + 1 / 2 and typing (q, w, e, 1…) as before

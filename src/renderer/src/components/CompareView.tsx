@@ -16,7 +16,7 @@ import { toMediaUrl } from "../lib/media";
 import { preloadImage } from "../lib/imageCache";
 import { MediaSpot, playerSelector, useMediaScope } from "@renderer/media/MediaLayer";
 import { Liftable } from "@renderer/media/Liftable";
-import { claimSpaceAndTab, isTyping } from "@renderer/lib/keys";
+import { KEYS, gridKey, isGridKey, claimSpaceAndTab, isTyping } from "@renderer/lib/keys";
 import { isEditable, setUndoOverride } from "@renderer/lib/undoOverride";
 import { useTags } from "@renderer/contexts/TagsContext";
 import { useFolders } from "@renderer/contexts/FolderContext";
@@ -41,18 +41,6 @@ async function preloadFile(rootPath: string, file: DbFile): Promise<void> {
 
 /** How many files − / + step through. */
 const SIZES = [2, 3, 4, 6, 8];
-/** Where 1 / 2 / 3 point among `n` files side by side (−1: nowhere). */
-const digitPlace = (code: string, n: number): number =>
-    n > 3
-        ? ["Digit1", "Digit2", "Digit3"].indexOf(code)
-        : code === "Digit1"
-          ? 0
-          : code === "Digit3"
-            ? n - 1
-            : code === "Digit2" && n === 3
-              ? 1
-              : -1;
-
 /** Up to this many are in one row (and in order, with the scale). */
 const ONE_ROW = 4;
 
@@ -180,7 +168,7 @@ export default function CompareView({
     const [loading, setLoading] = useState(true);
     const [comparing, setComparing] = useState(false);
     // Always one file focused (its place in `pair`): it has the sound and
-    // gets Space / Q / E / R / K / G. The keys and the mouse move it.
+    // gets Space / 1 / 3 / T / K / G. The keys and the mouse move it.
     const [focusAt, setFocusAt] = useState(0);
     // Dropped so far, in order, with the ones that don't count any more
     // (− was pressed) among them. Nothing is saved until two are left and
@@ -258,7 +246,7 @@ export default function CompareView({
     // G again, or Esc, closes the file view (back to its side, like ← Back).
     // An open tag picker keeps Esc for itself.
     const inspecting = !!inspect && !inspect.closing;
-    // F / Esc: full screen, as in Sweep and Pass.
+    // J / Esc: full screen, as in Sweep and Pass.
     const noPicking = useRef(false);
     useLaneFullscreen({
         active,
@@ -323,7 +311,7 @@ export default function CompareView({
     const lostRef = useRef(new Map<number, LostToDelete>());
     const lostCount = useRef(0);
     const pairShownAtRef = useRef(0);
-    // Each card's rotate-left, for R on the focused file (by file).
+    // Each card's rotate-left, for T on the focused file (by file).
     const rotates = useRef(new Map<number, () => void>()).current;
     // Files taken off the screen before they were picked (−): they come back
     // with +, or with the next pick.
@@ -658,6 +646,7 @@ export default function CompareView({
     const pairSince = useRef(0);
     // What moved the focus last, and where the mouse was last over Compare.
     const lastInput = useRef<"keys" | "mouse">("keys");
+    const tapped = useRef<number | null>(null);
     const mouseAt = useRef<{ x: number; y: number; sx: number; sy: number } | null>(null);
     useEffect(() => {
         if (!active) return;
@@ -698,6 +687,7 @@ export default function CompareView({
             });
             lensAlong.current = false;
             focusRef.current = i;
+            tapped.current = null;
             setFocusAt(i);
         };
         // (Raw: as the mouse reports, not held back to the next frame.)
@@ -789,6 +779,7 @@ export default function CompareView({
         else if (after === 1) startMoving();
         setUnder(after === 1 && before === 1 ? came : []);
         setGoing(left);
+        tapped.current = null;
         setOut(ids, gone);
         if ((before === 2 && after === 1) || p.length - ids.length === 2) pairSince.current = performance.now();
     };
@@ -866,6 +857,7 @@ export default function CompareView({
             arriving.current = new Set(files.filter((f) => !p.some((x) => x.id === f.id)).map((f) => f.id));
             pushTimer.current = setTimeout(endPage, arriving.current.size > 0 ? 1200 : 32);
         }
+        tapped.current = null;
         setOut([], []);
         setPair(files);
     };
@@ -1021,7 +1013,7 @@ export default function CompareView({
     scaleRef.current = scale;
     const [losing, setLosing] = useState(false);
     const cutRef = useRef<(() => void) | null>(null);
-    /** 1 / 2 / 3 pressed meanwhile: the focus for the next set. */
+    /** A file's key pressed meanwhile: the focus for the next set. */
     const focusNext = useRef<string | null>(null);
     /** The look is on the loser's own player, not its spot: the player stays
      *  up over the spot until the next file is there, and would flash back
@@ -1095,8 +1087,8 @@ export default function CompareView({
     useEffect(() => {
         if (!active) cutRef.current?.();
     }, [active]);
-    // Meanwhile: any key goes straight to the next pair. 1 / 2 / 3 also focus
-    // one there; the keys that would act on the pair going away only skip.
+    // Meanwhile: any key goes straight to the next pair. A file's key also
+    // focuses there; the keys that would act on the pair going away only skip.
     useEffect(() => {
         if (!losing) return;
         const onKey = (e: KeyboardEvent) => {
@@ -1104,8 +1096,8 @@ export default function CompareView({
             if (["Meta", "Control", "Alt", "Shift"].includes(e.key) || e.repeat) return;
             cutRef.current();
             if (e.metaKey || e.ctrlKey || e.altKey) return;
-            if (e.code.startsWith("Digit") && digitPlace(e.code, 3) >= 0) focusNext.current = e.code;
-            else if (!["Space", "ArrowDown", "Tab", "KeyA", "KeyD", "KeyW", "KeyS", "KeyG", "KeyK", "KeyR"].includes(e.code)) return;
+            if (isGridKey(e.code)) focusNext.current = e.code;
+            else if (!["Space", "ArrowDown", "Tab", "KeyG", "KeyK", KEYS.rotate].includes(e.code)) return;
             e.preventDefault();
             e.stopImmediatePropagation();
         };
@@ -1149,8 +1141,9 @@ export default function CompareView({
                 if (!(res && (await playReplay(files)))) await loadPair();
                 // The focus stays on its side.
                 const n = shownCount.current;
-                const asked = focusNext.current ? digitPlace(focusNext.current, n) : -1;
-                setFocusAt(asked >= 0 ? asked : onLeft ? 0 : n - 1);
+                const asked = focusNext.current ? gridKey(focusNext.current, layoutOf(n, [], []).rows) : null;
+                if (asked !== null) tapped.current = asked;
+                setFocusAt(asked ?? (onLeft ? 0 : n - 1));
             } finally {
                 scale.saving = false;
                 enterRef.current = null;
@@ -1314,26 +1307,20 @@ export default function CompareView({
         if (performance.now() - pairShownAtRef.current < PICK_LOCKOUT_MS) return;
         act(pairRef.current?.[focus]);
     };
+    /** Focused by its key (again acts on it); not if the mouse, or a change
+     *  of what's on screen, came between. */
     const focusKey = (i: number): void => {
         lastInput.current = "keys";
         setFocusAt(i);
     };
-    const order = lay?.order ?? [];
-    const cameFrom = useRef<{ from: number; to: number } | null>(null);
-    const otherRow = (y: 0 | 1): number | null => {
-        if (!lay || lay.rows.length < 2 || lay.rows[y].includes(focus)) return null;
-        const there = lay.rows[y].filter((i) => lay.places[i].live);
-        const back = cameFrom.current;
-        const middle = (i: number): number => lay.places[i].left + lay.places[i].width / 2;
-        const to =
-            back?.to === focus && there.includes(back.from)
-                ? back.from
-                : [...there].sort((a, b) => Math.abs(middle(a) - middle(focus)) - Math.abs(middle(b) - middle(focus)))[0];
-        if (to === undefined) return null;
-        cameFrom.current = { from: focus, to };
-        return to;
+    const tap = (code: string): void => {
+        const i = lay && gridKey(code, lay.rows.map((row) => row.filter((k) => lay.places[k].live)));
+        if (i === null || i === undefined) return;
+        if (tapped.current === i && focus === i) return submit();
+        tapped.current = i;
+        focusKey(i);
     };
-    const keys = { submit, focusKey, focus, order, stepCount, otherRow };
+    const keys = { submit, tap, focus, stepCount };
     const keysRef = useRef(keys);
     keysRef.current = keys;
 
@@ -1356,37 +1343,13 @@ export default function CompareView({
             // Physical keys, so the left-hand layout holds on any keyboard
             // layout. The scheme is in lib/keys.ts.
             const keys = keysRef.current;
+            if (isGridKey(e.code)) {
+                // The file it stands for: focuses it, and again acts on it.
+                e.preventDefault();
+                if (!e.repeat) keys.tap(e.code);
+                return;
+            }
             switch (e.code) {
-                case "Digit1":
-                case "Digit2":
-                case "Digit3": {
-                    // 1 / 2 / 3: focuses the left / middle / right one.
-                    e.preventDefault();
-                    const i = keys.order[digitPlace(e.code, keys.order.length)];
-                    if (!e.repeat && i !== undefined) keys.focusKey(i);
-                    break;
-                }
-                case "KeyA":
-                case "KeyD": {
-                    // A / D: the next one left / right, row after row (round and
-                    // round, from three up).
-                    e.preventDefault();
-                    if (!pair) return;
-                    const n = keys.order.length;
-                    const at = keys.order.indexOf(keys.focus) + (e.code === "KeyD" ? 1 : -1);
-                    const i = n > 2 ? keys.order[(at + n) % n] : keys.order[at];
-                    if (i !== undefined) keys.focusKey(i);
-                    break;
-                }
-                case "KeyW":
-                case "KeyS": {
-                    // W / S: the other row, the nearest one (or the one it
-                    // came from).
-                    e.preventDefault();
-                    const to = keys.otherRow(e.code === "KeyW" ? 0 : 1);
-                    if (!e.repeat && to !== null) keys.focusKey(to);
-                    break;
-                }
                 case "Tab":
                     // Tab: the last one dropped comes back.
                     e.preventDefault();
@@ -1427,7 +1390,7 @@ export default function CompareView({
                         2000,
                     );
                     break;
-                case "KeyR":
+                case KEYS.rotate:
                     // Rotate the focused side left.
                     e.preventDefault();
                     if (e.repeat) return;
@@ -1604,6 +1567,7 @@ export default function CompareView({
                                 onReady={leaving ? undefined : () => onCardReady(f.id)}
                                 onFocus={() => {
                                     lensAlong.current = false;
+                                    tapped.current = null;
                                     setFocusAt(i);
                                 }}
                                 onPick={leaving ? undefined : () => actRef.current(f)}
@@ -1741,8 +1705,8 @@ export default function CompareView({
                     </button>
                 </div>
                 <span className="ml-auto truncate">
-                    {layout.rows.length > 1 ? "W A S D" : "A / D"} move · Space {onMarked ? "unmark" : grid ? "mark to drop" : dropping ? "drop" : "pick"}
-                    {dropped.length > 0 && " · Tab bring back"} · K pin · G file view · R rotate · X audio · H hide info · F full screen
+                    Q W E R / A S D F focus, again or Space {onMarked ? "unmark" : grid ? "mark to drop" : dropping ? "drop" : "pick"}
+                    {dropped.length > 0 && " · Tab bring back"} · K pin · G file view · T rotate · X audio · H hide info · J full screen
                 </span>
             </div>
         </div>
@@ -1804,7 +1768,7 @@ function CompareCard({
     shown: boolean;
     /** Its player, coming from another place, flies here over this long. */
     arriveMs: number;
-    /** Filled with this file's rotate-left (R on the focused one). */
+    /** Filled with this file's rotate-left (T on the focused one). */
     rotates: Map<number, () => void>;
     /** Cut off at its edges (not while its picture comes from elsewhere). */
     clip: boolean;
@@ -1869,7 +1833,7 @@ function CompareCard({
                         onMouseMove: handleMouseMove,
                         clickToPauseEnabled: false,
                         keyboardEnabled: false,
-                        // The focused side answers Q / E, 4, P and shows its
+                        // The focused side answers 1 2 3 4, P and shows its
                         // bar (the player's own keys).
                         focused: focused && !disabled,
                         rotation: file.rotation,

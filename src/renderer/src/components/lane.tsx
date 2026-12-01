@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef } from "react";
 import type { DbFile } from "@renderer/shared/types/types";
 import { useSettings } from "@renderer/contexts/SettingsContext";
-import { isTyping } from "@renderer/lib/keys";
+import { KEYS, isTyping } from "@renderer/lib/keys";
 import { toThumbnailUrl } from "@renderer/lib/media";
 
 // Pieces shared by Sweep's moving lanes and a pass's stepped lane, so the
@@ -25,7 +25,7 @@ export async function measureAspect(file: DbFile): Promise<number> {
 }
 
 /**
- * F: full screen (the window's own, with the sidebar hidden by the app).
+ * J: full screen (the window's own, with the sidebar hidden by the app).
  * Esc leaves it (and first closes the file view, if one is open over the
  * view). Leaving the view leaves full screen too. Only a full screen F
  * started is undone; one the user chose themselves stays.
@@ -102,7 +102,7 @@ export function useLaneFullscreen({
             if (pickingRef.current || isTyping()) return;
             // A dialog (or a pass's look at a collection) keeps its keys.
             if (document.querySelector("[data-modal]")) return;
-            if (e.code === "KeyF" && !e.repeat) {
+            if (e.code === KEYS.fullscreen && !e.repeat) {
                 e.preventDefault();
                 setFullscreen(!fullscreen);
             } else if (e.code === "Escape" && fullscreen) {

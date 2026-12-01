@@ -5,7 +5,7 @@ import { useTags } from "@renderer/contexts/TagsContext";
 import { useSettings } from "@renderer/contexts/SettingsContext";
 import { usePin } from "@renderer/contexts/PinContext";
 import { useFileTags } from "@renderer/hooks/useFileTags";
-import { claimSpaceAndTab, isTyping } from "@renderer/lib/keys";
+import { KEYS, claimSpaceAndTab, isTyping } from "@renderer/lib/keys";
 import {
     useTagPointer,
     useTagPointerSurface,
@@ -31,19 +31,19 @@ import { filterKey, pruneFilter } from "@renderer/lib/tagFilters";
 // One row scrolls steadily right to left, every file at full height (no
 // black bars). The file under the pointer is the active one; the pointer
 // follows the mouse over the strip. The tag is the app-wide tag pointer's
-// (contexts/TagPointerContext): its keys (Space, Tab / T / right click, `,
+// (contexts/TagPointerContext): its keys (Space, Tab / right click, `,
 // H) work the same here as everywhere; Sweep adds the strip's own.
 //   Space  toggle the tag on the active file (or click any file)
-//   1 / 3  the lanes' direction, 3 the forward key, 1 the reverse key:
+//   Q / E  the lanes' direction, E the forward key, Q the reverse key:
 //     the key of the way it's going: held, fast that way (back to the set
 //     speed on letting go); paused: goes that way (held: fast, then the set
 //     speed); the opposite key: pauses at once, and still held after a
 //     moment, goes fast the other way (then the set speed that way)
-//   2  pointer to the next lane (2–3 lanes), same height in it
+//   W  pointer to the next lane (2–3 lanes), same height in it
 //   Fast either way is 4× at once, climbing to 20×; so do the edges.
 //   5 / 6  set speed down / up (or scroll)    `  new random tag
 //   (4 is fast-forward on a focused video, app-wide: lib/fastForward)
-//   Tab / right click / T  hold: the strip stops and the pointer grows,
+//   Tab / right click  hold: the strip stops and the pointer grows,
 //     with earlier tags stacked above it (smaller and smaller, 3 at a time):
 //     Tab steps back through them, Shift+Tab forward again, Space (or a
 //     click) picks one. Or type to search (suggestions below: Tab or ↓
@@ -51,9 +51,9 @@ import { filterKey, pruneFilter } from "@renderer/lib/tagFilters";
 //     click lets go.
 //   + / −  add a lane below / remove the bottom one (1 to 3 lanes; the
 //          pointer's lane is the one the keys act on)
-//   G  open in file view    R  rotate left    K  pin in Compare
+//   G  open in file view    T  rotate left    K  pin in Compare
 //   X  hear every video on screen (mixed, no clipping) / just the pointer's
-//   F  full screen (Esc leaves it)
+//   J  full screen (Esc leaves it)
 //   H  hide the pointer and menus (the pointer does nothing until it's back)
 
 const INTERVALS = [15, 30, 60, 120, 300];
@@ -166,7 +166,7 @@ export default function SweepView({
         [pin, setView],
     );
 
-    // F: full screen (just the strip: no sidebar, no toolbar). It's the
+    // J: full screen (just the strip: no sidebar, no toolbar). It's the
     // window's own full screen, so Esc reaches us: Esc leaves it (unless the
     // pointer's hold is open; Esc lets go of that first). H (the pointer put
     // away, app-wide): content only, no pointer, toolbar or hints. Esc also
@@ -410,8 +410,8 @@ function SweepStrip({
     // ── Lanes ────────────────────────────────────────────────────────────
     // 1 to 3 rows, each with its own random files; + adds one below, −
     // removes the bottom one (the top lane always stays). They split the
-    // height equally. Each lane's motion: its direction and whether 1 / 3 is
-    // held. 1 / 3 and the edge zones move the lane under the cursor (or
+    // height equally. Each lane's motion: its direction and whether Q / E is
+    // held. Q / E and the edge zones move the lane under the cursor (or
     // every lane, with the setting on).
     const [laneCount, setLaneCount] = useState(1);
     const laneCountRef = useRef(1);
@@ -423,19 +423,19 @@ function SweepStrip({
         setMotion((m) => m.map((x, i) => (lanes.includes(i) ? { ...x, ...patch } : x)));
 
     // ── Scrub pause ──────────────────────────────────────────────────────
-    // Q / E on a video stop every lane: you're watching that one. They stop
+    // 1 / 3 on a video stop every lane: you're watching that one. They stop
     // quickly. Scrubbing stays on the video
     // the first press picked (the lock) until the mouse moves or the lanes
     // go again. With the setting on they stay stopped until 3. Otherwise
     // they pick up again SCRUB_RESUME_MS after the last scrub, as they were
-    // (a rewind comes back as forward). Pressing 1 / 3, opening the
+    // (a rewind comes back as forward). Pressing Q / E, opening the
     // picker or leaving ends it: you've taken over.
     const scrubHoldRef = useRef(sweepScrubHold);
     scrubHoldRef.current = sweepScrubHold;
     // Lanes are stopped for a scrub (they ease to a halt fast).
     const scrubbingRef = useRef(false);
     // The tile key of the video being scrubbed: its player stays the
-    // focused one (it answers Q / E) until the lock goes. State too, so the
+    // focused one (it answers 1 / 3) until the lock goes. State too, so the
     // tiles know.
     const scrubLock = useRef<number | null>(null);
     const [lockKey, setLockKey] = useState<number | null>(null);
@@ -609,7 +609,7 @@ function SweepStrip({
         }
         setMotion((m) => m.map((x, i) => (i < laneCount ? x : CRUISE)));
     }, [laneCount]);
-    // The lanes 1 / 3 and the edge zones act on.
+    // The lanes Q / E and the edge zones act on.
     const targetLanes = (): number[] =>
         sweepAllLanes
             ? Array.from({ length: laneCountRef.current }, (_, i) => i)
@@ -802,7 +802,7 @@ function SweepStrip({
     // Keys
     const state = useRef({ activeItem, speed });
     state.current = { activeItem, speed };
-    // A held 1 / 3: the lanes it acts on (letting go affects the same ones),
+    // A held Q / E: the lanes it acts on (letting go affects the same ones),
     // and, for the opposite key, the moment its pause turns into going fast
     // the other way. Only presses the strip itself took (not the picker).
     const held = useRef<Record<"one" | "three", { lanes: number[]; timer: ReturnType<typeof setTimeout> | null; boosting: boolean } | null>>({
@@ -862,16 +862,16 @@ function SweepStrip({
                     e.preventDefault();
                     if (!e.repeat && activeItem) onInspect(activeItem.file);
                     break;
-                case "Digit1":
-                case "Digit3": {
-                    // The lanes' direction (see the top): 3 forward, 1 reverse.
+                case KEYS.back:
+                case KEYS.next: {
+                    // The lanes' direction (see the top): E forward, Q reverse.
                     e.preventDefault();
                     if (e.repeat) return;
                     cancelScrubResume();
-                    pressDir(e.code === "Digit3" ? "three" : "one", targetLanes());
+                    pressDir(e.code === KEYS.next ? "three" : "one", targetLanes());
                     break;
                 }
-                case "Digit2":
+                case KEYS.middle:
                     // The pointer down a lane (wrapping), same height in it.
                     e.preventDefault();
                     if (e.repeat || laneCountRef.current < 2) return;
@@ -893,8 +893,8 @@ function SweepStrip({
                     e.preventDefault();
                     if (!e.repeat) setLaneCount((n) => Math.max(1, n - 1));
                     break;
-                case "KeyQ":
-                case "KeyE":
+                case KEYS.scrubBack:
+                case KEYS.scrubForward:
                 case "ArrowLeft":
                 case "ArrowRight": {
                     // The active video's player steps it (its own keys, as
@@ -907,7 +907,7 @@ function SweepStrip({
                     }
                     break;
                 }
-                case "KeyR":
+                case KEYS.rotate:
                     e.preventDefault();
                     if (!e.repeat) rotateLeftRef.current();
                     break;
@@ -922,13 +922,13 @@ function SweepStrip({
                     break;
             }
         };
-        // Letting go of 3 (or leaving the window, or the view) ends the
+        // Letting go of E (or leaving the window, or the view) ends the
         // fast forward; it keeps going forward at the set speed. Letting go
-        // of 1 also turns those lanes forward again.
+        // of Q also turns those lanes forward again.
         const onKeyUp = (e: KeyboardEvent) => {
             if (pickingRef.current) return;
-            if (e.code === "Digit3") releaseDir("three");
-            if (e.code === "Digit1") releaseDir("one");
+            if (e.code === KEYS.next) releaseDir("three");
+            if (e.code === KEYS.back) releaseDir("one");
         };
         // Leaving the window: no key is held any more; the lanes keep their
         // direction at the set speed.
@@ -1497,7 +1497,7 @@ function StripLane({
         const frame = (now: number) => {
             const dt = Math.min(0.1, (now - last) / 1000);
             last = now;
-            // Held 1 / 3 jumps ahead and climbs toward the max; let go,
+            // Held Q / E jumps ahead and climbs toward the max; let go,
             // straight back. In an edge zone, speed follows how deep the
             // mouse is (squared: gentle at first, steep near the edge).
             const depth = edgeDepths.current[index];

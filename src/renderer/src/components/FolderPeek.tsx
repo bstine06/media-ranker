@@ -1,3 +1,4 @@
+import { isVideoKey } from "@renderer/lib/keys";
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DbFile, DbTag, FolderNoPreview, FolderTagPreview, View } from "@renderer/shared/types/types";
 import { toMediaUrl, toThumbnailUrl } from "@renderer/lib/media";
@@ -74,7 +75,7 @@ export async function loadPeek(
 }
 
 /** Keys left to a hover zoom's player (and Z, which turns hover zoom on/off). */
-const ZOOM_KEYS = ["KeyQ", "KeyE", "ArrowLeft", "ArrowRight", "KeyP", "Digit4", "KeyZ"];
+const isZoomKey = (code: string): boolean => isVideoKey(code) || code === "KeyZ";
 
 /** A row's height: every picture whole, in its own shape. */
 const ROW_PX = 150;
@@ -191,7 +192,7 @@ export default function FolderPeek({
             if (e.metaKey || e.ctrlKey || e.altKey) return;
             // A file open: its keys (N and Y do nothing there).
             if (viewRef.current) return;
-            if (ZOOM_KEYS.includes(e.code)) return;
+            if (isZoomKey(e.code)) return;
             e.stopImmediatePropagation();
             if (e.code === "Escape") {
                 e.preventDefault();
@@ -401,7 +402,7 @@ function PeekThumb({
 }
 
 /**
- * A file of the list in the full file view. 1 / 3 step through the list as
+ * A file of the list in the full file view. Q / E step through the list as
  * it was on opening, whatever is done to its files meanwhile (a deleted one
  * leaves it, and the next takes its place).
  */
