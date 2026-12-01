@@ -360,3 +360,5 @@ Tick each box as you go. Note anything odd next to the item.
     it's back in color and full size
 [ ] The setting is the whole transition (70% grey + glide, 30% push): at
     800 ms nothing is frozen. Bands are thin (3 px)
+[ ] Collection pills in the outer top corners (left one top left), crown
+    and "Placing" label beside them

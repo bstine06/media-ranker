@@ -1464,6 +1464,7 @@ function CompareCard({
     const mediaRef = useRef<HTMLDivElement>(null);
     const cardTop = (
         <CardTop
+            side={side}
             focused={focused && !disabled}
             collection={file.path.includes("/") ? file.path.split("/")[0] : ""}
             info={info}
@@ -1520,6 +1521,7 @@ function CompareCard({
  * name and the rest are in the file view (G); K crowns, R turns.
  */
 function CardTop({
+    side,
     focused,
     collection,
     info,
@@ -1530,6 +1532,7 @@ function CardTop({
     onUncrown,
 }: {
     focused: boolean;
+    side: Side;
     /** The file's collection ("" = Unsorted). */
     collection: string;
     info: boolean;
@@ -1547,7 +1550,8 @@ function CardTop({
             />
             {info && (
             <div
-                className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-end gap-1 px-2 pt-2"
+                // Outer corner on each side (the left one mirrored).
+                className={`pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-end gap-1 px-2 pt-2 ${side === "a" ? "flex-row-reverse" : ""}`}
                 style={{ opacity: going ? 0.4 : 1, transition: going ? "opacity 120ms ease-out" : "none" }}
             >
                 {placingLabel && (
