@@ -631,9 +631,6 @@ export default function CompareView({
     const moveTimer = useRef<ReturnType<typeof setTimeout>>();
     useEffect(() => () => clearTimeout(moveTimer.current), []);
     const moveMs = (): number => (activeRef.current ? transitionMs.current * (1 - SHOW_SHARE) : 0);
-    /** The lens moves along with the columns (not once the mouse takes it
-     *  elsewhere meanwhile). */
-    const lensAlong = useRef(false);
     const startMoving = (): void => {
         lensAlong.current = true;
         const ms = moveMs();
@@ -652,7 +649,8 @@ export default function CompareView({
     const mouseAt = useRef<{ x: number; y: number; sx: number; sy: number } | null>(null);
     useEffect(() => {
         if (!active) return;
-        const onMove = (e: MouseEvent) => {
+        const onMove = (event: Event) => {
+            const e = event as MouseEvent;
             const box = cardsRef.current?.getBoundingClientRect();
             if (!box || box.width === 0) return;
             if (e.clientX < box.left || e.clientX > box.right || e.clientY < box.top || e.clientY > box.bottom) return;
@@ -665,10 +663,49 @@ export default function CompareView({
             };
             if (!last || (last.sx === e.screenX && last.sy === e.screenY)) return;
             lastInput.current = "mouse";
+            // The lens goes there now, not with the next drawing of the view
+            // (with eight videos that's late enough to see); the focus and
+            // the sound follow.
+            const p = pairRef.current;
+            const lens = lensRef.current;
+            if (!p || !lens || oldPageRef.current || !(e.target instanceof Node) || !cardsRef.current?.contains(e.target)) return;
+            const { places, order } = layoutNow(p);
+            const { x, y } = mouseAt.current;
+            const i = order.find((k) => {
+                const at = places[k];
+                return x >= at.left && x < at.left + at.width && y >= at.top && y < at.top + at.height;
+            });
+            if (i === undefined || i === focusRef.current) return;
+            const at = places[i];
+            Object.assign(lens.style, {
+                transition: "none",
+                left: `${at.left}%`,
+                top: `${at.top}%`,
+                width: `${at.width}%`,
+                height: `${at.height}%`,
+            });
+            lensAlong.current = false;
+            focusRef.current = i;
+            setFocusAt(i);
         };
+        // (Raw: as the mouse reports, not held back to the next frame.)
+        window.addEventListener("pointerrawupdate", onMove, true);
         window.addEventListener("mousemove", onMove, true);
-        return () => window.removeEventListener("mousemove", onMove, true);
+        return () => {
+            window.removeEventListener("pointerrawupdate", onMove, true);
+            window.removeEventListener("mousemove", onMove, true);
+        };
     }, [active]);
+    const lensRef = useRef<HTMLDivElement>(null);
+    /** The lens moves along with the columns (not once the mouse takes it
+     *  elsewhere meanwhile). */
+    const lensAlong = useRef(false);
+    const layoutCache = useRef<{ key: string; layout: Layout } | null>(null);
+    const layoutNow = (files: DbFile[]): Layout => {
+        const key = `${files.map((f) => f.id).join()}|${outRef.current.join()}`;
+        if (layoutCache.current?.key !== key) layoutCache.current = { key, layout: layoutFor(files, outRef.current) };
+        return layoutCache.current.layout;
+    };
     /** Where the focus goes when the file it's on leaves: with the mouse, to
      *  what ends up under it; else to the neighbour that closes in. */
     const focusWithout = (files: DbFile[], ids: number[], from: number): number => {
@@ -1570,6 +1607,7 @@ export default function CompareView({
                     Space picks it. */}
                 <Liftable over={cardsRef} fade={liftFade}>
                     <div
+                        ref={lensRef}
                         className={`pointer-events-none absolute z-20 border-2 ${dropping ? "border-rose-500" : "border-white/90"}`}
                         style={{
                             left: `${places[focus]?.left ?? 0}%`,
