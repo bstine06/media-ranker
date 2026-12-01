@@ -11,6 +11,7 @@ import type { SlotResolver } from "@renderer/hooks/useScrollSlots";
 import type { TileShape } from "@renderer/media/MediaLayer";
 import HoverPreview from "@renderer/browse/components/HoverPreview";
 import { useHoverPreview } from "@renderer/browse/hooks/useHoverPreview";
+import { usePreloadNext } from "@renderer/hooks/usePreloadNext";
 import ScrollView, { type InspectProps } from "./ScrollView";
 import { FolderRef, TagRef } from "./InlineRefs";
 
@@ -357,6 +358,7 @@ function PeekThumb({
     const { elementRef, layout, preview, handleMouseEnter, handleMouseLeave, handleNaturalSize } = useHoverPreview(
         200,
         previewOff,
+        file,
     );
     return (
         <>
@@ -428,6 +430,7 @@ function PeekFile({
     const list = useRef(files);
     const at = useRef(Math.max(0, files.findIndex((f) => f.id === first.id)));
     const [progress, setProgress] = useState({ index: at.current + 1, total: files.length });
+    usePreloadNext(list.current, progress.index - 1, rootPath);
     const [jumpTo, setJumpTo] = useState<{ file: DbFile; dir: "up" | "down"; n: number } | null>(null);
     const [path, setPath] = useState(first.path);
     const showAt = useCallback((i: number) => {

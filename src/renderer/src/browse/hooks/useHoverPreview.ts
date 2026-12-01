@@ -1,4 +1,9 @@
 import { useRef, useState, useCallback, useEffect } from "react";
+import type { DbFile } from "@renderer/shared/types/types";
+import { editedSize } from "@renderer/lib/turn";
+import { dropPreload, isImageReady, preloadImage } from "@renderer/lib/imageCache";
+import { toMediaUrl } from "@renderer/lib/media";
+import { useFolders } from "@renderer/contexts/FolderContext";
 import { useSettings } from "../../contexts/SettingsContext";
 
 export interface PreviewState {
@@ -57,9 +62,13 @@ window.addEventListener("dragenter", markDragActivity, true);
 window.addEventListener("dragover", markDragActivity, true);
 const isDragging = () => performance.now() - lastDragActivity < DRAG_GRACE_MS;
 
+/** A picture starts loading once the mouse has rested this long on it, so
+ *  it has a head start on the zoom (and sweeping across tiles loads nothing). */
+const REST_MS = 80;
+
 /** `off`: none at all meanwhile (a file view is up): a pending one is
  *  dropped, and one needs a fresh hover after. */
-export function useHoverPreview(delayMs = 200, off = false) {
+export function useHoverPreview(delayMs = 200, off = false, file: DbFile | null = null) {
     const { hoverPreviewEnabled } = useSettings();
     const offRef = useRef(off);
     offRef.current = off;
@@ -69,11 +78,33 @@ export function useHoverPreview(delayMs = 200, off = false) {
     const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     const elementRef = useRef<HTMLElement | null>(null);
 
+    const fileRef = useRef(file);
+    fileRef.current = file;
+    const { rootPath } = useFolders();
+    const restTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const loadingUrl = useRef<string | null>(null);
+    const stopLoading = useCallback(() => {
+        if (restTimer.current) clearTimeout(restTimer.current);
+        if (loadingUrl.current) dropPreload(loadingUrl.current);
+        loadingUrl.current = null;
+    }, []);
+    // The zoom's shape from the start: the tile's thumbnail has it.
+    const shapeNow = (): Pick<PreviewState, "naturalW" | "naturalH"> => {
+        const img = elementRef.current?.querySelector("img");
+        const f = fileRef.current;
+        if (!f || !img?.naturalWidth || !img.naturalHeight) return { naturalW: null, naturalH: null };
+        const [naturalW, naturalH] = editedSize(f, img.naturalWidth, img.naturalHeight);
+        return { naturalW, naturalH };
+    };
+
     const clearPreview = useCallback(() => {
         if (hoverTimer.current) clearTimeout(hoverTimer.current);
+        stopLoading();
         previewRef.current = null;
         setPreview(null);
-    }, []);
+    }, [stopLoading]);
+    // Scrolled away (or the view gone) under the mouse: no leave comes.
+    useEffect(() => clearPreview, [clearPreview]);
 
     useEffect(() => {
   if (!hoverPreviewEnabled) {
@@ -87,8 +118,7 @@ export function useHoverPreview(delayMs = 200, off = false) {
       anchorY: rect.top,
       tileRight: rect.right,
       tileLeft: rect.left,
-      naturalW: null,
-      naturalH: null,
+      ...shapeNow(),
     }
     previewRef.current = state
     setPreview(state)
@@ -121,19 +151,28 @@ export function useHoverPreview(delayMs = 200, off = false) {
         if (!rect) return;
 
         if (hoverTimer.current) clearTimeout(hoverTimer.current);
+        stopLoading();
+        const f = fileRef.current;
+        if (f && rootPath && f.media_type !== "video") {
+            const url = toMediaUrl(rootPath, f.path, f.content_hash);
+            restTimer.current = setTimeout(() => {
+                if (isDragging() || offRef.current || isImageReady(url)) return;
+                loadingUrl.current = url;
+                void preloadImage(url);
+            }, REST_MS);
+        }
         hoverTimer.current = setTimeout(() => {
             if (isDragging() || offRef.current) return;
             const state: PreviewState = {
                 anchorY: rect.top,
                 tileRight: rect.right,
                 tileLeft: rect.left,
-                naturalW: null,
-                naturalH: null,
+                ...shapeNow(),
             };
             previewRef.current = state;
             setPreview(state);
         }, delayMs);
-    }, [hoverPreviewEnabled, delayMs]);
+    }, [hoverPreviewEnabled, delayMs, rootPath, stopLoading]);
 
     const handleMouseLeave = useCallback(() => {
         isHoveringRef.current = false;

@@ -34,7 +34,7 @@ export default function MediaTile({
         handleMouseEnter,
         handleMouseLeave,
         handleNaturalSize,
-    } = useHoverPreview(200, previewOff);
+    } = useHoverPreview(200, previewOff, file);
 
     const isVideo = file.media_type === "video";
     const fullUrl = toMediaUrl(rootPath, file.path, file.content_hash);

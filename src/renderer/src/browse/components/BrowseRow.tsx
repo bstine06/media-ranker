@@ -36,7 +36,7 @@ export default function BrowseRow({
         handleMouseEnter,
         handleMouseLeave,
         handleNaturalSize,
-    } = useHoverPreview(200, previewOff);
+    } = useHoverPreview(200, previewOff, file);
 
     useEffect(() => {
         window.api.getThumbnailPath(file.content_hash).then((absPath) => {

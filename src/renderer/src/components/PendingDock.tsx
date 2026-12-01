@@ -338,7 +338,7 @@ function DockRow({
     const { file } = row;
     const [thumb, setThumb] = useState<string | null>(null);
     const { elementRef, preview, layout, handleMouseEnter, handleMouseLeave, handleNaturalSize } =
-        useHoverPreview();
+        useHoverPreview(200, false, file);
 
     useEffect(() => {
         if (!file) return;

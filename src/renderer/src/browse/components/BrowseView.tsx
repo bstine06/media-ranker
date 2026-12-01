@@ -24,6 +24,7 @@ import { turnedAspect } from "@renderer/lib/turn";
 import { INSPECT_MS, INSPECT_OUT_MS } from "@renderer/lib/inspect";
 import { showInFolder } from "@renderer/lib/filesystem";
 import { TagIcon } from "@renderer/components/icons/TagIcon";
+import { usePreloadNext } from "@renderer/hooks/usePreloadNext";
 import FolderTagPanel from "./FolderTagPanel";
 import { isEditable, setUndoOverride } from "@renderer/lib/undoOverride";
 import { useGuardedMove } from "@renderer/hooks/useGuardedMove";
@@ -893,6 +894,8 @@ export default function BrowseView({
         },
         [sortedFiles, browseScrollIndex],
     );
+
+    usePreloadNext(sortedFiles, browseScrollIndex, rootPath);
 
     let fileViewEl: JSX.Element | null = null;
     if (rootPath && browseScrollIndex !== null) {

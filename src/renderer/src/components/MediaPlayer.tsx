@@ -8,7 +8,7 @@ import React, {
     useMemo,
     useLayoutEffect,
 } from "react";
-import { isImageReady, preloadImage } from "@renderer/lib/imageCache";
+import { isImageReady, keepImage, whenDecoded } from "@renderer/lib/imageCache";
 import { useSettings } from "@renderer/contexts/SettingsContext";
 import { attach, detach, setAudible, setMasterVolume } from "@renderer/lib/audioMix";
 import { playableUrl, playbackFailed, usePlayable } from "@renderer/lib/playable";
@@ -147,7 +147,7 @@ export function MediaPlayer({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [covered, file.content_hash]);
 
-    // Preloaded images show straight away: no blurred thumbnail, no fade.
+    // Preloaded images show straight away: no thumbnail first.
     const preloaded = useMemo(() => isImageReady(fullUrl), [fullUrl]);
     const [thumb, setThumb] = useState<{ for: string; url: string } | null>(
         posterUrl ? { for: fullUrl, url: posterUrl } : null,
@@ -301,7 +301,7 @@ export function MediaPlayer({
     } | null>(null);
     const handoffElRef = useRef<HTMLVideoElement | null>(null);
     // The same for an image: its old version, as it was turned, stays on top
-    // until the new one has loaded (no black, no blur, no fade).
+    // until the new one has loaded (no black, no fade).
     const [imgCover, setImgCover] = useState<{ url: string; turns: number; crop: Crop | null } | null>(null);
     useEffect(() => {
         if (!imgCover) return;
@@ -418,8 +418,14 @@ export function MediaPlayer({
         setCurrentTime(0);
     }, [file.id]);
 
+    // Waiting for the loaded image to be decoded (see its onLoad).
+    const decodeWait = useRef<(() => void) | null>(null);
+    useEffect(() => () => decodeWait.current?.(), [fullUrl]);
+    // The full image's shape is in: the thumbnail's (rounded) isn't wanted.
+    const shapeFor = useRef<string | null>(null);
+
     // The full image starts loading right away (see the <img> below); the
-    // blurred thumbnail only covers the wait if it isn't already in hand.
+    // thumbnail only covers the wait if it isn't already in hand.
     useEffect(() => {
         if (isVideo || preloaded) return;
         let cancelled = false;
@@ -778,8 +784,8 @@ export function MediaPlayer({
                     onClick={guardClick(() => handleClick())}
                     {...dragOutProps}
                 >
-                    {/* Blurred thumbnail, while the full image loads (not
-                        under a new version's cover: the old image shows). */}
+                    {/* The thumbnail, just where the full image will be, until
+                        that has loaded and been decoded (not under a new version's cover: the old image shows). */}
                     {thumbUrl && !preloaded && !imgCover && (
                         <div
                             className="absolute inset-0 z-10 transition-opacity duration-200"
@@ -790,11 +796,12 @@ export function MediaPlayer({
                             <img
                                 src={thumbUrl}
                                 alt=""
-                                onLoad={reportReady}
+                                onLoad={(e) => {
+                                    const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
+                                    if (w && h && shapeFor.current !== fullUrl) onAspect?.(w / h);
+                                    reportReady();
+                                }}
                                 className="h-full w-full object-contain"
-                                // Blurred, unless it's the thumbnail the
-                                // player grew from (it must look the same).
-                                style={posterUrl ? undefined : { filter: "blur(12px)", transform: "scale(1.1)" }}
                             />
                         </div>
                     )}
@@ -804,18 +811,23 @@ export function MediaPlayer({
                         ref={imgRef}
                         src={fullUrl}
                         alt={file.filename}
-                        className={`relative h-full w-full object-contain ${preloaded || imgCover ? "" : "transition-opacity duration-200"}`}
+                        className={`relative h-full w-full object-contain ${preloaded || imgCover || thumbUrl ? "" : "transition-opacity duration-200"}`}
                         style={{
                             opacity: fullLoaded ? 1 : 0,
                         }}
                         onLoad={(e) => {
                             const img = e.currentTarget;
                             if (img.naturalWidth && img.naturalHeight) onAspect?.(img.naturalWidth / img.naturalHeight);
-                            setLoadedUrl(fullUrl);
-                            setImgCover(null);
-                            reportReady();
-                            // Keep it decoded in case it comes back (e.g. undo).
-                            preloadImage(fullUrl);
+                            shapeFor.current = fullUrl;
+                            // Loaded isn't decoded: shown only once it can be
+                            // drawn at once.
+                            decodeWait.current?.();
+                            decodeWait.current = whenDecoded(img, () => {
+                                setLoadedUrl(fullUrl);
+                                setImgCover(null);
+                                reportReady();
+                                keepImage(fullUrl);
+                            });
                         }}
                         onError={() => {
                             setLoadedUrl(fullUrl);

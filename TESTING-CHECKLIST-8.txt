@@ -292,3 +292,16 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] Both buttons follow the checkbox; "already has it: unchanged" line
 [ ] Several tags: a file that disagrees on one still gets the others
 [ ] Other confirms (move, folder tag / no, tag link): as before
+
+
+11. LARGE IMAGES (2026-11-30)
+-----------------------------
+[ ] Hover zoom: the right size and shape from the first frame (also turned,
+    cropped, and videos)
+[ ] While a still loads: the plain thumbnail, no blur, exactly where the
+    full image then appears. Compare, hover zoom, file view, Pass, Sweep
+[ ] No blank or dark flash when the full image takes over
+[ ] 6000px images: hover zoom, Compare, stepping with 1 / 3 in the file view
+[ ] Pass and Sweep with many large images: smooth, all tiles get sharp
+[ ] Sweeping the mouse fast across large tiles stays smooth
+[ ] Replace / bake / undo of a still: the old one stays until the new is in
