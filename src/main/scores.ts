@@ -412,3 +412,43 @@ export function scorePick(winnerId: number, loserId: number): { winner: PickScor
     const of = (i: number): PickScore => ({ score: 1000 + m.x[i], sd: sd[i], settled: settled[i] });
     return { winner: of(two[0]), loser: of(two[1]), outside: outsidePick };
 }
+
+// ── Places in the ranking ───────────────────────────────────────────────────
+
+/** Where these files are among the library's compared files (best = 1), and
+ *  where each could plausibly be: its score give or take what it's unsure
+ *  by (an unsettled one, at least the settling point). */
+export function getRankPlaces(ids: number[]): {
+    total: number;
+    places: { id: number; rank: number | null; lo: number; hi: number; settled: boolean }[];
+} {
+    const db = getDb();
+    const total = (
+        db.prepare(`SELECT COUNT(*) AS n FROM files WHERE status = 'active' AND comparison_count > 0`).get() as {
+            n: number;
+        }
+    ).n;
+    const above = db.prepare(
+        `SELECT COUNT(*) AS n FROM files
+         WHERE status = 'active' AND comparison_count > 0 AND id != ? AND elo_score > ?`,
+    );
+    const places = ids.flatMap((id) => {
+        const f = db.prepare(`SELECT * FROM files WHERE id = ?`).get(id) as DbFile | undefined;
+        if (!f) return [];
+        const at = (score: number): number => {
+            const n = (above.get(id, score) as { n: number }).n;
+            return Math.max(1, Math.min(Math.max(1, total), n + 1));
+        };
+        const sd = f.settled ? 0 : Math.max(UNSETTLED_SD, unsureOf(f));
+        return [
+            {
+                id,
+                rank: f.comparison_count > 0 ? at(f.elo_score) : null,
+                lo: at(f.elo_score + sd),
+                hi: at(f.elo_score - sd),
+                settled: !!f.settled,
+            },
+        ];
+    });
+    return { total, places };
+}

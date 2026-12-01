@@ -194,7 +194,7 @@ import {
     INTERNAL_NAMES,
 } from "./config";
 
-import { onScoresRefitted, picksChanged } from "./scores";
+import { getRankPlaces, onScoresRefitted, picksChanged } from "./scores";
 
 let rootPath: string | null = null;
 
@@ -1643,6 +1643,7 @@ function registerIpcHandlers(): void {
     ipcMain.handle("get-tag-usage", (_event, id: number) => getTagUsage(id));
 
     ipcMain.handle("count-missing-files", () => countMissingFiles());
+    ipcMain.handle("get-rank-places", (_event, ids: number[]) => getRankPlaces(ids));
     ipcMain.handle("get-library-ranks", () => getLibraryRanks());
     ipcMain.handle("delete-missing-files", () =>
         record((n) => (n > 0 ? `Removed ${plural(n, "missing file")}` : null), () => {

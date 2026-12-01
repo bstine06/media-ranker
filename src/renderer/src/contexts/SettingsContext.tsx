@@ -38,6 +38,12 @@ interface Settings {
     toggleSweepSkipAnswered: () => void;
     /** Pass: how fast holding 4 plays the current video (2–10×). */
     passFfFactor: number;
+    /** Compare: how long a pick is shown before the next pair (ms; 0: not). */
+    compareTransition: number;
+    setCompareTransition: (ms: number) => void;
+    /** Compare (H): the scale, collections and labels show. */
+    compareInfo: boolean;
+    toggleCompareInfo: () => void;
     setPassFfFactor: (n: number) => void;
     toggleCompareBothAudio: () => void;
     /** Browse's sort, direction and grid/rows choice, kept between sessions. */
@@ -114,6 +120,10 @@ const SettingsContext = createContext<Settings>({
     sweepSkipAnswered: true,
     toggleSweepSkipAnswered: () => {},
     passFfFactor: 2,
+    compareTransition: 300,
+    setCompareTransition: () => {},
+    compareInfo: true,
+    toggleCompareInfo: () => {},
     setPassFfFactor: () => {},
     toggleCompareBothAudio: () => {},
     browseSortMode: "alphabetical",
@@ -220,6 +230,9 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     const toggleSweepAllAudio = useCallback(() => setSweepAllAudio((a) => !a), []);
     const [sweepSkipAnswered, setSweepSkipAnswered] = useState(() => savedBool("sweepSkipAnswered", true));
     const toggleSweepSkipAnswered = useCallback(() => setSweepSkipAnswered((a) => !a), []);
+    const [compareTransition, setCompareTransition] = useState(() => savedNum("compareTransition", 300, 0, 1000));
+    const [compareInfo, setCompareInfo] = useState(() => savedBool("compareInfo", true));
+    const toggleCompareInfo = useCallback(() => setCompareInfo((i) => !i), []);
     const [passFfFactor, setPassFfFactor] = useState(() => savedNum("passFfFactor", 2, 2, 10));
     const toggleCompareBothAudio = useCallback(() => {
         setCompareBothAudio((b) => !b);
@@ -322,6 +335,8 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
                     sweepAllAudio,
                     sweepSkipAnswered,
                     passFfFactor,
+                    compareTransition,
+                    compareInfo,
                     browseSortMode,
                     browseSortDirection,
                     browseViewMode,
@@ -356,6 +371,8 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         sweepAllAudio,
         sweepSkipAnswered,
         passFfFactor,
+        compareTransition,
+        compareInfo,
         browseSortMode,
         browseSortDirection,
         browseViewMode,
@@ -400,6 +417,10 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
                 toggleSweepAllAudio,
                 sweepSkipAnswered,
                 toggleSweepSkipAnswered,
+                compareTransition,
+                setCompareTransition,
+                compareInfo,
+                toggleCompareInfo,
                 passFfFactor,
                 setPassFfFactor,
                 toggleCompareBothAudio,

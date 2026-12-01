@@ -571,6 +571,7 @@ const api = {
         | { ok: false; conflict: DbTag & { files: number; folders: number } }
     > => ipcRenderer.invoke("update-tag", id, name, categoryId),
 
+    getRankPlaces: (ids: number[]) => ipcRenderer.invoke("get-rank-places", ids),
     getLibraryRanks: (): Promise<{ ranks: [number, number][]; total: number }> =>
         ipcRenderer.invoke("get-library-ranks"),
     // ── Undo history ──

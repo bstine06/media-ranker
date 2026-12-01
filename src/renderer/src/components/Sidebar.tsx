@@ -471,6 +471,8 @@ function SettingsModal({
         toggleSweepAllLanes,
         passFfFactor,
         setPassFfFactor,
+        compareTransition,
+        setCompareTransition,
     } = useSettings();
     // A confirm opened from inside handles its own Escape.
     const confirmOpen = useRef(false);
@@ -546,6 +548,14 @@ function SettingsModal({
                         label="Sweep: scrubbing stops lanes until 3"
                         on={sweepScrubHold}
                         onToggle={toggleSweepScrubHold}
+                    />
+                    <SliderInput
+                        name="Compare: show each pick for"
+                        min={0}
+                        max={1000}
+                        value={compareTransition}
+                        unit=" ms"
+                        onChange={(ms) => setCompareTransition(Math.round(ms / 10) * 10)}
                     />
                     <SliderInput
                         name="Pass: hold 4 to fast-forward at"

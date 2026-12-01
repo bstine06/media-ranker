@@ -1,5 +1,6 @@
 import {
     useEffect,
+    useLayoutEffect,
     useState,
     useCallback,
     useRef,
@@ -21,7 +22,8 @@ import { showInFolder } from "@renderer/lib/filesystem";
 import { TagPill } from "./TagPill";
 import { CrownIcon } from "./icons/CrownIcon";
 import { useRotation } from "@renderer/hooks/useRotation";
-import { useLibraryRank } from "@renderer/contexts/RankContext";
+import { RankScale, useRankScale } from "./RankScale";
+import { CollectionChip } from "./ScopeSummary";
 import {
     useKingOfHill,
     type KingState,
@@ -43,6 +45,8 @@ type Side = "a" | "b";
 // After a new pair appears, ignore S this long so an extra keypress meant
 // for the last round doesn't pick on the new one.
 const PICK_LOCKOUT_MS = 175;
+/** The loser's way out (less if the whole transition is shorter). */
+const SLIDE_MS = 200;
 
 // The info bar slides in when the cursor is within this many px of a card's top.
 
@@ -235,7 +239,13 @@ export default function CompareView({
         toggleCompareBothAudio,
         compareUnsettled,
         toggleCompareUnsettled,
+        compareTransition,
+        compareInfo,
+        toggleCompareInfo,
+        showLibraryRank,
     } = useSettings();
+    const transitionMs = useRef(compareTransition);
+    transitionMs.current = compareTransition;
     // Read by loadPair, so flipping it only changes the next pair.
     const unsettledRef = useRef(compareUnsettled);
     unsettledRef.current = compareUnsettled;
@@ -711,12 +721,86 @@ export default function CompareView({
         return false;
     };
 
-    const handlePick = useCallback(
+    // ── Showing a pick ──────────────────────────────────────────────────────
+    // The loser slides out past its outer edge while the ticks glide; the
+    // winner stays until the next pair. Any key cuts it short (see below).
+    const undoneRef = useRef(false);
+    const scale = useRankScale(pair, compareInfo && showLibraryRank, compareTransition, undoneRef);
+    const [losing, setLosing] = useState<Side | null>(null);
+    const cutRef = useRef<(() => void) | null>(null);
+    /** 1 / 3 pressed meanwhile: the focus for the next pair. */
+    const focusNext = useRef<Side | null>(null);
+    /** The slide moves the loser's own player, not its spot: the player stays
+     *  up over the spot until the next file is ready there, and would jump
+     *  back into it. It's put right only if its file is still in the pair. */
+    const slides = useRef<{ fileId: number; anim: Animation }[]>([]);
+    useLayoutEffect(() => {
+        slides.current = slides.current.filter(({ fileId, anim }) => {
+            if (!pair?.some((f) => f.id === fileId)) return true;
+            anim.cancel();
+            return false;
+        });
+        while (slides.current.length > 4) slides.current.shift();
+    }, [pair]);
+    const activeRef = useRef(active);
+    activeRef.current = active;
+    const showPick = (loserSide: Side): Promise<void> => {
+        const ms = transitionMs.current;
+        const el = sideRoot(loserSide) as HTMLElement | null;
+        const loser = pairRef.current?.[loserSide === "a" ? 0 : 1];
+        if (ms <= 0 || !activeRef.current || !loser) return Promise.resolve();
+        focusNext.current = null;
+        setLosing(loserSide);
+        if (el) {
+            const anim = el.animate(
+                [{ transform: "none" }, { transform: `translateX(${loserSide === "a" ? "-101%" : "101%"})` }],
+                { duration: Math.min(SLIDE_MS, ms), easing: "cubic-bezier(0.5, 0, 0.75, 0.4)", fill: "forwards" },
+            );
+            slides.current.push({ fileId: loser.id, anim });
+        }
+        return new Promise((resolve) => {
+            const done = (): void => {
+                clearTimeout(timer);
+                cutRef.current = null;
+                scale.settle();
+                for (const s of slides.current) if (s.fileId === loser.id) s.anim.finish();
+                resolve();
+            };
+            const timer = setTimeout(done, ms);
+            cutRef.current = done;
+        });
+    };
+    useEffect(() => {
+        if (!active) cutRef.current?.();
+    }, [active]);
+    // Meanwhile: any key goes straight to the next pair. 1 / 3 also focus a
+    // side there; the keys that would act on the pair going away only skip.
+    useEffect(() => {
+        if (!losing) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (!cutRef.current || isTyping()) return;
+            if (["Meta", "Control", "Alt", "Shift"].includes(e.key) || e.repeat) return;
+            cutRef.current();
+            if (e.metaKey || e.ctrlKey || e.altKey) return;
+            if (e.code === "Digit1" || e.code === "Digit3") focusNext.current = e.code === "Digit1" ? "a" : "b";
+            else if (!["Space", "Digit2", "ArrowDown", "KeyG", "KeyK", "KeyR"].includes(e.code)) return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+        };
+        window.addEventListener("keydown", onKey, true);
+        return () => window.removeEventListener("keydown", onKey, true);
+    }, [losing]);
+    /** The pick under way (an undo waits for it). */
+    const pickDone = useRef<Promise<unknown>>(Promise.resolve());
+
+    const doPick = useCallback(
         async (winnerSide: Side) => {
             if (comparing || !pair) return;
             const winner = winnerSide === "a" ? pair[0] : pair[1];
             const loser = winnerSide === "a" ? pair[1] : pair[0];
             setComparing(true);
+            scale.picking = transitionMs.current > 0;
+            const loserSide: Side = winnerSide === "a" ? "b" : "a";
             const kingBefore = kingRef.current;
             const recentBefore = recentChallengersRef.current;
             const placementBefore = placementRef.current;
@@ -762,8 +846,11 @@ export default function CompareView({
                     }
                     bump();
                 }
+                if (res) await showPick(loserSide);
                 if (!(await playReplay(pair, winner.id))) await loadPair(null);
-                setFocus(winnerSide);
+                setFocus(focusNext.current ?? winnerSide);
+                focusNext.current = null;
+                setLosing(null);
                 setComparing(false);
                 return;
             }
@@ -795,12 +882,23 @@ export default function CompareView({
                 setKing(nextKing);
             }
 
+            if (res) await showPick(loserSide);
             if (!(res && (await playReplay(pair, winner.id)))) await loadPair(nextKing);
-            setFocus(winnerSide);
+            setFocus(focusNext.current ?? winnerSide);
+            focusNext.current = null;
+            setLosing(null);
             setComparing(false);
         },
         // eslint-disable-next-line react-hooks/exhaustive-deps
         [comparing, pair, focus, loadPair, setKing, bump, session],
+    );
+    const handlePick = useCallback(
+        (winnerSide: Side) => {
+            // A click on a picture meanwhile skips, like a key.
+            if (cutRef.current) return cutRef.current();
+            if (!comparing) pickDone.current = doPick(winnerSide).catch((err) => console.error("Pick failed:", err));
+        },
+        [comparing, doPick],
     );
 
     // A pick undone from the app-wide history (⌘Z, here or in any view):
@@ -814,6 +912,9 @@ export default function CompareView({
     useEffect(() => {
         return window.api.onHistoryApplied(async (applied) => {
             const meta = applied.meta;
+            // A pick still being shown: to its end first.
+            cutRef.current?.();
+            await pickDone.current;
             // A delete undone: what it took away comes back (the earliest
             // of a batch's: the state before any of it).
             if (meta?.kind === "delete") {
@@ -920,6 +1021,7 @@ export default function CompareView({
                     if (p) bump();
                     setFocus(entry.focus);
                 }
+                undoneRef.current = true;
                 setPair(restored);
                 return;
             }
@@ -1022,6 +1124,11 @@ export default function CompareView({
                     if (e.repeat) return;
                     submit();
                     break;
+                case "KeyH":
+                    // The scale, collections and labels on / off.
+                    e.preventDefault();
+                    if (!e.repeat) toggleCompareInfo();
+                    break;
                 case "KeyX":
                     e.preventDefault();
                     if (e.repeat) return;
@@ -1072,6 +1179,7 @@ export default function CompareView({
         endKing,
         compareBothAudio,
         toggleCompareBothAudio,
+        toggleCompareInfo,
         setStatus,
         resetStatus,
     ]);
@@ -1166,7 +1274,7 @@ export default function CompareView({
                     </div>
                 </div>
             )}
-            <div ref={cardsRef} className="flex flex-1 min-h-0 overflow-hidden bg-black">
+            <div ref={cardsRef} className="relative flex flex-1 min-h-0 overflow-hidden bg-black">
                     <CompareCard
                         file={a}
                         side="a"
@@ -1176,6 +1284,8 @@ export default function CompareView({
                         audible={(compareBothAudio || focus === "a") && audibleDuringInspect("a")}
                         hudLifted={!!inspect}
                         liftFade={liftFade}
+                        info={compareInfo}
+                        going={losing === "a"}
                         rotateRef={rotateA}
                         onFocus={() => setFocus("a")}
                         onPick={() => handlePick("a")}
@@ -1194,6 +1304,8 @@ export default function CompareView({
                         audible={(compareBothAudio || focus === "b") && audibleDuringInspect("b")}
                         hudLifted={!!inspect}
                         liftFade={liftFade}
+                        info={compareInfo}
+                        going={losing === "b"}
                         rotateRef={rotateB}
                         onFocus={() => setFocus("b")}
                         onPick={() => handlePick("b")}
@@ -1202,6 +1314,13 @@ export default function CompareView({
                         streak={king?.streak ?? 0}
                         onUncrown={endKing}
                     />
+                    {/* The scale, on the line between them (above the player
+                        flying past while a file view is up). */}
+                    {compareInfo && showLibraryRank && (
+                        <Liftable over={cardsRef} fade={liftFade}>
+                            <RankScale state={scale} />
+                        </Liftable>
+                    )}
             </div>
             {/* The strip: what Compare shows, and the keys (as in Pass). */}
             <div className="flex h-[30px] shrink-0 items-center gap-3 border-t border-neutral-800 bg-neutral-950 px-3 text-[11px] text-neutral-500">
@@ -1220,7 +1339,7 @@ export default function CompareView({
                     Unsettled files
                 </button>
                 <span className="ml-auto truncate">
-                    1 / 3 side · Space pick · K keep on screen · G file view · R rotate · X audio · F full screen
+                    1 / 3 side · Space pick · K keep on screen · G file view · R rotate · X audio · H hide info · F full screen
                 </span>
             </div>
         </div>
@@ -1260,6 +1379,8 @@ function CompareCard({
     onUncrown,
     hudLifted,
     liftFade,
+    info,
+    going,
 }: {
     /** A file view is up over Compare: the player flies home when it
      *  comes back. */
@@ -1267,6 +1388,10 @@ function CompareCard({
     /** While a file view is up: the top pieces sit above the flying player
      *  (the lift box), at this opacity. */
     liftFade: { opacity: number; ms: number } | null;
+    /** Its labels show (H). */
+    info: boolean;
+    /** It lost and is sliding out: its labels go with it. */
+    going: boolean;
     file: DbFile;
     side: Side;
     rootPath: string;
@@ -1285,7 +1410,6 @@ function CompareCard({
 }): JSX.Element {
     const { rotateLeft } = useRotation(file);
     rotateRef.current = rotateLeft;
-    const libraryRank = useLibraryRank(file.id);
 
     // Only real mouse movement takes focus. The browser can fire mousemove
     // when the content under a resting cursor changes (a new pair loading),
@@ -1308,7 +1432,9 @@ function CompareCard({
     const cardTop = (
         <CardTop
             focused={focused && !disabled}
-            libraryRank={libraryRank}
+            collection={file.path.includes("/") ? file.path.split("/")[0] : ""}
+            info={info}
+            going={going}
             placingLabel={placingLabel}
             isKing={isKing}
             streak={streak}
@@ -1355,20 +1481,25 @@ function CompareCard({
 }
 
 /**
- * The top of a Compare card: the focus line, the library rank, the
+ * The top of a Compare card: the focus line, and (H) its collection, the
  * placing label, and the king's crown with its streak. No info bar: the
  * name and the rest are in the file view (G); K crowns, R turns.
  */
 function CardTop({
     focused,
-    libraryRank,
+    collection,
+    info,
+    going,
     placingLabel,
     isKing,
     streak,
     onUncrown,
 }: {
     focused: boolean;
-    libraryRank: string | null | undefined;
+    /** The file's collection ("" = Unsorted). */
+    collection: string;
+    info: boolean;
+    going: boolean;
     placingLabel?: string;
     isKing: boolean;
     streak: number;
@@ -1378,17 +1509,13 @@ function CardTop({
         <div className="pointer-events-none absolute inset-0">
             {/* Focus marker: a thin line across the top of the focused side. */}
             <div
-                className={`pointer-events-none absolute inset-x-0 top-0 z-30 h-0.5 bg-white/80 transition-opacity duration-100 ${focused ? "opacity-100" : "opacity-0"}`}
+                className={`pointer-events-none absolute inset-x-0 top-0 z-30 h-0.5 bg-white/80 transition-opacity duration-100 ${focused && !going ? "opacity-100" : "opacity-0"}`}
             />
-            <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-end gap-0.5 px-3 pt-2.5">
-                {libraryRank && (
-                    <span
-                        className="mr-1 rounded-full bg-black/60 px-2 py-0.5 text-[11px] font-medium tabular-nums text-white/80 drop-shadow"
-                        title="Place in the whole library"
-                    >
-                        {libraryRank}
-                    </span>
-                )}
+            {info && (
+            <div
+                className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-center justify-end gap-1 px-2 pt-2"
+                style={{ opacity: going ? 0 : 1, transition: going ? "opacity 120ms ease-out" : "none" }}
+            >
                 {placingLabel && (
                     <span
                         className="pointer-events-auto mr-1 rounded-full bg-black/60 px-2 py-0.5 text-[11px] text-white/80 drop-shadow"
@@ -1411,7 +1538,9 @@ function CardTop({
                         {streak > 0 && <span className="text-xs font-medium tabular-nums">×{streak}</span>}
                     </button>
                 )}
+                <CollectionChip key={collection} path={collection} />
             </div>
+            )}
         </div>
     );
 }

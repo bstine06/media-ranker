@@ -246,6 +246,17 @@ export interface ComparisonResult {
     loserRank: { before: number; after: number };
 }
 
+/** Where a file is in the library's ranking, for Compare's scale. */
+export interface RankPlace {
+    id: number;
+    /** Null: never compared. */
+    rank: number | null;
+    /** Where it could plausibly be (lo: the higher place). */
+    lo: number;
+    hi: number;
+    settled: boolean;
+}
+
 /** How Compare picks pairs: one unsettled file in each, against a settled
  *  one; and files on screen now, not to come straight back. */
 export interface PickOptions {
