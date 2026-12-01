@@ -4,8 +4,9 @@ import type { RankPlace } from "@renderer/shared/types/types";
 // at the bottom, with a lens: the stretch around each file is magnified and
 // the rest squeezed to make room. The ends never move.
 
-/** How much of the line each file's stretch takes (40% for two, 60% for three). */
-const SHARE = 0.2;
+/** How much of the line each file's stretch takes, at most, and all of them. */
+const MAX_SHARE = 0.2;
+const MAX_SHARES = 0.6;
 /** A stretch covers this many places either side, at least, … */
 const REACH = 20;
 /** … and this share of the library. */
@@ -34,6 +35,7 @@ export const fractionOf = (rank: number, total: number): number =>
  *  isn't magnified: there's nothing exact to look at yet. */
 export function makeLens(places: Pos[], total: number): Lens {
     const n = places.length;
+    const SHARE = Math.min(MAX_SHARE, MAX_SHARES / Math.max(1, n));
     const wanted = places.map((p) => ({
         center: fractionOf(p.rank, total),
         half: Math.max(REACH / Math.max(1, total), REACH_SHARE, ((p.lo < p.hi ? p.hi - p.lo : 0) / Math.max(1, total)) * 0.6),

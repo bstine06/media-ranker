@@ -500,7 +500,7 @@ const api = {
         from: unknown,
         size: number,
         options: { unsettled: boolean; avoid: number[] },
-        include: number | null,
+        include: number[],
         pin: number | null,
     ): Promise<unknown[] | null> => ipcRenderer.invoke("get-set", from, size, options, include, pin),
 
@@ -511,7 +511,8 @@ const api = {
         unsettled: boolean,
     ): Promise<unknown[] | null> => ipcRenderer.invoke("refit-set", ids, from, fixed, unsettled),
 
-    previewDrops: (ids: number[], dropped: number[]) => ipcRenderer.invoke("preview-drops", ids, dropped),
+    previewDrops: (ids: number[], dropped: number[], show: number[]) =>
+        ipcRenderer.invoke("preview-drops", ids, dropped, show),
 
     recordPick: (order: number[]): Promise<unknown[] | null> => ipcRenderer.invoke("record-pick", order),
 

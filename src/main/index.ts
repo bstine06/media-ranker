@@ -1534,7 +1534,7 @@ function registerIpcHandlers(): void {
 
     ipcMain.handle(
         "get-set",
-        (_event, from: PoolFilter, size: number, options: PickOptions, include: number | null, pin: number | null) =>
+        (_event, from: PoolFilter, size: number, options: PickOptions, include: number[], pin: number | null) =>
             getSet(pool(from), size, options, include, pin),
     );
 
@@ -1544,13 +1544,16 @@ function registerIpcHandlers(): void {
             refitSet(ids, pool(from), fixed, unsettled),
     );
 
-    ipcMain.handle("preview-drops", (_event, ids: number[], dropped: number[]) => previewDrops(ids, dropped));
+    ipcMain.handle("preview-drops", (_event, ids: number[], dropped: number[], show: number[]) =>
+        previewDrops(ids, dropped, show));
     ipcMain.handle("record-pick", (_event, order: number[]) =>
         ranksChanged(
             record(
                 order.length === 2
                     ? `Picked ${fileLabel(order[0])} over ${fileLabel(order[1])}`
-                    : `Ranked ${order.map(fileLabel).join(" over ")}`,
+                    : order.length === 3
+                    ? `Ranked ${order.map(fileLabel).join(" over ")}`
+                    : `Ranked ${order.length} files, ${fileLabel(order[0])} first`,
                 () => recordPick(order, rootPath ?? "all"),
                 { kind: "compare", order },
             ),

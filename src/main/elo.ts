@@ -3,12 +3,16 @@ import type { DbFile } from "./db";
 import { filterSql, type FilterNode } from "./tagFilter";
 import { getRankPlaces, isUnsettled, lastCompared, outsideOf, picksChanged, scorePick, tryPicks, unsureOf } from "./scores";
 
+/** Of a set, the best this many are in order. The rest are tied: each lost
+ *  to all of these, and nothing is said between them. */
+const ORDERED = 4;
 /** What each result of an ordered set counts for: together, what the order
  *  tells (log2 of how many there are), against one bit for a single pick. */
 const weightOf = (n: number): number => {
+    const k = Math.min(n, ORDERED);
     let bits = 0;
-    for (let i = 2; i <= n; i++) bits += Math.log2(i);
-    return bits / ((n * (n - 1)) / 2);
+    for (let i = n - k + 1; i <= n; i++) bits += Math.log2(i);
+    return bits / ((k * (k - 1)) / 2 + k * (n - k));
 };
 
 /**
@@ -25,7 +29,7 @@ export function recordPick(order: number[], domainPath: string): DbFile[] | null
     try {
         db.transaction(() => {
             for (let i = 0; i < order.length; i++) {
-                for (let j = i + 1; j < order.length; j++) {
+                for (let j = i + 1; j < order.length && i < ORDERED; j++) {
                     const s = scorePick(order[i], order[j], weight);
                     updateEloScores(order[i], order[j], s.winner, s.loser, s.outside, weight, domainPath);
                 }
@@ -40,10 +44,11 @@ export function recordPick(order: number[], domainPath: string): DbFile[] | null
 
 /** Where these files would be in the ranking with some dropped (in that
  *  order: each lost to all that were still there). Nothing is saved. */
-export function previewDrops(ids: number[], dropped: number[]): ReturnType<typeof getRankPlaces> {
+export function previewDrops(ids: number[], dropped: number[], show: number[]): ReturnType<typeof getRankPlaces> {
     const weight = weightOf(ids.length);
     return tryPicks(() => {
-        let left = ids;
+        const tied = dropped.slice(0, Math.max(0, ids.length - ORDERED));
+        let left = ids.filter((id) => !tied.includes(id));
         for (const id of dropped) {
             left = left.filter((x) => x !== id);
             for (const other of left) {
@@ -51,7 +56,7 @@ export function previewDrops(ids: number[], dropped: number[]): ReturnType<typeo
                 updateEloScores(other, id, s.winner, s.loser, s.outside, weight, "");
             }
         }
-        return getRankPlaces(ids);
+        return getRankPlaces(show);
     });
 }
 
@@ -144,9 +149,11 @@ function pickOpponent(
     others: DbFile[],
     { unsettled, avoid }: PickOptions,
     beside: DbFile[] = [file],
+    size = 2,
 ): DbFile {
     let from = without(others, new Set(avoid));
-    if (beside.some(isNew)) from = comparedOf(from);
+    // (In a bigger set, up to half are new.)
+    if (beside.filter(isNew).length >= Math.max(1, size >> 1)) from = comparedOf(from);
     if (unsettled) {
         if (isUnsettled(file, from)) {
             // Files from other collections say where it belongs.
@@ -177,14 +184,14 @@ function pickOpponent(
  * The next files to compare (`size` of them, or as many as there are): the
  * one not compared for the longest, give or take, and opponents for it, in
  * any order. `pin`: this file instead, whatever the filters say. `include`:
- * this one too, if it's among them (it was taken off the screen before it
- * was picked).
+ * these too, if they're among them (they were taken off the screen before
+ * they were picked).
  */
 export function getSet(
     pool: PoolFilter,
     size: number,
     options: PickOptions,
-    include: number | null = null,
+    include: number[] = [],
     pin: number | null = null,
 ): DbFile[] | null {
     const files = getFilteredFiles(pool.folderPrefixes, pool.filter);
@@ -192,8 +199,8 @@ export function getSet(
         pin === null
             ? undefined
             : (getDb().prepare(`SELECT * FROM files WHERE id = ? AND status = 'active'`).get(pin) as DbFile | undefined);
-    const held = include === null || include === pinned?.id ? undefined : files.find((f) => f.id === include);
-    const set = [pinned, held].filter((f): f is DbFile => !!f);
+    const held = include.filter((id) => id !== pinned?.id).map((id) => files.find((f) => f.id === id));
+    const set = [pinned, ...held].filter((f): f is DbFile => !!f).slice(0, size);
     if (set.length === 0) {
         if (files.length < 2) return null;
         let anchors = without(files, new Set(options.avoid));
@@ -219,7 +226,7 @@ function fill(set: DbFile[], files: DbFile[], size: number, options: PickOptions
     while (set.length < size) {
         const others = files.filter((f) => !set.some((s) => s.id === f.id));
         if (others.length === 0) return;
-        set.push(pickOpponent(set[0], others, options, set));
+        set.push(pickOpponent(set[0], others, options, set, size));
     }
 }
 

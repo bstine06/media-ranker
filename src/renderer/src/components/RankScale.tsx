@@ -98,6 +98,8 @@ export function useRankScale(
     undone: React.MutableRefObject<boolean>,
     /** The ones dropped so far: shown as if that were saved. */
     dropped: number[],
+    /** Everything this set is about (the pair is what the scale shows). */
+    all: number[],
 ): ScaleState {
     const [state] = useState(() => new ScaleState());
     const key = pair ? pair.map((f) => f.id).join(",") : "";
@@ -107,19 +109,22 @@ export function useRankScale(
     const seq = useRef(0);
     const droppedRef = useRef(dropped);
     droppedRef.current = dropped;
+    const allRef = useRef(all);
+    allRef.current = all;
     const droppedKey = dropped.join(",");
     const loadRef = useRef<() => void>(() => {});
     useEffect(() => {
         const ids = key ? key.split(",").map(Number) : [];
         if (!on || ids.length < 2) {
             seq.current++;
+            loadRef.current = () => {};
             state.clear();
             return;
         }
         const load = (): void => {
             const n = ++seq.current;
-            const out = state.saving ? [] : droppedRef.current.filter((id) => ids.includes(id));
-            (out.length > 0 ? window.api.previewDrops(ids, out) : window.api.getRankPlaces(ids))
+            const out = state.saving ? [] : droppedRef.current;
+            (out.length > 0 ? window.api.previewDrops(allRef.current, out, ids) : window.api.getRankPlaces(ids))
                 .then(({ total, places }) => {
                     if (n !== seq.current) return;
                     if (total < 2 || places.length !== ids.length) return state.clear();

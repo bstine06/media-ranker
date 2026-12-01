@@ -423,3 +423,16 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] K pins: there every time, win or lose; K again lets go; pinned from
     Browse, Sweep, Pass; a pinned file scored wrong moves where it belongs
 [ ] G on any of them, with one dropped too. Animations off: no motion
+
+
+17. COMPARE: UP TO EIGHT
+[ ] − / + : 2, 3, 4, 6, 8; 6 and 8 in two rows; remembered
+[ ] A drop only moves its own row; W / S to the other row (and back to where
+    it came from), A / D through all, round and round
+[ ] 5 to 4: one row, left to right order kept, the scale appears; Tab back
+    to 5: two rows again, no scale
+[ ] Tab back through every drop; one ⌘Z undoes the whole set
+[ ] − in the middle of a set (the ones taken away come back with +, or next);
+    + mid-set; after drops, + waits for the next set
+[ ] Eight videos at once: smooth enough? Sound only from the lens
+[ ] A pinned file, the file view, full screen, with six or eight

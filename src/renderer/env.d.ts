@@ -271,13 +271,13 @@ declare global {
                 /** Only files without this tag (Sweep). */
                 withoutTagId?: number | null,
             ) => Promise<import("./types").DbFile | null>;
-            /** The next files to compare (`include`: with this one, if it fits;
+            /** The next files to compare (`include`: with these, if they fit;
              *  `pin`: with this one, whatever the filters say). */
             getSet: (
                 from: PoolFilter,
                 size: number,
                 options: PickOptions,
-                include: number | null,
+                include: number[],
                 pin: number | null,
             ) => Promise<DbFile[] | null>;
             /** Keeps the files that still fit in their places, filling the rest (null: a place to fill). */
@@ -287,10 +287,11 @@ declare global {
                 fixed: number[],
                 unsettled: boolean,
             ) => Promise<DbFile[] | null>;
-            /** Where these files would be with some dropped (nothing is saved). */
+            /** Where `show` would be with some of these files dropped (nothing is saved). */
             previewDrops: (
                 ids: number[],
                 dropped: number[],
+                show: number[],
             ) => Promise<{ total: number; places: import("./src/shared/types/types").RankPlace[] }>;
             /** A pick, best first. Returns the files as they are now, in that order. */
             recordPick: (order: number[]) => Promise<DbFile[] | null>;
