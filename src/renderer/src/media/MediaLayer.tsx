@@ -687,8 +687,8 @@ function LayerPlayer({
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [departTo != null, box]);
-    // Sliding in / pushed out. (Only `transform`: a pick's loser is shrunk
-    // and greyed by `scale` and `filter`, which go along with it.)
+    // Sliding in / pushed out. (Only `transform`: a pick's loser is greyed
+    // and blurred by `filter`, which goes along with it.)
     const from = slide?.from;
     const going = slide?.going;
     useLayoutEffect(() => {

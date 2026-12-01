@@ -368,3 +368,6 @@ Tick each box as you go. Note anything odd next to the item.
     pulling in to a spike as it settles, on every pick
 [ ] (Instead of that shape:) a plain block, always as wide; long when unsure,
     a small tick once settled, fainter if never compared
+[ ] (Latest:) all new pictures come in from the bottom; the loser goes grey
+    and blurred, not past its own edges, no shrink; a losing video pauses,
+    and plays again if undone; marks fade in with the push

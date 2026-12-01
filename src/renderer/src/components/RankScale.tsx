@@ -10,7 +10,6 @@ import { makeLens, mix, placeOn, posOf, rulerMarks, type Lens, type Pos } from "
 
 /** A refit moving a file a little while its pair is up. */
 const DRIFT_MS = 400;
-const APPEAR_MS = 140;
 
 /** What's on the scale: kept outside the drawing, which is taken out and put
  *  back when it's lifted above a file view's flight. */
@@ -23,6 +22,8 @@ export class ScaleState {
     start = 0;
     ms = 0;
     shownAt = 0;
+    /** A new pair's marks fade in over this, as its pictures come in. */
+    appearMs = 0;
     /** Where files were last seen (an undone pick glides back from there). */
     last = new Map<number, Pos>();
     /** The next change is a pick's (it takes the transition's time). */
@@ -36,7 +37,7 @@ export class ScaleState {
     }
     get moving(): boolean {
         const t = performance.now();
-        return t - this.start < this.ms || t - this.shownAt < APPEAR_MS;
+        return t - this.start < this.ms || t - this.shownAt < this.appearMs;
     }
     show(ids: [number, number], total: number, places: Pos[], glideFrom: Pos[] | null, ms: number): void {
         const same = this.ids?.[0] === ids[0] && this.ids?.[1] === ids[1];
@@ -82,11 +83,13 @@ export function useRankScale(
     pair: [DbFile, DbFile] | null,
     on: boolean,
     glideMs: number,
+    appearMs: number,
     undone: React.MutableRefObject<boolean>,
 ): ScaleState {
     const [state] = useState(() => new ScaleState());
     const a = pair?.[0].id;
     const b = pair?.[1].id;
+    state.appearMs = appearMs;
     const glide = useRef(glideMs);
     glide.current = glideMs;
     const seq = useRef(0);
@@ -178,7 +181,7 @@ export function RankScale({ state }: { state: ScaleState }): JSX.Element {
             line(HALF, 0, HALF, h, "rgba(255,255,255,0.35)");
             for (const y of [PAD, h - PAD]) line(HALF - 5, y, HALF + 5, y, "rgba(255,255,255,0.45)");
 
-            const appear = Math.min(1, (performance.now() - state.shownAt) / APPEAR_MS);
+            const appear = state.appearMs > 0 ? Math.min(1, (performance.now() - state.shownAt) / state.appearMs) : 1;
             state.now().forEach((p, i) => {
                 const dir = i === 0 ? -1 : 1;
                 const y = yOf(p.rank);

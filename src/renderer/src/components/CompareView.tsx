@@ -33,7 +33,7 @@ import SingleFileView from "./SingleFileView";
 import { useSettings } from "@renderer/contexts/SettingsContext";
 import { useStatus } from "@renderer/contexts/StatusContext";
 import { usePlacement, PLACEMENT_GIVE_UP, PLACEMENT_MATCHES } from "@renderer/contexts/PlacementContext";
-import { INSPECT_MS, INSPECT_OUT_MS, shownVideo } from "@renderer/lib/inspect";
+import { INSPECT_MS, INSPECT_OUT_MS, pictureRect, shownVideo } from "@renderer/lib/inspect";
 
 async function preloadFile(rootPath: string, file: DbFile): Promise<void> {
     if (file.media_type === "video") return;
@@ -48,6 +48,7 @@ const PICK_LOCKOUT_MS = 175;
 /** The transition setting is the whole of it: this share for the loser going
  *  grey while the ticks glide, the rest for the next pair coming in. */
 const SHOW_SHARE = 0.7;
+const LOSE_BLUR = 10;
 
 // The info bar slides in when the cursor is within this many px of a card's top.
 
@@ -723,10 +724,10 @@ export default function CompareView({
     };
 
     // ── Showing a pick ──────────────────────────────────────────────────────
-    // The loser goes grey and shrinks a little while the ticks glide; the
+    // The loser goes grey and blurred (a video stops) while the ticks glide; the
     // winner stays as it is, until the next pair pushes both out. Any key cuts it short (see below).
     const undoneRef = useRef(false);
-    const scale = useRankScale(pair, compareInfo && showLibraryRank, compareTransition * SHOW_SHARE, undoneRef);
+    const scale = useRankScale(pair, compareInfo && showLibraryRank, compareTransition * SHOW_SHARE, compareTransition * (1 - SHOW_SHARE), undoneRef);
     const [losing, setLosing] = useState<Side | null>(null);
     const cutRef = useRef<(() => void) | null>(null);
     /** 1 / 3 pressed meanwhile: the focus for the next pair. */
@@ -734,31 +735,31 @@ export default function CompareView({
     /** The look is on the loser's own player, not its spot: the player stays
      *  up over the spot until the next file is there, and would flash back
      *  to normal. It's put right only if its file is still in the pair. */
-    const faded = useRef<{ fileId: number; anim: Animation }[]>([]);
+    const faded = useRef<{ fileId: number; anim: Animation; stopped: HTMLVideoElement | null }[]>([]);
     useLayoutEffect(() => {
-        faded.current = faded.current.filter(({ fileId, anim }) => {
+        faded.current = faded.current.filter(({ fileId, anim, stopped }) => {
             if (!pair?.some((f) => f.id === fileId)) return true;
             anim.cancel();
+            stopped?.play().catch(() => {});
             return false;
         });
         while (faded.current.length > 4) faded.current.shift();
     }, [pair]);
-    // The next pair: each file slides in from the top or the bottom, as its
-    // score is above or below this round's winner's. Only the pair a pick
-    // leads to; read as it's drawn, then done with.
-    const enterRef = useRef<{ score: number; ms: number; before: number[] } | null>(null);
+    // The next pair's new files slide in from the bottom. Only the pair a
+    // pick leads to; read as it's drawn, then done with.
+    const enterRef = useRef<{ ms: number; before: number[] } | null>(null);
     const enterOf = (f: DbFile): { from: "top" | "bottom"; ms: number } | null => {
         const e = enterRef.current;
         if (!e || e.before.includes(f.id)) return null;
-        return { from: f.elo_score >= e.score ? "top" : "bottom", ms: e.ms };
+        return { from: "bottom", ms: e.ms };
     };
     useEffect(() => {
         enterRef.current = null;
     }, [pair]);
-    const enterNext = (winner: DbFile): void => {
+    const enterNext = (): void => {
         const ms = activeRef.current ? transitionMs.current * (1 - SHOW_SHARE) : 0;
         enterRef.current =
-            ms > 0 && pairRef.current ? { score: winner.elo_score, ms, before: pairRef.current.map((f) => f.id) } : null;
+            ms > 0 && pairRef.current ? { ms, before: pairRef.current.map((f) => f.id) } : null;
     };
     const activeRef = useRef(active);
     activeRef.current = active;
@@ -770,14 +771,22 @@ export default function CompareView({
         focusNext.current = null;
         setLosing(loserSide);
         if (el) {
+            // Clipped to the picture: the blur would spill over its edges.
+            const box = el.getBoundingClientRect();
+            const pic = pictureRect(el) ?? box;
+            const px = (n: number): string => `${Math.max(0, n)}px`;
+            const clipPath = `inset(${px(pic.top - box.top)} ${px(box.right - pic.right)} ${px(box.bottom - pic.bottom)} ${px(pic.left - box.left)})`;
+            const video = shownVideo(el);
+            const stopped = video && !video.paused ? video : null;
+            stopped?.pause();
             const anim = el.animate(
                 [
-                    { filter: "grayscale(0) brightness(1)", scale: "1" },
-                    { filter: "grayscale(0.9) brightness(0.6)", scale: "0.97" },
+                    { filter: "grayscale(0) brightness(1) blur(0px)", clipPath },
+                    { filter: `grayscale(0.9) brightness(0.6) blur(${LOSE_BLUR}px)`, clipPath },
                 ],
                 { duration: ms, easing: "ease-out", fill: "forwards" },
             );
-            faded.current.push({ fileId: loser.id, anim });
+            faded.current.push({ fileId: loser.id, anim, stopped });
         }
         return new Promise((resolve) => {
             const done = (): void => {
@@ -869,7 +878,7 @@ export default function CompareView({
                 }
                 if (res) {
                     await showPick(loserSide);
-                    enterNext(res.winner);
+                    enterNext();
                 }
                 if (!(await playReplay(pair, winner.id))) await loadPair(null);
                 setFocus(focusNext.current ?? winnerSide);
@@ -908,7 +917,7 @@ export default function CompareView({
 
             if (res) {
                 await showPick(loserSide);
-                enterNext(res.winner);
+                enterNext();
             }
             if (!(res && (await playReplay(pair, winner.id)))) await loadPair(nextKing);
             setFocus(focusNext.current ?? winnerSide);
