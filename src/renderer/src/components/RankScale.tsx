@@ -187,24 +187,25 @@ export function RankScale({ state }: { state: ScaleState }): JSX.Element {
                 const down = Math.max(SPIKE, yOf(p.hi) - y);
                 const sharp = Math.pow(SPIKE / ((up + down) / 2), 0.42);
                 const peak = 2.4 + (6.6 + 8 * sharp) * p.tick;
-                // Drawn to a point at its rank, thin either side of it
-                // (thinner than it's really unsure: easier to read). Never
-                // compared: no rank, no point, just the swelling.
-                const bend = 12 - 10.6 * sharp;
-                const out = (t: number): number =>
-                    HALF +
-                    dir *
-                        (2.4 * (1 - p.tick) * Math.pow(Math.cos((Math.PI * t) / 2), 2) +
-                            (peak - 2.4 * (1 - p.tick)) * Math.pow(1 - t, bend));
+                // A narrow bump with a rounded tip at its rank (narrower than
+                // it's really unsure: easier to read), a round-ended needle
+                // once sharp. Never compared: no rank, just the swelling.
+                const needle = sharp * sharp;
+                const out = (t: number): number => {
+                    const round = Math.cos((Math.PI * t) / 2);
+                    const bump = Math.exp(-((t * 5.5) ** 2)) * (1 - needle) + Math.pow(round, 0.6) * needle;
+                    const flat = 2.4 * (1 - p.tick);
+                    return HALF + dir * (flat * round ** 2 + (peak - flat) * bump);
+                };
                 const edge: [number, number][] = [];
                 for (let k = -40; k <= 40; k++) {
-                    const t = (k / 40) ** 2; // (closer together near the point)
+                    const t = (k / 40) ** 2; // (closer together near the tip)
                     edge.push([t === 1 ? HALF : out(t), y + t * (k < 0 ? -up : down)]);
                 }
                 // Outlined where it stands out from the line.
                 ctx.beginPath();
                 edge.filter(([x]) => Math.abs(x - HALF) > 1).forEach(([x, ey]) => ctx.lineTo(x, ey));
-                ctx.lineJoin = "miter";
+                ctx.lineJoin = "round";
                 ctx.lineWidth = 1.5;
                 ctx.strokeStyle = "rgba(0,0,0,0.5)";
                 ctx.stroke();
