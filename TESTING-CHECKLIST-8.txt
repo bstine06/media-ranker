@@ -364,3 +364,5 @@ Tick each box as you go. Note anything odd next to the item.
     and "Placing" label beside them
 [ ] The scale runs the full height; #1 and last: tick clear of the focus
     line, numbers not cut off
+[ ] Tick and band are one white shape: a long thin swelling when unsure,
+    pulling in to a spike as it settles, on every pick

@@ -3,9 +3,10 @@ import type { DbFile } from "@renderer/shared/types/types";
 import { makeLens, mix, placeOn, posOf, rulerMarks, type Lens, type Pos } from "@renderer/lib/rankScale";
 
 // Compare's scale, on the line between the two sides (lib/rankScale): each
-// file's tick on its own side, with its number, and a band as wide as its
-// place is unsure. On a pick the ticks glide to their new places; the lens
-// holds still meanwhile and is made anew for the next pair.
+// file's mark on its own side, with its number: a swelling of the line where
+// it could be, sharpening to a spike as it settles. On a pick they glide to
+// their new places; the lens holds still meanwhile and is made anew for the
+// next pair.
 
 /** A refit moving a file a little while its pair is up. */
 const DRIFT_MS = 400;
@@ -126,6 +127,8 @@ const HALF = 90;
  *  there moves in so it isn't cut off.) */
 const PAD = 5;
 const LABEL_ROOM = 12;
+/** Half a settled file's spike at its base, px. */
+const SPIKE = 1.8;
 
 export function RankScale({ state }: { state: ScaleState }): JSX.Element {
     const ref = useRef<HTMLCanvasElement>(null);
@@ -177,38 +180,41 @@ export function RankScale({ state }: { state: ScaleState }): JSX.Element {
                 const dir = i === 0 ? -1 : 1;
                 const y = yOf(p.rank);
                 ctx.globalAlpha = appear;
-                // The band: where it could plausibly be.
-                if (p.unsure > 0.01) {
-                    const top = yOf(p.lo);
-                    const bottom = Math.max(top + 2, yOf(p.hi));
-                    const peak = Math.max(0.05, Math.min(0.95, (y - top) / (bottom - top)));
-                    // (On a dark one of its own: bright pictures would swallow it.)
-                    const under = ctx.createLinearGradient(0, top, 0, bottom);
-                    under.addColorStop(0, "rgba(0,0,0,0)");
-                    under.addColorStop(0.15, "rgba(0,0,0,0.4)");
-                    under.addColorStop(0.85, "rgba(0,0,0,0.4)");
-                    under.addColorStop(1, "rgba(0,0,0,0)");
-                    const g = ctx.createLinearGradient(0, top, 0, bottom);
-                    g.addColorStop(0, "rgba(255,255,255,0)");
-                    g.addColorStop(peak, "rgba(255,255,255,0.6)");
-                    g.addColorStop(1, "rgba(255,255,255,0)");
-                    ctx.globalAlpha = appear * p.unsure;
-                    ctx.fillStyle = under;
-                    ctx.fillRect(dir < 0 ? HALF - 6 : HALF + 1, top, 5, bottom - top);
-                    ctx.fillStyle = g;
-                    ctx.fillRect(dir < 0 ? HALF - 5 : HALF + 2, top, 3, bottom - top);
-                    ctx.globalAlpha = appear;
+                // One shape: the line swells where the file could be, most
+                // where it likeliest is. The surer, the shorter and further
+                // out, down to a spike (settled).
+                const up = Math.max(SPIKE, y - yOf(p.lo));
+                const down = Math.max(SPIKE, yOf(p.hi) - y);
+                const sharp = Math.pow(SPIKE / ((up + down) / 2), 0.42);
+                const peak = 2.4 + (0.6 + 13 * sharp) * p.tick;
+                // Rounded shoulders while wide, a blunt tip once sharp.
+                const bend = 2.2 - 1.6 * sharp * sharp;
+                const out = (t: number): number => HALF + dir * peak * Math.pow(Math.cos((Math.PI * t) / 2), bend);
+                const edge: [number, number][] = [];
+                for (let k = -40; k <= 40; k++) {
+                    const t = Math.abs(k) / 40;
+                    edge.push([k === -40 || k === 40 ? HALF : out(t), y + t * (k < 0 ? -up : down)]);
                 }
+                // Outlined where it stands out from the line.
+                ctx.beginPath();
+                edge.filter(([x]) => Math.abs(x - HALF) > 1).forEach(([x, ey]) => ctx.lineTo(x, ey));
+                ctx.lineJoin = "round";
+                ctx.lineWidth = 2;
+                ctx.strokeStyle = "rgba(0,0,0,0.5)";
+                ctx.stroke();
+                ctx.beginPath();
+                edge.forEach(([x, ey]) => ctx.lineTo(x, ey));
+                ctx.closePath();
+                ctx.fillStyle = "#fff";
+                ctx.fill();
                 if (p.tick > 0.01) {
                     ctx.globalAlpha = appear * p.tick;
-                    line(HALF, y, HALF + dir * 16, y, "rgba(0,0,0,0.5)", 4);
-                    line(HALF, y, HALF + dir * 16, y, "#fff", 2);
                     const text = `${p.unsure > 0.5 ? "~" : ""}#${Math.max(1, Math.round(p.rank)).toLocaleString()}`;
                     ctx.font = "500 11px ui-sans-serif, system-ui, -apple-system, sans-serif";
                     ctx.textBaseline = "middle";
                     ctx.textAlign = dir < 0 ? "right" : "left";
                     const w = ctx.measureText(text).width + 14;
-                    const x = HALF + dir * 20;
+                    const x = HALF + dir * (peak + 4);
                     const ly = Math.max(LABEL_ROOM, Math.min(h - LABEL_ROOM, y));
                     ctx.fillStyle = "rgba(0,0,0,0.6)";
                     ctx.beginPath();
