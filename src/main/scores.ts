@@ -431,6 +431,9 @@ const BREAK_MS = 2 * 60_000;
 const PACE_PICKS = 600;
 /** And by size (2 or 3) from further back, as one size may be rare lately. */
 const SIZE_PICKS = 4000;
+/** When the app opened: the session pace counts picks since then, in the
+ *  comparisons table's own format (UTC, "YYYY-MM-DD HH:MM:SS"). */
+const SESSION_START = new Date().toISOString().slice(0, 19).replace("T", " ");
 
 export interface SettleRow {
     files: number;
@@ -449,6 +452,9 @@ export interface SettleStats {
     pace: Pace | null;
     /** The same, from picks of 2 files only, and of 3. */
     bySize: { 2: Pace | null; 3: Pace | null };
+    /** The same two, from picks since the app opened only. */
+    session: Pace | null;
+    sessionBySize: { 2: Pace | null; 3: Pace | null };
 }
 export interface Pace {
     filePicks: number;
@@ -498,8 +504,13 @@ export function getSettleStats(): SettleStats {
     return {
         ...out,
         total: files.length,
-        pace: pace(db, unsettled, PACE_PICKS),
-        bySize: { 2: pace(db, unsettled, SIZE_PICKS, 2), 3: pace(db, unsettled, SIZE_PICKS, 3) },
+        pace: pace(db, unsettled, { limit: PACE_PICKS }),
+        bySize: { 2: pace(db, unsettled, { limit: SIZE_PICKS }, 2), 3: pace(db, unsettled, { limit: SIZE_PICKS }, 3) },
+        session: pace(db, unsettled, { since: SESSION_START }),
+        sessionBySize: {
+            2: pace(db, unsettled, { since: SESSION_START }, 2),
+            3: pace(db, unsettled, { since: SESSION_START }, 3),
+        },
     };
 }
 
@@ -507,18 +518,21 @@ export function getSettleStats(): SettleStats {
  *  for (a pair 1, a three log2(3) / 2). */
 const sizeOf = (count: number): 2 | 3 => (count > 0.99 ? 2 : 3);
 
-/** From the latest picks' times: breaks left out. `size`: only picks of
- *  that many files (the time before each pick goes to that pick). */
+/** From picks' times: breaks left out. `limit`: the latest this many;
+ *  `since`: those made since then. `size`: only picks of that many files
+ *  (the time before each pick goes to that pick). */
 function pace(
     db: Database.Database,
     unsettled: Set<number>,
-    limit: number,
+    from: { limit: number } | { since: string },
     size?: 2 | 3,
 ): SettleStats["pace"] {
-    const rows = db
-        .prepare(`SELECT winner_id AS w, loser_id AS l, weight AS c, timestamp AS t FROM comparisons ORDER BY id DESC LIMIT ?`)
-        .all(limit) as { w: number; l: number; c: number; t: string }[];
-    rows.reverse();
+    const cols = `SELECT winner_id AS w, loser_id AS l, weight AS c, timestamp AS t FROM comparisons`;
+    const rows = (
+        "limit" in from
+            ? db.prepare(`${cols} ORDER BY id DESC LIMIT ?`).all(from.limit).reverse()
+            : db.prepare(`${cols} WHERE timestamp >= ? ORDER BY id`).all(from.since)
+    ) as { w: number; l: number; c: number; t: string }[];
     let ms = 0;
     let filePicks = 0;
     let presses = 0;

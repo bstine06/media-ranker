@@ -54,6 +54,10 @@ export default function StatsView({ active }: { active: boolean }): JSX.Element 
     // Picks (presses) for what the files need: a three feeds several files.
     const perPress = pace && pace.presses > 0 ? pace.filePicks / pace.presses : null;
     const time = (r: SettleRow): string => (pace && pace.filePicks > 0 ? duration(r.picksLeft / pace.filePicks) : "—");
+    // The same at this session's pace (since the app opened).
+    const session = stats?.session ?? null;
+    const sessionTime = (r: SettleRow): string =>
+        session && session.filePicks > 0 ? duration(r.picksLeft / session.filePicks) : "—";
     const presses = (r: SettleRow): string => (perPress ? count(Math.ceil(r.picksLeft / perPress)) : "—");
     const left: SettleRow | null = stats
         ? {
@@ -81,7 +85,8 @@ export default function StatsView({ active }: { active: boolean }): JSX.Element 
                                     <th className="py-2 pr-4 font-normal" />
                                     <th className="py-2 pr-4 text-right font-normal">Files</th>
                                     <th className="py-2 pr-4 text-right font-normal">Picks to go</th>
-                                    <th className="py-2 text-right font-normal">Time to settle them</th>
+                                    <th className="py-2 pr-4 text-right font-normal">Time to settle them</th>
+                                    <th className="py-2 text-right font-normal">This session</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -98,8 +103,11 @@ export default function StatsView({ active }: { active: boolean }): JSX.Element 
                                             <td className="py-3 pr-4 text-right tabular-nums text-neutral-400">
                                                 {done || r.files === 0 ? "" : presses(r)}
                                             </td>
-                                            <td className="py-3 text-right tabular-nums text-neutral-400">
+                                            <td className="py-3 pr-4 text-right tabular-nums text-neutral-400">
                                                 {done ? "done" : r.files === 0 ? "" : time(r)}
+                                            </td>
+                                            <td className="py-3 text-right tabular-nums text-neutral-400">
+                                                {done || r.files === 0 ? "" : sessionTime(r)}
                                             </td>
                                         </tr>
                                     );
@@ -110,8 +118,11 @@ export default function StatsView({ active }: { active: boolean }): JSX.Element 
                                     <td className="py-3 pr-4 font-medium">To a settled ranking</td>
                                     <td className="py-3 pr-4 text-right tabular-nums">{count(left.files)}</td>
                                     <td className="py-3 pr-4 text-right tabular-nums">{left.files ? presses(left) : ""}</td>
-                                    <td className="py-3 text-right font-medium tabular-nums">
+                                    <td className="py-3 pr-4 text-right font-medium tabular-nums">
                                         {left.files === 0 ? "done" : time(left)}
+                                    </td>
+                                    <td className="py-3 text-right font-medium tabular-nums">
+                                        {left.files === 0 ? "" : sessionTime(left)}
                                     </td>
                                 </tr>
                             </tfoot>
@@ -121,6 +132,11 @@ export default function StatsView({ active }: { active: boolean }): JSX.Element 
                             {pace
                                 ? `Estimates at the recent pace: ${pace.presses.toFixed(1)} picks a minute, from the last ${duration(pace.minutes)} of picking (breaks left out).`
                                 : "Times show once there are a few minutes of picks to go by."}
+                        </p>
+                        <p className="mt-1 text-xs text-neutral-500">
+                            {session
+                                ? `This session: ${session.presses.toFixed(1)} picks a minute, from ${duration(session.minutes)} of picking since the app opened.`
+                                : "This session's times show after about 20 picks and a minute of picking."}
                         </p>
                     </div>
                 )}
@@ -138,9 +154,9 @@ export default function StatsView({ active }: { active: boolean }): JSX.Element 
  *  pace, from the picks made that way. */
 function SizeRace({ stats, left }: { stats: SettleStats; left: SettleRow }): JSX.Element | null {
     if (left.files === 0) return null;
-    const sizes: { size: 2 | 3; name: string; pace: Pace | null }[] = [
-        { size: 2, name: "Pairs", pace: stats.bySize[2] },
-        { size: 3, name: "Threes", pace: stats.bySize[3] },
+    const sizes: { size: 2 | 3; name: string; pace: Pace | null; session: Pace | null }[] = [
+        { size: 2, name: "Pairs", pace: stats.bySize[2], session: stats.sessionBySize[2] },
+        { size: 3, name: "Threes", pace: stats.bySize[3], session: stats.sessionBySize[3] },
     ];
     const minutesOf = (p: Pace | null): number | null => (p && p.filePicks > 0 ? left.picksLeft / p.filePicks : null);
     const times = sizes.map((x) => minutesOf(x.pace));
@@ -148,8 +164,9 @@ function SizeRace({ stats, left }: { stats: SettleStats; left: SettleRow }): JSX
     const best = known.length === 2 ? Math.min(...known) : null;
     return (
         <div className="mt-6 grid grid-cols-2 gap-3">
-            {sizes.map(({ size, name, pace }, i) => {
+            {sizes.map(({ size, name, pace, session }, i) => {
                 const t = times[i];
+                const st = minutesOf(session);
                 const faster = best !== null && t === best;
                 return (
                     <div
@@ -171,6 +188,16 @@ function SizeRace({ stats, left }: { stats: SettleStats; left: SettleRow }): JSX
                         ) : (
                             <div className="mt-1 text-xs text-neutral-500">Not enough picks this way yet.</div>
                         )}
+                        <div className="mt-2 border-t border-neutral-800 pt-2 text-xs text-neutral-500">
+                            {session && st !== null ? (
+                                <>
+                                    This session: <span className="tabular-nums text-neutral-300">{duration(st)}</span>{" "}
+                                    · {session.presses.toFixed(1)} picks a minute
+                                </>
+                            ) : (
+                                "This session: not enough picks this way yet."
+                            )}
+                        </div>
                     </div>
                 );
             })}

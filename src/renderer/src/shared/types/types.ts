@@ -355,6 +355,9 @@ export interface SettleStats {
     pace: Pace | null;
     /** The same, from picks of 2 files only, and of 3. */
     bySize: { 2: Pace | null; 3: Pace | null };
+    /** The same two, from picks since the app opened only. */
+    session: Pace | null;
+    sessionBySize: { 2: Pace | null; 3: Pace | null };
 }
 export interface Pace {
     /** Close picks' worth going to files not settled yet, per minute. */
