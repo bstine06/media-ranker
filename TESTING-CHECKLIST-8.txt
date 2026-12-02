@@ -515,3 +515,41 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] Collections table: files, settled, in the top 10%, average score, median
     rank. Clicking a header sorts by it, clicking again flips it; on median
     rank ↓ puts the best first
+
+
+27. STATS: THIS SESSION'S PACE (restart the app first)
+[ ] Right after opening: the "This session" column shows "—" and the note
+    says times show after about 20 picks and a minute of picking
+[ ] Do a few minutes of Compare, come back: the column fills in, and the
+    note gives this session's picks a minute
+[ ] Pairs and Threes boxes each have a "This session" line under them
+[ ] Pick faster than usual for a bit: the session times drop, the long ones
+    barely move
+
+
+28. MODEL VIEW: DOWNLOAD + INDEXING (new sidebar button, under Stats)
+[ ] Model view explains it and shows "Download (1.5 GB)"
+[ ] Download: progress in the view and in the sidebar status row
+    ("Downloading Model · N%"); Cancel stops it
+[ ] After it finishes: "N of M files read" climbs; the sidebar row says
+    "Indexing for Model · N of M" with a thin bar; clicking it opens Model
+[ ] Open Sweep: the sidebar row says "paused"; leave Sweep: it carries on
+[ ] Pause / Resume work; Go faster reads quicker (the app may feel slower)
+[ ] Unplug a laptop: "Paused: on battery"; plug in: it carries on
+[ ] When done: "All files read", the sidebar row goes away. Add a file to
+    the library: within about 20 s it gets read
+[ ] Quit mid-way and reopen: it carries on from where it was
+[ ] Remove the model…: asks first, then the view goes back to Download
+[ ] Nothing else in the app behaves differently
+    (Replaces the battery line above, 2026-12-02:)
+[ ] On battery it keeps reading: amber "!" on the sidebar line (hover:
+    drains the battery faster) and an amber note in Model; plug in and
+    both go away
+
+
+29. MODEL: WHAT IT CAN SEE (after the library is read)
+[ ] Model view, under the progress: "What it can see", a row per tag with
+    any answers: answers (N yes · N no), result, % right (hover explains)
+[ ] Tags with fewer than 5 yes or 5 no: "Needs more answers · N more yes"
+[ ] Clearly visual tags with plenty of answers: "Can see it", near the top
+[ ] Give a tag more answers in Pass, come back: its row updates

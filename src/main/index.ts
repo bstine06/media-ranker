@@ -252,7 +252,12 @@ function openLibraryDb(root: string): void {
     if (hasHeldFiles(root)) void flushHolding(root);
     onScoresRefitted(() => ranksChanged(undefined));
     picksChanged();
-    modelOpenLibrary(root);
+    // The Model is optional: whatever goes wrong there, the library opens.
+    try {
+        modelOpenLibrary(root);
+    } catch (err) {
+        console.error("Model: couldn't open this library's fingerprints:", err);
+    }
 }
 
 export const pendingAppRenames = new Set<string>();
@@ -355,7 +360,11 @@ function registerIpcHandlers(): void {
 
         if (win) watchFolder(folderPath, win);
         // New or changed files since last time: the Model reads them.
-        modelLibraryChanged();
+        try {
+            modelLibraryChanged();
+        } catch (err) {
+            console.error("Model:", err);
+        }
 
         return result;
     });

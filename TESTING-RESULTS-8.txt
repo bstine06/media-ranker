@@ -134,3 +134,24 @@ FOUND
 [y] Three: Space picks the best (2 picks recorded), the other two blur,
     the next three come in; the focus stays in its place
 [y] One ⌘Z brings the set back, ⇧⌘Z moves on
+
+
+28. MODEL (2026-12-02, headless: the Model code run without the app's
+    window, on a scratch copy of the test library, download into scratch)
+[y] Download 1.5 GB in ~40 s, checksums pass; Cancel stops it and leaves
+    no half-written file
+[y] On battery: pauses ("battery"); plugged in: runs
+[y] 30 files read in ~20 s, 180 fingerprints, none failed
+[y] Sweep open: stops; closed: carries on. Pause / Resume. Go faster
+[y] Restart: picks up where it was (nothing read twice)
+[y] A turned file and a new file: both read within 20 s
+[y] Remove: model and fingerprints gone, back to Download
+[ ] NOT checked: the Model view and sidebar line on screen (needs the app)
+
+29. MODEL: WHAT IT CAN SEE (headless, scratch copy with clean folder tags)
+[y] snowboarding 9 yes / 20 no: Can see it, 99%
+[y] landscape 11 / 16: Can see it, 99%
+[y] random (meaningless) 14 / 16: Needs more answers, 32% (not "can see")
+[y] skateboarding 4 / 13, ocean 4 / 10: Needs more answers (1 more yes)
+[y] 5 tags learned in 3 s
+[ ] NOT checked on screen
