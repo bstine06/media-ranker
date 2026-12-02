@@ -26,6 +26,9 @@
 import Database from "better-sqlite3";
 import * as ort from "onnxruntime-node";
 import { loadTokenizer } from "./siglipTokenizer";
+import { spawn } from "child_process";
+import { ffmpegBin } from "./imageConvert";
+import { filters, photoPixels, type Shown } from "./modelFrames";
 
 const DIM = 768;
 /** Frames of a no file used (spread over it): more add little. */
@@ -81,9 +84,11 @@ interface RankMsg {
 const FEW = 3;
 
 const port = process.parentPort;
-port.on("message", (e: { data: LearnMsg | RankMsg }) => {
+port.on("message", (e: { data: LearnMsg | RankMsg | SimilarMsg | DupMsg }) => {
     if (e.data.type === "learn") learnAll(e.data);
     else if (e.data.type === "rank") rank(e.data);
+    else if (e.data.type === "similar") similar(e.data);
+    else if (e.data.type === "duplicates") void duplicates(e.data);
 });
 
 /** The library's embeddings, read as needed. */
@@ -384,4 +389,270 @@ async function embedText(msg: RankMsg): Promise<Float32Array> {
     for (let i = 0; i < DIM; i++) s += v[i] * v[i];
     s = Math.sqrt(s) || 1;
     return Float32Array.from(v.slice(0, DIM), (x) => x / s);
+}
+
+// ── Find similar ──
+// In:  { type: "similar", indexPath, model, fileId, candidates (null: every
+//        file it has read) }
+// Out: { type: "ranked", order, moments, error? }: the file itself first,
+//      then most alike first (files not read yet after, as given); for a
+//      video, the moment most like the file.
+
+interface SimilarMsg {
+    type: "similar";
+    indexPath: string;
+    model: string;
+    fileId: number;
+    candidates: number[] | null;
+}
+/** Frames compared per file (spread through it). */
+const LIKE_FRAMES = 16;
+
+function similar(msg: SimilarMsg): void {
+    let ix: ReturnType<typeof openIndex>;
+    try {
+        ix = openIndex(msg.indexPath, msg.model);
+    } catch (err) {
+        port.postMessage({ type: "ranked", order: msg.candidates ?? [], moments: {}, error: String(err) });
+        return;
+    }
+    const all = msg.candidates ?? [...ix.ok];
+    if (!ix.ok.has(msg.fileId)) {
+        ix.db.close();
+        port.postMessage({ type: "ranked", order: all, moments: {}, error: "The Model hasn't read this file yet" });
+        return;
+    }
+    const q = spread(ix.bagOf(msg.fileId).frames, LIKE_FRAMES);
+    const scored: { id: number; s: number }[] = [];
+    const unread: number[] = [];
+    const moments: Record<number, number> = {};
+    for (const id of all) {
+        if (id === msg.fileId) continue;
+        if (!ix.ok.has(id)) {
+            unread.push(id);
+            continue;
+        }
+        const bag = ix.bagOf(id);
+        const picks = spreadIndex(bag.frames.length, LIKE_FRAMES);
+        // How much of each is in the other, both ways.
+        const toQ = new Float32Array(q.length).fill(-1);
+        let fromC = 0;
+        let bestFrame = -1;
+        let bestS = -Infinity;
+        for (const k of picks) {
+            let m = -1;
+            q.forEach((v, j) => {
+                const d = dot(v, bag.frames[k]);
+                if (d > m) m = d;
+                if (d > toQ[j]) toQ[j] = d;
+            });
+            fromC += m;
+            if (m > bestS) {
+                bestS = m;
+                bestFrame = k;
+            }
+        }
+        let toSum = 0;
+        for (const d of toQ) toSum += d;
+        scored.push({ id, s: (fromC / picks.length + toSum / q.length) / 2 });
+        if (bestFrame >= 0) moments[id] = bag.times[bestFrame];
+    }
+    ix.db.close();
+    scored.sort((a, b) => b.s - a.s);
+    const self = all.includes(msg.fileId) ? [msg.fileId] : [];
+    port.postMessage({ type: "ranked", order: [...self, ...scored.map((x) => x.id), ...unread], moments });
+}
+
+function spreadIndex(n: number, k: number): number[] {
+    if (n <= k) return Array.from({ length: n }, (_, i) => i);
+    return Array.from({ length: k }, (_, i) => Math.floor(((i + 0.5) * n) / k));
+}
+
+// ── Duplicates ──
+// Near-copies: the same photo resized, re-saved or a little cropped; the
+// same video re-encoded, resized or trimmed. The embeddings find the pairs
+// worth a look; videos are then checked frame by frame on the pixels
+// (a clip filmed at the same spot looks alike to the Model, but isn't a copy).
+// In:  { type: "duplicates", indexPath, model, files: [{ id, kind, abs,
+//        rotation, crop }] }
+// Out: { type: "dup-progress", done, total }…
+//      { type: "dup-done", groups: number[][], lengths: { id: seconds } }
+
+interface DupFile extends Shown {
+    id: number;
+    kind: "photo" | "gif" | "video";
+}
+interface DupMsg {
+    type: "duplicates";
+    indexPath: string;
+    model: string;
+    files: DupFile[];
+}
+/** Embeddings this alike (averaged over the file) are worth a closer look. */
+const DUP_LOOK = 0.9;
+/** Photos this alike are near-copies without more checks. */
+const DUP_PHOTO = 0.94;
+/** Pixel fingerprints this close (of 64 bits) are the same picture. */
+const DUP_BITS = 10;
+/** A video is a copy when this share of the shorter one's frames are in
+ *  the longer one. */
+const DUP_SHARE = 0.6;
+
+async function duplicates(msg: DupMsg): Promise<void> {
+    let ix: ReturnType<typeof openIndex>;
+    try {
+        ix = openIndex(msg.indexPath, msg.model);
+    } catch (err) {
+        port.postMessage({ type: "dup-done", groups: [], lengths: {}, error: String(err) });
+        return;
+    }
+    const files = msg.files.filter((f) => ix.ok.has(f.id));
+    const byId = new Map(files.map((f) => [f.id, f]));
+    // Each file's average embedding.
+    const means = new Map<number, Float32Array>();
+    for (const f of files) {
+        const m = new Float32Array(DIM);
+        const frames = ix.bagOf(f.id).frames;
+        for (const v of frames) for (let i = 0; i < DIM; i++) m[i] += v[i];
+        let s = 0;
+        for (let i = 0; i < DIM; i++) s += m[i] * m[i];
+        s = Math.sqrt(s) || 1;
+        for (let i = 0; i < DIM; i++) m[i] /= s;
+        means.set(f.id, m);
+    }
+    ix.db.close();
+
+    // Pairs worth a look: random-hyperplane buckets (alike files share one
+    // in at least one table), then the real comparison.
+    const TABLES = 24;
+    const BITS = 10;
+    let seed = 12345;
+    const rand = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) * 2 - 1;
+    const planes = Array.from({ length: TABLES * BITS }, () => Float32Array.from({ length: DIM }, rand));
+    const motion = (f: DupFile) => f.kind !== "photo";
+    const seen = new Set<string>();
+    const pairs: [number, number, number][] = [];
+    for (let t = 0; t < TABLES; t++) {
+        const buckets = new Map<string, number[]>();
+        for (const f of files) {
+            const m = means.get(f.id)!;
+            let key = motion(f) ? "m" : "p";
+            for (let b = 0; b < BITS; b++) key += dot(m, planes[t * BITS + b]) > 0 ? "1" : "0";
+            const list = buckets.get(key);
+            if (list) list.push(f.id);
+            else buckets.set(key, [f.id]);
+        }
+        for (const list of buckets.values()) {
+            if (list.length < 2 || list.length > 400) continue;
+            for (let i = 0; i < list.length; i++)
+                for (let j = i + 1; j < list.length; j++) {
+                    const a = Math.min(list[i], list[j]);
+                    const b = Math.max(list[i], list[j]);
+                    const k = `${a}:${b}`;
+                    if (seen.has(k)) continue;
+                    seen.add(k);
+                    const s = dot(means.get(a)!, means.get(b)!);
+                    if (s >= DUP_LOOK) pairs.push([a, b, s]);
+                }
+        }
+    }
+
+    // The closer look.
+    const hashes = new Map<number, bigint[]>();
+    const hashOf = async (f: DupFile): Promise<bigint[]> => {
+        let h = hashes.get(f.id);
+        if (!h) {
+            h = await fingerprints(f).catch(() => []);
+            hashes.set(f.id, h);
+        }
+        return h;
+    };
+    const parent = new Map<number, number>();
+    const find = (x: number): number => {
+        while (parent.has(x) && parent.get(x) !== x) x = parent.get(x)!;
+        return x;
+    };
+    const members = new Set<number>();
+    const join = (a: number, b: number) => {
+        members.add(a);
+        members.add(b);
+        const ra = find(a);
+        const rb = find(b);
+        if (ra !== rb) parent.set(ra, rb);
+    };
+    let done = 0;
+    for (const [a, b, s] of pairs) {
+        port.postMessage({ type: "dup-progress", done: done++, total: pairs.length });
+        const fa = byId.get(a)!;
+        const fb = byId.get(b)!;
+        let same = false;
+        if (!motion(fa)) {
+            same = s >= DUP_PHOTO || closeBits((await hashOf(fa))[0], (await hashOf(fb))[0]);
+        } else {
+            const ha = await hashOf(fa);
+            const hb = await hashOf(fb);
+            const [short, long] = ha.length <= hb.length ? [ha, hb] : [hb, ha];
+            if (short.length > 0) {
+                const hits = short.filter((h) => long.some((g) => closeBits(h, g))).length;
+                same = hits / short.length >= DUP_SHARE;
+            }
+        }
+        if (same) join(a, b);
+    }
+    const groups = new Map<number, number[]>();
+    for (const id of members) {
+        const r = find(id);
+        const g = groups.get(r);
+        if (g) g.push(id);
+        else groups.set(r, [id]);
+    }
+    const lengths: Record<number, number> = {};
+    for (const [id, h] of hashes) if (motion(byId.get(id)!) && h.length) lengths[id] = h.length / FP_FPS;
+    port.postMessage({
+        type: "dup-done",
+        groups: [...groups.values()].filter((g) => g.length > 1).sort((x, y) => y.length - x.length),
+        lengths,
+    });
+}
+
+const closeBits = (a: bigint | undefined, b: bigint | undefined): boolean => {
+    if (a === undefined || b === undefined) return false;
+    let x = a ^ b;
+    let n = 0;
+    while (x) {
+        x &= x - 1n;
+        if (++n > DUP_BITS) return false;
+    }
+    return true;
+};
+
+/** Frames per second fingerprinted from a video. */
+const FP_FPS = 4;
+
+/** 64-bit difference hashes of a photo, or of a video's frames (FP_FPS a
+ *  second), each from a 9 × 8 grey picture of it as shown. */
+async function fingerprints(f: DupFile): Promise<bigint[]> {
+    const grey = (rgb: Buffer, o: number, x: number, y: number) =>
+        rgb[o + (y * 9 + x) * 3] * 0.299 + rgb[o + (y * 9 + x) * 3 + 1] * 0.587 + rgb[o + (y * 9 + x) * 3 + 2] * 0.114;
+    const hash = (rgb: Buffer, o: number): bigint => {
+        let h = 0n;
+        for (let y = 0; y < 8; y++)
+            for (let x = 0; x < 8; x++) h = (h << 1n) | (grey(rgb, o, x, y) > grey(rgb, o, x + 1, y) ? 1n : 0n);
+        return h;
+    };
+    if (f.kind === "photo") return [hash(await photoPixels(f, 9, 8, `dup-${f.id}`), 0)];
+    const raw = await new Promise<Buffer>((resolve, reject) => {
+        const child = spawn(ffmpegBin(), [
+            "-v", "error", "-nostdin", "-i", f.abs,
+            "-vf", [...filters(f), `fps=${FP_FPS}`, "scale=9:8:flags=area"].join(","),
+            "-an", "-sn", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
+        ]);
+        const chunks: Buffer[] = [];
+        child.stdout.on("data", (d: Buffer) => chunks.push(d));
+        child.on("error", reject);
+        child.on("close", () => resolve(Buffer.concat(chunks)));
+    });
+    const out: bigint[] = [];
+    for (let o = 0; o + 216 <= raw.length; o += 216) out.push(hash(raw, o));
+    return out;
 }

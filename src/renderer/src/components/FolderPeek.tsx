@@ -330,7 +330,7 @@ export default function FolderPeek({
     );
 }
 
-function PeekThumb({
+export function PeekThumb({
     file,
     rootPath,
     losing,
@@ -406,7 +406,7 @@ function PeekThumb({
  * it was on opening, whatever is done to its files meanwhile (a deleted one
  * leaves it, and the next takes its place).
  */
-function PeekFile({
+export function PeekFile({
     files,
     first,
     active,

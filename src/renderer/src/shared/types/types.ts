@@ -417,3 +417,13 @@ export interface TagSkill {
      *  yes higher (0.5: a coin flip). */
     auc: number | null;
 }
+
+/** The Model's duplicate check (main/model.ts). */
+export interface DuplicateState {
+    running: boolean;
+    done: number;
+    total: number;
+    groups: number[][] | null;
+    lengths: Record<number, number>;
+    error?: string;
+}

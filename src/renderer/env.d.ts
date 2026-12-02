@@ -420,6 +420,14 @@ declare global {
                 text: string,
                 candidates: number[],
             ) => Promise<{ order: number[]; moments: Record<number, number>; error?: string }>;
+            modelSimilar: (
+                fileId: number,
+                candidates: number[] | null,
+            ) => Promise<{ order: number[]; moments: Record<number, number>; error?: string }>;
+            modelDuplicates: () => Promise<import("./src/shared/types/types").DuplicateState>;
+            modelFindDuplicates: () => Promise<import("./src/shared/types/types").DuplicateState>;
+            modelStopDuplicates: () => Promise<void>;
+            onModelDuplicates: (callback: (s: import("./src/shared/types/types").DuplicateState) => void) => () => void;
             modelSetMoment: (fileId: number, tagId: number, t: number) => Promise<void>;
             modelLearn: () => Promise<{ list: import("./src/shared/types/types").TagSkill[]; done: boolean }>;
             onModelSkills: (

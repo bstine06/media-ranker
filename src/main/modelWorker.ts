@@ -11,12 +11,9 @@
 //      { type: "failed", id, error }
 
 import * as ort from "onnxruntime-node";
-import sharp from "sharp";
 import { spawn } from "child_process";
-import { tmpdir } from "os";
-import { join } from "path";
-import { unlink } from "fs/promises";
-import { ffmpegBin, imageToJpeg } from "./imageConvert";
+import { ffmpegBin } from "./imageConvert";
+import { filters, photoPixels, type CropRect } from "./modelFrames";
 
 const SIZE = 224;
 /** Frames from a video: one every this many seconds… */
@@ -25,12 +22,6 @@ const STEP_S = 2;
 const MAX_FRAMES = 300;
 const BATCH = 16;
 
-interface CropRect {
-    x: number;
-    y: number;
-    w: number;
-    h: number;
-}
 interface FileJob {
     type: "file";
     id: number;
@@ -78,57 +69,7 @@ async function run(job: FileJob): Promise<void> {
 // ── Reading frames: 224 × 224 RGB, as the app shows the file (crop, turns) ──
 
 async function photoFrames(job: FileJob): Promise<{ times: number[]; frames: Buffer[] }> {
-    try {
-        return { times: [0], frames: [await photo(job.abs, job)] };
-    } catch {
-        // sharp can't read HEIC or BMP, among others: through a JPEG first.
-        const tmp = join(tmpdir(), `media-ranker-model-${process.pid}-${job.id}.jpg`);
-        try {
-            await imageToJpeg(job.abs, tmp, 1600);
-            return { times: [0], frames: [await photo(tmp, job)] };
-        } finally {
-            await unlink(tmp).catch(() => {});
-        }
-    }
-}
-
-async function photo(src: string, job: FileJob): Promise<Buffer> {
-    // Upright (EXIF) and no bigger than needed, then the crop and the turns.
-    const { data, info } = await sharp(src, { failOn: "none" })
-        .rotate()
-        .resize(1600, 1600, { fit: "inside", withoutEnlargement: true })
-        .removeAlpha()
-        .raw()
-        .toBuffer({ resolveWithObject: true });
-    let img = sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } });
-    if (job.crop) {
-        const left = Math.max(0, Math.floor(info.width * job.crop.x));
-        const top = Math.max(0, Math.floor(info.height * job.crop.y));
-        const width = Math.max(1, Math.min(info.width - left, Math.floor(info.width * job.crop.w)));
-        const height = Math.max(1, Math.min(info.height - top, Math.floor(info.height * job.crop.h)));
-        img = sharp(await img.extract({ left, top, width, height }).raw().toBuffer(), {
-            raw: { width, height, channels: info.channels },
-        });
-    }
-    // Quarter turns counter-clockwise; sharp turns clockwise.
-    const turn = (360 - 90 * (job.rotation % 4)) % 360;
-    if (turn) img = img.rotate(turn);
-    return img.resize(SIZE, SIZE, { fit: "fill", kernel: "cubic" }).removeAlpha().raw().toBuffer();
-}
-
-/** ffmpeg filters for the crop and turns (as main/edit.ts draws them), then
- *  the model's size. */
-function filters(job: FileJob): string[] {
-    const f: string[] = [];
-    if (job.crop) {
-        const r = (n: number) => n.toFixed(6);
-        f.push(`crop=trunc(iw*${r(job.crop.w)}):trunc(ih*${r(job.crop.h)}):trunc(iw*${r(job.crop.x)}):trunc(ih*${r(job.crop.y)})`);
-    }
-    const ccw = job.rotation % 4;
-    if (ccw === 1) f.push("transpose=2");
-    else if (ccw === 2) f.push("hflip,vflip");
-    else if (ccw === 3) f.push("transpose=1");
-    return f;
+    return { times: [0], frames: [await photoPixels(job, SIZE, SIZE, String(job.id))] };
 }
 
 async function videoFrames(job: FileJob): Promise<{ times: number[]; frames: Buffer[] }> {

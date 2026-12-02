@@ -8,7 +8,7 @@ import type { EditPlan } from "@main/edit";
 import type { DbExport } from "@main/db";
 import type { ExportJob, StartResult } from "@main/exports";
 import type { CollectionRank, SettleStats } from "@main/scores";
-import type { ModelRanking, ModelStatus, TagSkill } from "@main/model";
+import type { DuplicateState, ModelRanking, ModelStatus, TagSkill } from "@main/model";
 
 export interface FolderNode {
     name: string;
@@ -590,6 +590,15 @@ const api = {
     modelSweepOpen: (open: boolean): Promise<void> => ipcRenderer.invoke("model:sweep-open", open),
     modelRank: (tagId: number, candidates: number[]): Promise<ModelRanking> =>
         ipcRenderer.invoke("model:rank", tagId, candidates),
+    modelSimilar: (fileId: number, candidates: number[] | null): Promise<ModelRanking> =>
+        ipcRenderer.invoke("model:similar", fileId, candidates),
+    modelDuplicates: (): Promise<DuplicateState> => ipcRenderer.invoke("model:duplicates"),
+    modelFindDuplicates: (): Promise<DuplicateState> => ipcRenderer.invoke("model:find-duplicates"),
+    modelStopDuplicates: (): Promise<void> => ipcRenderer.invoke("model:stop-duplicates"),
+    onModelDuplicates: (callback: (s: DuplicateState) => void) => {
+        const handler = (_: unknown, s: DuplicateState) => callback(s);
+        return listen("model:duplicates", handler);
+    },
     modelSearch: (text: string, candidates: number[]): Promise<ModelRanking> =>
         ipcRenderer.invoke("model:search", text, candidates),
     modelSetMoment: (fileId: number, tagId: number, t: number): Promise<void> =>

@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import { useModelStatus } from "@renderer/hooks/useModelStatus";
 import { useTags } from "@renderer/contexts/TagsContext";
-import type { ModelStatus, TagSkill } from "@renderer/shared/types/types";
+import type { ModelStatus, TagSkill, View } from "@renderer/shared/types/types";
+import ModelDuplicates from "./ModelDuplicates";
 import { TagDescription } from "./TagDescription";
 
 // Model: the opt-in download of SigLIP 2 and the background reading of the
-// library (an embedding per image and per sampled video frame; main/model.ts).
-// Nothing uses the embeddings yet: tag descriptions, the self-test and
-// model Pass rounds come later.
+// library (an embedding per image and per sampled video frame; main/model.ts),
+// what it can see per tag (with tag descriptions), and duplicates. Search and
+// find similar live in Browse, model rounds in Pass.
 
 const count = (n: number): string => Math.round(n).toLocaleString();
 const gb = (bytes: number): string =>
@@ -39,10 +40,10 @@ function Bar({ value }: { value: number }): JSX.Element {
     );
 }
 
-export default function ModelView(): JSX.Element {
+export default function ModelView({ setView }: { setView: (view: View) => void }): JSX.Element {
     const s = useModelStatus();
     return (
-        <div className="flex min-h-0 flex-1 flex-col">
+        <div className="relative flex min-h-0 flex-1 flex-col">
             <div className="flex items-center gap-3 border-b border-neutral-800 px-5 py-3">
                 <h2 className="text-sm font-semibold text-neutral-200">Model</h2>
                 <span className="text-xs text-neutral-500">
@@ -51,6 +52,11 @@ export default function ModelView(): JSX.Element {
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto p-6">
                 <div className="max-w-xl">{!s ? null : s.installed ? <Indexing s={s} /> : <Setup s={s} />}</div>
+                {s?.installed && s.library && !s.indexError && (
+                    <div className="mt-6 max-w-3xl border-t border-neutral-800 pt-4">
+                        <ModelDuplicates setView={setView} />
+                    </div>
+                )}
             </div>
         </div>
     );

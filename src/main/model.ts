@@ -491,6 +491,11 @@ export function modelOpenLibrary(r: string): void {
     stopWorker();
     learner?.kill();
     skills = null;
+    // Another library's duplicates aren't this one's.
+    const d = dupProcess;
+    dupProcess = null;
+    d?.kill();
+    dup = { running: false, done: 0, total: 0, groups: null, lengths: {} };
     root = r;
     indexError = null;
     openIndex(r);
@@ -733,6 +738,110 @@ function runRank(
     });
 }
 
+/** Find similar: these files (null: every file read), most like the file
+ *  first, the file itself at the top. */
+function similarFiles(fileId: number, candidates: number[] | null): Promise<ModelRanking> {
+    const none = { order: candidates ?? [], moments: {} };
+    if (!installed || !root || !index) return Promise.resolve({ ...none, error: "The model isn't ready" });
+    const indexPath = path.join(root, MODEL_INDEX_NAME);
+    let all = candidates;
+    if (!all) {
+        all = (getDb().prepare(`SELECT id FROM files WHERE status = 'active'`).all() as { id: number }[]).map((r) => r.id);
+    }
+    return new Promise((resolve) => {
+        const p = utilityProcess.fork(path.join(__dirname, "modelLearner.js"), [], {
+            serviceName: "Model learner",
+            stdio: "inherit",
+        });
+        let settled = false;
+        const done = (r: ModelRanking) => {
+            if (settled) return;
+            settled = true;
+            p.kill();
+            resolve(r);
+        };
+        p.on("spawn", () =>
+            p.postMessage({ type: "similar", indexPath, model: MODEL_ID, fileId, candidates: all }),
+        );
+        p.on("message", (msg: { type: string } & ModelRanking) => {
+            if (msg.type === "ranked") done({ order: msg.order, moments: msg.moments, error: msg.error });
+        });
+        p.on("exit", () => done({ order: all!, moments: {}, error: "The learner stopped" }));
+    });
+}
+
+// ── Duplicates ──
+
+export interface DuplicateState {
+    running: boolean;
+    /** Pairs checked so far, of total. */
+    done: number;
+    total: number;
+    /** Groups of near-copies (file ids), from the last look. */
+    groups: number[][] | null;
+    /** Videos' lengths in seconds. */
+    lengths: Record<number, number>;
+    error?: string;
+}
+let dup: DuplicateState = { running: false, done: 0, total: 0, groups: null, lengths: {} };
+let dupProcess: UtilityProcess | null = null;
+const sendDup = () => BrowserWindow.getAllWindows()[0]?.webContents.send("model:duplicates", dup);
+
+function findDuplicates(): DuplicateState {
+    if (dup.running || !installed || !root || !index) return dup;
+    const lib = root;
+    const files = (
+        getDb()
+            .prepare(`SELECT id, path, media_type, rotation, crop FROM files WHERE status = 'active'`)
+            .all() as { id: number; path: string; media_type: string; rotation: number; crop: string | null }[]
+    ).map((f) => {
+        let crop = null;
+        try {
+            crop = f.crop ? JSON.parse(f.crop) : null;
+        } catch {
+            /* uncropped */
+        }
+        return { id: f.id, kind: f.media_type, abs: path.join(lib, f.path), rotation: f.rotation, crop };
+    });
+    dup = { running: true, done: 0, total: 0, groups: dup.groups, lengths: dup.lengths };
+    const p = utilityProcess.fork(path.join(__dirname, "modelLearner.js"), [], {
+        serviceName: "Model duplicates",
+        stdio: "inherit",
+    });
+    dupProcess = p;
+    p.on("spawn", () => {
+        try {
+            if (p.pid) setPriority(p.pid, 10);
+        } catch {
+            /* fine at normal priority */
+        }
+        p.postMessage({ type: "duplicates", indexPath: path.join(lib, MODEL_INDEX_NAME), model: MODEL_ID, files });
+    });
+    p.on("message", (msg: { type: string; done?: number; total?: number; groups?: number[][]; lengths?: Record<number, number>; error?: string }) => {
+        if (msg.type === "dup-progress") {
+            dup = { ...dup, done: msg.done!, total: msg.total! };
+            sendDup();
+        } else if (msg.type === "dup-done") {
+            dup = { running: false, done: dup.total, total: dup.total, groups: msg.groups!, lengths: msg.lengths!, error: msg.error };
+            dupProcess = null;
+            p.kill();
+            sendDup();
+        }
+    });
+    p.on("exit", () => {
+        if (dupProcess !== p) return;
+        dupProcess = null;
+        dup = { ...dup, running: false, error: "The check stopped before it finished" };
+        sendDup();
+    });
+    sendDup();
+    return dup;
+}
+
+function stopDuplicates(): void {
+    dupProcess?.kill();
+}
+
 // ── Recovering ──
 
 /** Deletes this library's embeddings file and reads the library again. */
@@ -783,6 +892,12 @@ export function initModel(): void {
     ipcMain.handle("model:learn", () => learnTags());
     ipcMain.handle("model:rank", (_e, tagId: number, candidates: number[]) => rankForTag(tagId, candidates));
     ipcMain.handle("model:search", (_e, text: string, candidates: number[]) => searchFiles(text, candidates));
+    ipcMain.handle("model:similar", (_e, fileId: number, candidates: number[] | null) =>
+        similarFiles(fileId, candidates),
+    );
+    ipcMain.handle("model:duplicates", () => dup);
+    ipcMain.handle("model:find-duplicates", () => findDuplicates());
+    ipcMain.handle("model:stop-duplicates", () => stopDuplicates());
     ipcMain.handle("model:set-moment", (_e, fileId: number, tagId: number, t: number) => setTagMoment(fileId, tagId, t));
     ipcMain.handle("model:download", () => void downloadModel());
     ipcMain.handle("model:cancel-download", () => download?.abort.abort());

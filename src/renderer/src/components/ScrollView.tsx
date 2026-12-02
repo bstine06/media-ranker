@@ -57,7 +57,10 @@ export default function ScrollView({
     jumpTo = null,
     inspect,
     moments,
+    onSimilar,
 }: {
+    /** Find similar (Browse, with the Model): this file's lookalikes. */
+    onSimilar?: (file: DbFile, scope: "here" | "library") => void;
     /** Search: where in each video the words match best (seconds); the
      *  video starts a moment before, with a mark there. */
     moments?: Record<number, number>;
@@ -80,6 +83,7 @@ export default function ScrollView({
      *  brought back. */
     jumpTo?: { file: DbFile; dir: "up" | "down"; n: number } | null;
 }): JSX.Element {
+    const [similarMenu, setSimilarMenu] = useState(false);
     const momentOf = (f: DbFile): number | undefined =>
         f.media_type === "video" ? moments?.[f.id] : undefined;
     // Edit mode is on (mirrors the session below, which needs the file
@@ -98,6 +102,8 @@ export default function ScrollView({
     } = useScrollSlots({ initialFile, resolver, active, locked: editOpen });
 
     const { rotateLeft } = useRotation(currentFile);
+    // The similar menu belongs to the file it was opened on.
+    useEffect(() => setSimilarMenu(false), [currentFile?.id]);
 
     // ── Edit mode ──
     // The file's edits as a draft (EditMode.tsx): the picture shows whole,
@@ -500,7 +506,37 @@ export default function ScrollView({
                                 </span>
                             )}
                         </div>
-                        <div className="flex items-center gap-0.5">
+                        <div className="relative flex items-center gap-0.5">
+                        {onSimilar && (
+                            <button
+                                className={`rounded p-1.5 transition-colors hover:bg-neutral-800 hover:text-neutral-100 ${
+                                    similarMenu ? "bg-neutral-800 text-neutral-100" : "text-neutral-400"
+                                }`}
+                                title="Find similar"
+                                onClick={() => setSimilarMenu((v) => !v)}
+                            >
+                                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} className="h-4 w-4">
+                                    <rect x="3" y="3" width="9" height="9" rx="1.5" />
+                                    <rect x="8" y="8" width="9" height="9" rx="1.5" />
+                                </svg>
+                            </button>
+                        )}
+                        {onSimilar && similarMenu && (
+                            <div className="absolute bottom-full right-0 z-10 mb-1 flex min-w-[12rem] flex-col rounded-md border border-neutral-700 bg-neutral-900 py-1 text-xs shadow-xl">
+                                {(["here", "library"] as const).map((scope) => (
+                                    <button
+                                        key={scope}
+                                        onClick={() => {
+                                            setSimilarMenu(false);
+                                            onSimilar(currentFile, scope);
+                                        }}
+                                        className="px-3 py-1.5 text-left text-neutral-200 hover:bg-neutral-800"
+                                    >
+                                        {scope === "here" ? "Similar here" : "Similar in whole library"}
+                                    </button>
+                                ))}
+                            </div>
+                        )}
                         {onPin && (
                             <button
                                 className="rounded p-1.5 text-neutral-400 hover:text-neutral-100 hover:bg-neutral-800 transition-colors"

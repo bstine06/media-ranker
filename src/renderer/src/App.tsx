@@ -317,7 +317,11 @@ export default function App(): JSX.Element {
                                 : "hidden"
                         }
                     >
-                        {shown === "model" && <ModelView />}
+                        {shown === "model" && (
+                            <MediaScope name="model">
+                                <ModelView setView={setView} />
+                            </MediaScope>
+                        )}
                     </div>
                     {openFile && (
                         <div className="flex flex-1 flex-col overflow-hidden">
