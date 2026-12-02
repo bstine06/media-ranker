@@ -267,14 +267,19 @@ export default function SweepView({
 const POINTER_AT = 0.4;
 /** Keep this much (px) loaded beyond each edge (enough for fast forward). */
 const BUFFER_PX = 2500;
-/** Most files kept in the row (the rest are dropped from the far end). */
-const MAX_ITEMS = 40;
+/** Most files kept in the row (the rest are dropped from the far end). Each
+ *  is a player holding its video: three lanes of 40 (fast forward fills
+ *  them) was too many for big files. */
+const MAX_ITEMS = 20;
 /** Videos about to come on screen start playing this long (s) before they
  *  arrive at the lane's speed, so they're moving on arrival; a fixed
  *  distance meant 10+ s of off-screen playing at slow speeds. */
 const PLAY_LEAD_S = 1;
-/** …and at least this far (px) off screen (stopped or crawling). */
+/** …and at least this far (px) off screen (stopped or crawling), and at most
+ *  this far: fast forward would otherwise play everything ahead (30 videos
+ *  at once with three lanes). */
 const PLAY_MARGIN_MIN_PX = 60;
+const PLAY_MARGIN_MAX_PX = 400;
 /** The mouse near the edges fast-forwards (right) or rewinds (left), from
  *  the set speed where the zone starts up to BOOST_MAX ×, picking up faster
  *  the further in it goes. Fractions of the strip's width, from that edge:
@@ -1573,7 +1578,10 @@ function StripLane({
             let lastIdx = -1;
             let firstSeen = list.length;
             let lastSeen = -1;
-            const margin = Math.max(PLAY_MARGIN_MIN_PX, Math.abs(velocities.current[index]) * PLAY_LEAD_S);
+            const margin = Math.min(
+                PLAY_MARGIN_MAX_PX,
+                Math.max(PLAY_MARGIN_MIN_PX, Math.abs(velocities.current[index]) * PLAY_LEAD_S),
+            );
             list.forEach((it, i) => {
                 const w = widthOf(it);
                 const mark = marks.get(it.key);

@@ -489,3 +489,10 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] The focus stays in its place; a pinned file too, win or lose
 [ ] One ⌘Z brings the set back; ⇧⌘Z moves on
 [ ] − / + : the middle one goes / comes back
+
+
+24. SWEEP: 3 LANES ON FAST FORWARD
+[ ] 3 lanes, hold E (or the right edge) with big videos for a minute: no
+    stutter into a black screen; going back (Q) still shows files
+[ ] If it ever goes black again: the terminal running the app says which
+    process stopped

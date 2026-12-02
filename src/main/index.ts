@@ -1916,6 +1916,16 @@ protocol.registerSchemesAsPrivileged([
 // local scheme), so <video crossOrigin> can feed Web Audio.
 const CORS_HEADERS = { "Access-Control-Allow-Origin": "*" };
 
+// A process of the app's that stops (the graphics one going makes every
+// picture go black while the app stays up): written down, so it can be told
+// apart from other blackouts.
+app.on("child-process-gone", (_event, details) => {
+    console.error(`A ${details.type} process stopped: ${details.reason} (exit code ${details.exitCode})`);
+});
+app.on("render-process-gone", (_event, _contents, details) => {
+    console.error(`The window's page stopped: ${details.reason} (exit code ${details.exitCode})`);
+});
+
 app.whenReady().then(() => {
     protocol.handle("media", async (request) => {
         // Drop any ?query: it only versions the URL (so a baked or replaced
