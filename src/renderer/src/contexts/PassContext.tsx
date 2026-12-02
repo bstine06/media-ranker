@@ -87,19 +87,46 @@ export interface Round {
      *  the files ahead were last re-ordered. */
     moments?: Record<number, number>;
     sinceRank?: number;
+    /** A model round the model couldn't order (in plain words): its files
+     *  are in the round's own order. `detail`: the raw error. */
+    modelError?: { text: string; detail: string };
+    /** The latest re-order that failed, said once in the round. */
+    modelNote?: { text: string; n: number };
 }
 
 /** A model round re-orders the files ahead after this many answers. */
 const RERANK_EVERY = 5;
 
-/** A model round's files: the model's order, and each video's moment. */
-async function modelOrder(tagId: number, files: DbFile[]): Promise<{ files: DbFile[]; moments: Record<number, number> }> {
+/** Why the model couldn't order a round, in plain words. */
+export function modelErrorText(error: string): string {
+    if (error.startsWith("Needs at least")) return "this tag needs a description, or a yes and a no among files the Model has read";
+    if (error.includes("isn't ready") || error === "No library") return "the Model isn't ready";
+    if (error.startsWith("Description:")) return "the tag's description couldn't be read";
+    if (error.includes("stopped")) return "the Model stopped unexpectedly";
+    return "the Model hit a problem";
+}
+
+/** A model round's files: the model's order, and each video's moment; on
+ *  failure, the files as given and why. */
+async function modelOrder(
+    tagId: number,
+    files: DbFile[],
+): Promise<{ files: DbFile[]; moments: Record<number, number>; error?: { text: string; detail: string } }> {
     if (files.length === 0) return { files, moments: {} };
-    const r = await window.api.modelRank(tagId, files.map((f) => f.id));
+    let r: { order: number[]; moments: Record<number, number>; error?: string };
+    try {
+        r = await window.api.modelRank(tagId, files.map((f) => f.id));
+    } catch (err) {
+        r = { order: files.map((f) => f.id), moments: {}, error: String(err) };
+    }
     if (r.error) console.error("Model round:", r.error);
     const byId = new Map(files.map((f) => [f.id, f]));
     const ordered = r.order.map((id) => byId.get(id)).filter((f): f is DbFile => !!f);
-    return { files: ordered, moments: r.moments };
+    return {
+        files: ordered,
+        moments: r.moments,
+        ...(r.error ? { error: { text: modelErrorText(r.error), detail: r.error } } : {}),
+    };
 }
 
 /** `pos` on a round's start card / its end card. */
@@ -428,7 +455,8 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
         ): Promise<Round> => {
             let files = await listFor(r, slot, which);
             let moments: Record<number, number> | undefined;
-            if (which === "model") ({ files, moments } = await modelOrder(slot.tagId, files));
+            let modelError: Round["modelError"];
+            if (which === "model") ({ files, moments, error: modelError } = await modelOrder(slot.tagId, files));
             return {
                 id: nextId.current++,
                 tagId: slot.tagId,
@@ -439,6 +467,7 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
                 // (Without it the end card just won't show before → after.)
                 before: await snapCoverage(r.scope, slotIds(slot)).catch(() => ({})),
                 ...(moments ? { moments, sinceRank: 0 } : {}),
+                ...(modelError ? { modelError } : {}),
             };
         },
         [listFor],
@@ -704,10 +733,15 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
                 const reordered = ordered.files.filter((f) => keep.has(f.id));
                 const rest = cur.files.slice(now.pos + 1).filter((f) => !reordered.some((g) => g.id === f.id));
                 const files = [...cur.files.slice(0, now.pos + 1), ...reordered, ...rest];
+                const err = ordered.error;
                 setRun({
                     ...now,
                     tags: now.tags.map((x) =>
-                        x.id === roundId ? { ...x, files, moments: { ...x.moments, ...ordered.moments } } : x,
+                        x.id !== roundId
+                            ? x
+                            : err
+                              ? { ...x, modelNote: { text: err.text, n: (x.modelNote?.n ?? 0) + 1 } }
+                              : { ...x, files, moments: { ...x.moments, ...ordered.moments } },
                     ),
                 });
             } catch (err) {

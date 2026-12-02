@@ -91,6 +91,11 @@ export default function PassLobby({ active }: { active: boolean }): JSX.Element 
     // A model round is one tag.
     const ownUpper = lobby?.upperId != null && which !== "model" ? tagMap.get(lobby.upperId) : undefined;
     const model = useModelStatus();
+    // The model learns from a yes and a no (or goes by the description).
+    const hasBothAnswers = (tagId: number) => {
+        const c = coverage?.library.tags.find((x) => x.tagId === tagId);
+        return !coverage || (!!c && c.yes > 0 && c.firmNo > 0);
+    };
     const modelBlock =
         which !== "model"
             ? null
@@ -98,7 +103,10 @@ export default function PassLobby({ active }: { active: boolean }): JSX.Element 
               ? "Model rounds need the Model downloaded (Model view)."
               : model.indexError || model.pausedBy === "error"
                 ? "The Model has a problem (see the Model view)."
-                : null;
+                : ownTag && !ownTag.description && !hasBothAnswers(ownTag.id)
+                  ? "Model rounds on this tag need a description, or at least one yes and one no."
+                  : null;
+    const [starting, setStarting] = useState(false);
     const [pairing, setPairing] = useState(false);
     const [count, setCount] = useState<number | undefined>(undefined);
     useEffect(() => {
@@ -280,20 +288,21 @@ export default function PassLobby({ active }: { active: boolean }): JSX.Element 
                             <>
                                 <WhichMenu value={which} count={count} onChange={(w) => updateOwn({ which: w })} />
                                 <button
-                                    disabled={!!modelBlock}
+                                    disabled={!!modelBlock || starting}
                                     onClick={() => {
                                         setPairing(false);
+                                        setStarting(true);
                                         void startRun({
                                             kind: null,
                                             tagId: ownTag.id,
                                             upperId: ownUpper?.id ?? null,
                                             which,
                                             skip: [],
-                                        });
+                                        }).finally(() => setStarting(false));
                                     }}
-                                    className={`${primary} disabled:opacity-40`}
+                                    className={`${primary} ${starting ? "" : "disabled:opacity-40"}`}
                                 >
-                                    Start
+                                    {starting && which === "model" ? "Getting the round ready…" : "Start"}
                                 </button>
                                 {modelBlock && <span className="text-xs text-amber-200">{modelBlock}</span>}
                             </>

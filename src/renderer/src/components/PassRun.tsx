@@ -494,6 +494,12 @@ export default function PassRun({
     // tag's moment (and says so).
     const playerControls = useRef<MediaControls | null>(null);
     const modelRound = run?.tags[run.t]?.which === "model";
+    // A re-order that failed mid-round: said once.
+    const modelNote = run?.tags[run.t]?.modelNote;
+    useEffect(() => {
+        if (modelNote) say(`Model order not updated: ${modelNote.text}`);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [modelNote?.n]);
     const isModelVideo = modelRound && currentFile?.media_type === "video";
     const hadTag = useRef<{ key: string; has: boolean } | null>(null);
     useEffect(() => {
@@ -1122,6 +1128,26 @@ function PassTile({
     return <PassCard item={item} run={run} current={current} />;
 }
 
+/** A round's own order, for "Files are …". */
+function orderPhrase(order: Run["order"]): string {
+    switch (order) {
+        case "shuffled":
+            return "shuffled";
+        case "alphabetical":
+            return "sorted by name";
+        case "rank":
+            return "sorted by rank";
+        case "compared":
+            return "sorted by times compared";
+        case "added":
+            return "sorted by date added";
+        case "fileSize":
+            return "sorted by file size";
+        default:
+            return "in the round's order";
+    }
+}
+
 /** A tag card (or the end card): a stop in the lane, not a file. */
 function PassCard({
     item,
@@ -1205,11 +1231,16 @@ function PassCard({
                     )}
                 </button>
             )}
-            {tr.which === "model" && (
-                <span className="text-sm text-neutral-400">
-                    Model round · the files it's least sure about first, each video at the moment it picked
-                </span>
-            )}
+            {tr.which === "model" &&
+                (tr.modelError ? (
+                    <span className="max-w-xl text-center text-sm text-amber-200" title={tr.modelError.detail}>
+                        No model order: {tr.modelError.text}. Files are {orderPhrase(run.order)}.
+                    </span>
+                ) : (
+                    <span className="text-sm text-neutral-400">
+                        Model round · the files it's least sure about first, each video at the moment it picked
+                    </span>
+                ))}
             <span className="text-xs text-neutral-500">
                 {upper
                     ? "Space / V = has it · E = a no for each it doesn't have · W = skip"
