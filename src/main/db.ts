@@ -3009,7 +3009,7 @@ export function getDuplicateIgnores(): string[] {
 
 /** A tag's description for the Model (empty: none). */
 export function setTagDescription(tagId: number, text: string): void {
-    const clean = text.trim().replace(/\s+/g, " ").slice(0, 300);
+    const clean = text.trim().replace(/\s+/g, " ").slice(0, 120);
     getDb().prepare(`UPDATE tags SET description = ? WHERE id = ?`).run(clean || null, tagId);
 }
 
