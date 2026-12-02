@@ -131,7 +131,7 @@ function learn(yes: Float32Array[][], no: Float32Array[][]): Learned {
 
 /** Plain logistic regression, the two sides weighted equally. */
 function logistic(pos: Float32Array[], neg: Float32Array[]): Learned {
-    // Fingerprints are length 1, so each number is small: scaled up to learn.
+    // Embeddings are length 1, so each number is small: scaled up to learn.
     const S = Math.sqrt(DIM);
     const w = new Float32Array(DIM);
     let b = 0;

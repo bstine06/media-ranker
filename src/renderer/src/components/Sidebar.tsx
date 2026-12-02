@@ -380,7 +380,18 @@ function StatusRow({
             </div>
         </div>
     );
-    if (model?.download) {
+    if (model?.installed && model.library && (model.indexError || model.pausedBy === "error")) {
+        lines.push(
+            <p
+                key="model"
+                onClick={openModel}
+                title={`${model.indexError ?? model.error ?? ""}\n(click to open Model)`}
+                className="cursor-pointer truncate text-red-300"
+            >
+                {model.indexError ? "Model: couldn't open the embeddings" : "Model: couldn't load"}
+            </p>,
+        );
+    } else if (model?.download) {
         const { received, total } = model.download;
         lines.push(modelLine("Downloading Model", received / total, `${Math.floor((received / total) * 100)}%`));
     } else if (model?.installed && model.library && model.pending > 0) {

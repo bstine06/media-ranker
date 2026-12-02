@@ -4,8 +4,8 @@ import { useTags } from "@renderer/contexts/TagsContext";
 import type { ModelStatus, TagSkill } from "@renderer/shared/types/types";
 
 // Model: the opt-in download of SigLIP 2 and the background reading of the
-// library (a fingerprint per image and per sampled video frame; main/model.ts).
-// Nothing uses the fingerprints yet: tag descriptions, the self-test and
+// library (an embedding per image and per sampled video frame; main/model.ts).
+// Nothing uses the embeddings yet: tag descriptions, the self-test and
 // model Pass rounds come later.
 
 const count = (n: number): string => Math.round(n).toLocaleString();
@@ -73,11 +73,13 @@ function Setup({ s }: { s: ModelStatus }): JSX.Element {
     return (
         <div className="space-y-4 text-sm text-neutral-300">
             <p>
-                The model (SigLIP 2) reads every file in the library once and keeps a small fingerprint of what each
+                The model (SigLIP 2) reads every file in the library once and keeps an embedding of what each
                 image and video looks like. Later these let the app learn what each tag looks like from Pass answers,
                 and find files by describing them.
             </p>
-            <p className="text-neutral-400">For now it only reads the library. Nothing about tags changes yet.</p>
+            <p className="text-neutral-400">
+                For now it reads the library and tests which tags it can see. It doesn't change any tags.
+            </p>
             <ul className="list-disc space-y-1 pl-5 text-neutral-400">
                 <li>{gb(s.sizeBytes)} download, once</li>
                 <li>
@@ -85,7 +87,7 @@ function Setup({ s }: { s: ModelStatus }): JSX.Element {
                     images
                 </li>
                 <li>It works in the background and pauses while Sweep is open. On battery it drains power faster</li>
-                <li>Only fingerprints are kept (in the library folder), never copies of frames</li>
+                <li>Only embeddings are kept (in the library folder), never copies of frames</li>
             </ul>
             <div>
                 <button className={primary} onClick={() => void window.api.modelDownload()}>
@@ -101,6 +103,28 @@ function Indexing({ s }: { s: ModelStatus }): JSX.Element {
     const [confirmRemove, setConfirmRemove] = useState(false);
     const [showFailed, setShowFailed] = useState(false);
     const read = s.done + s.failed;
+    if (s.library && s.indexError) {
+        return (
+            <Problem
+                title="Couldn't open the Model's embeddings for this library"
+                detail={s.indexError}
+                help="Start over deletes this library's embeddings and reads the library again. Tags and answers aren't affected."
+                action="Start over"
+                onAction={() => void window.api.modelRebuildIndex()}
+            />
+        );
+    }
+    if (s.pausedBy === "error") {
+        return (
+            <Problem
+                title="The model couldn't be loaded"
+                detail={s.error ?? ""}
+                help={`Its files may be damaged. Download again deletes them and downloads the model again (${gb(s.sizeBytes)}).`}
+                action="Download again"
+                onAction={() => void window.api.modelRedownload()}
+            />
+        );
+    }
     const state = !s.library
         ? "Open a library to read it."
         : s.pending === 0
@@ -109,9 +133,7 @@ function Indexing({ s }: { s: ModelStatus }): JSX.Element {
             ? "Paused"
             : s.pausedBy === "sweep"
               ? "Paused while Sweep is open"
-              : s.pausedBy === "error"
-                  ? (s.error ?? "Stopped")
-                  : s.secondsLeft != null
+              : s.secondsLeft != null
                     ? `Reading · about ${duration(s.secondsLeft)} left`
                     : "Reading…";
     return (
@@ -125,7 +147,7 @@ function Indexing({ s }: { s: ModelStatus }): JSX.Element {
                     <Bar value={s.total ? read / s.total : 1} />
                 </div>
             )}
-            <p className={s.pausedBy === "error" ? "text-red-300" : "text-neutral-400"}>{state}</p>
+            <p className="text-neutral-400">{state}</p>
             {s.running && s.onBattery && (
                 <p className="flex items-start gap-2 rounded-md border border-amber-800/60 bg-amber-950/30 px-3 py-2 text-amber-200">
                     <span className="font-bold">!</span>
@@ -182,7 +204,7 @@ function Indexing({ s }: { s: ModelStatus }): JSX.Element {
                 {confirmRemove ? (
                     <div className="flex flex-wrap items-center gap-3">
                         <span className="text-neutral-300">
-                            Delete the model ({gb(s.sizeBytes)}) and this library's fingerprints?
+                            Delete the model ({gb(s.sizeBytes)}) and this library's embeddings?
                         </span>
                         <button
                             className="rounded-md bg-red-900/70 px-3 py-1.5 text-sm text-red-100 hover:bg-red-800"
@@ -296,4 +318,29 @@ function needs(k: TagSkill): string {
     const no = Math.max(0, 5 - k.no);
     if (yes || no) return [yes && `${yes} more yes`, no && `${no} more no`].filter(Boolean).join(", ");
     return "not sure yet";
+}
+
+function Problem({
+    title,
+    detail,
+    help,
+    action,
+    onAction,
+}: {
+    title: string;
+    detail: string;
+    help: string;
+    action: string;
+    onAction: () => void;
+}): JSX.Element {
+    return (
+        <div className="space-y-3 rounded-md border border-red-900/70 bg-red-950/30 p-4 text-sm">
+            <p className="font-medium text-red-200">{title}</p>
+            {detail && <p className="break-words font-mono text-xs text-red-300/80">{detail}</p>}
+            <p className="text-neutral-300">{help}</p>
+            <button className={primary} onClick={onAction}>
+                {action}
+            </button>
+        </div>
+    );
 }

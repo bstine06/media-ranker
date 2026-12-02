@@ -256,7 +256,7 @@ function openLibraryDb(root: string): void {
     try {
         modelOpenLibrary(root);
     } catch (err) {
-        console.error("Model: couldn't open this library's fingerprints:", err);
+        console.error("Model: couldn't open this library's embeddings:", err);
     }
 }
 

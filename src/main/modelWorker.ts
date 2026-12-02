@@ -1,6 +1,6 @@
 // main/modelWorker.ts
 // The Model's indexer, in its own process (main/model.ts starts it): reads
-// frames from a file and turns each into a fingerprint with the picture half
+// frames from a file and turns each into an embedding with the image encoder
 // of SigLIP 2. Its own process so it can run at low priority (ffmpeg with
 // it) and so a crash here never takes the app down.
 //
@@ -194,7 +194,7 @@ function probeDuration(abs: string): Promise<number> {
     });
 }
 
-// ── Fingerprints ──
+// ── Embeddings ──
 
 async function embed(frames: Buffer[]): Promise<Uint16Array> {
     if (!session) throw new Error("Model not loaded");
@@ -215,7 +215,7 @@ async function embed(frames: Buffer[]): Promise<Uint16Array> {
         const r = await session.run({ pixel_values: new ort.Tensor("float32", data, [part.length, 3, SIZE, SIZE]) });
         const e = r.pooler_output;
         const d = e.dims[1] as number;
-        if (d !== 768) throw new Error(`Unexpected fingerprint size ${d}`);
+        if (d !== 768) throw new Error(`Unexpected embedding size ${d}`);
         const v = e.data as Float32Array;
         for (let n = 0; n < part.length; n++) {
             let s = 0;

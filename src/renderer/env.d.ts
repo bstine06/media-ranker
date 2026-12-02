@@ -407,6 +407,8 @@ declare global {
             modelDownload: () => Promise<void>;
             modelCancelDownload: () => Promise<void>;
             modelRemove: () => Promise<void>;
+            modelRebuildIndex: () => Promise<void>;
+            modelRedownload: () => Promise<void>;
             modelSetPaused: (paused: boolean) => Promise<void>;
             modelSetFast: (fast: boolean) => Promise<void>;
             modelSweepOpen: (open: boolean) => Promise<void>;

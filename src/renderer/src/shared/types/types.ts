@@ -402,6 +402,7 @@ export interface ModelStatus {
     fast: boolean;
     secondsLeft: number | null;
     error: string | null;
+    indexError: string | null;
 }
 
 /** What the Model learned about one tag (main/modelLearner.ts). */

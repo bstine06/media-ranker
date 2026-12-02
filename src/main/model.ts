@@ -1,12 +1,12 @@
 // main/model.ts
 // The Model view's work: downloading SigLIP 2 (an opt-in, one download of
 // both halves) and indexing the open library in the background, a
-// fingerprint per image and per sampled video frame (the reading itself is
+// embedding per image and per sampled video frame (the reading itself is
 // in main/modelWorker.ts, its own process).
 //
-// Fingerprints live in the library folder, in their own file
+// Embeddings live in the library folder, in their own file
 // (_model_index.db), not the main index: they're large and rebuildable, and
-// the main index's backups shouldn't carry them. Only fingerprints and frame
+// the main index's backups shouldn't carry them. Only embeddings and frame
 // times are kept, never the frames.
 //
 // Polite by default: one file at a time, at low priority, and it pauses
@@ -83,6 +83,9 @@ export interface ModelStatus {
     fast: boolean;
     secondsLeft: number | null;
     error: string | null;
+    /** This library's embeddings couldn't be opened or read (Start over
+     *  rebuilds them). */
+    indexError: string | null;
 }
 
 // ── Settings (app-wide, not per library) ──
@@ -119,6 +122,8 @@ let downloadError: string | null = null;
 let sweepOpen = false;
 let onBattery = false;
 let workerError: string | null = null;
+/** This library's embeddings file couldn't be opened or read. */
+let indexError: string | null = null;
 
 let worker: UtilityProcess | null = null;
 let workerReady = false;
@@ -144,7 +149,7 @@ interface Job {
 const keyOf = (f: { content_hash: string; rotation: number; crop: string | null }) =>
     `${f.content_hash}|${f.rotation}|${f.crop ?? ""}`;
 
-// ── The library's fingerprint file ──
+// ── The library's embeddings file ──
 
 function openIndex(r: string): void {
     closeIndex();
@@ -169,6 +174,7 @@ function openIndex(r: string): void {
         index = db;
     } catch (err) {
         console.error("Model index:", err);
+        indexError = String((err as Error)?.message ?? err);
         index = null;
     }
 }
@@ -182,7 +188,7 @@ function closeIndex(): void {
     index = null;
 }
 
-/** Fingerprints of files no longer in the library. Only at a library's
+/** Embeddings of files no longer in the library. Only at a library's
  *  opening: before that, undo could still bring a deleted file back. */
 function dropOrphans(): void {
     if (!index) return;
@@ -279,7 +285,7 @@ export function getModelStatus(): ModelStatus {
         sizeBytes: TOTAL_BYTES,
         download: download ? { received: download.received, total: TOTAL_BYTES } : null,
         downloadError,
-        library: !!root && !!index,
+        library: !!root,
         ...counts,
         pending,
         failedFiles,
@@ -290,6 +296,7 @@ export function getModelStatus(): ModelStatus {
         fast: settings.fast,
         secondsLeft: running && perFile ? Math.round(perFile * pending) : null,
         error: workerError,
+        indexError,
     };
 }
 
@@ -418,9 +425,17 @@ function finished(id: number, result: { times: number[]; vecs: Uint16Array } | n
 function pump(): void {
     // Counted even while paused, so the view and sidebar stay right.
     if (queueStale && root && index) {
-        const s = scan();
-        counts = { total: s.total, done: s.done, failed: s.failed };
-        queue = s.jobs.filter((j) => !inFlight.has(j.id));
+        try {
+            const s = scan();
+            counts = { total: s.total, done: s.done, failed: s.failed };
+            queue = s.jobs.filter((j) => !inFlight.has(j.id));
+        } catch (err) {
+            // A damaged embeddings file: say so, and stop until Start over.
+            console.error("Model index:", err);
+            indexError = String((err as Error)?.message ?? err);
+            closeIndex();
+            queue = [];
+        }
         queueStale = false;
     }
     if (!canRun()) {
@@ -477,8 +492,15 @@ export function modelOpenLibrary(r: string): void {
     learner?.kill();
     skills = null;
     root = r;
+    indexError = null;
     openIndex(r);
-    dropOrphans();
+    try {
+        dropOrphans();
+    } catch (err) {
+        console.error("Model index:", err);
+        indexError = String((err as Error)?.message ?? err);
+        closeIndex();
+    }
     workerError = null;
     queueStale = true;
     counts = { total: 0, done: 0, failed: 0 };
@@ -549,7 +571,7 @@ async function removeModel(): Promise<void> {
     stopWorker();
     installed = false;
     await rm(modelDir(), { recursive: true, force: true }).catch(() => {});
-    // This library's fingerprints too (others' go when they're next opened
+    // This library's embeddings too (others' go when they're next opened
     // and indexed by a new download, or stay unused).
     if (root) {
         closeIndex();
@@ -628,6 +650,33 @@ function learnTags(): { list: TagSkill[]; done: boolean } {
     return { list: mine.list, done: false };
 }
 
+// ── Recovering ──
+
+/** Deletes this library's embeddings file and reads the library again. */
+async function rebuildIndex(): Promise<void> {
+    if (!root) return;
+    stopWorker();
+    learner?.kill();
+    skills = null;
+    closeIndex();
+    for (const ext of ["", "-wal", "-shm"]) await unlink(path.join(root, MODEL_INDEX_NAME + ext)).catch(() => {});
+    indexError = null;
+    openIndex(root);
+    queueStale = true;
+    pump();
+    sendStatus(true);
+}
+
+/** The model wouldn't load (a damaged file): delete it and download again. */
+async function redownload(): Promise<void> {
+    stopWorker();
+    installed = false;
+    workerError = null;
+    await rm(modelDir(), { recursive: true, force: true }).catch(() => {});
+    sendStatus(true);
+    await downloadModel();
+}
+
 // ── Setup ──
 
 export function initModel(): void {
@@ -652,6 +701,8 @@ export function initModel(): void {
     ipcMain.handle("model:download", () => void downloadModel());
     ipcMain.handle("model:cancel-download", () => download?.abort.abort());
     ipcMain.handle("model:remove", () => removeModel());
+    ipcMain.handle("model:rebuild-index", () => rebuildIndex());
+    ipcMain.handle("model:redownload", () => redownload());
     ipcMain.handle("model:set-paused", async (_e, paused: boolean) => {
         settings.paused = paused;
         workerError = null;
