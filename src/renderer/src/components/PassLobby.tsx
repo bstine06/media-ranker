@@ -246,13 +246,14 @@ export default function PassLobby({ active }: { active: boolean }): JSX.Element 
                                         onCreate={() => {}}
                                         className=""
                                         placeholder="Secondary tag…"
+                                        autoFocus
                                     />
                                     {takeOff(() => setPairing(false))}
                                 </span>
                             ) : (
                                 <button
                                     onClick={() => setPairing(true)}
-                                    title="Answer a second tag alongside this one: V toggles it, 3 is a no for each tag the file doesn't have"
+                                    title="Answer a second tag alongside this one: V toggles it, E is a no for each tag the file doesn't have"
                                     className="text-neutral-500 hover:text-neutral-200"
                                 >
                                     + secondary tag

@@ -1157,8 +1157,8 @@ function PassCard({
             )}
             <span className="text-xs text-neutral-500">
                 {upper
-                    ? "Space / V = has it · 3 = a no for each it doesn't have · 2 = skip"
-                    : "Space = has it · 3 = doesn't · 2 = skip"}
+                    ? "Space / V = has it · E = a no for each it doesn't have · W = skip"
+                    : "Space = has it · E = doesn't · W = skip"}
             </span>
         </div>
     );
@@ -1295,7 +1295,7 @@ function EndCard({ run, t, current }: { run: Run; t: number; current: boolean })
                     className="flex w-full max-w-sm flex-col items-center gap-2 rounded-md px-3 py-2 text-sm text-neutral-300 hover:bg-neutral-800"
                 >
                     <span className="flex flex-wrap items-center justify-center gap-2">
-                        {key("3")} continue to <TagRef name={nextTag.name} />
+                        {key("E")} continue to <TagRef name={nextTag.name} />
                         {last && run.next && (
                             <span className="tabular-nums text-neutral-500">{run.next.left.toLocaleString()} left</span>
                         )}

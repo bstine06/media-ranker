@@ -13,6 +13,7 @@ export function TagInput({
     className,
     placeholder = "Add tag…",
     danger = false,
+    autoFocus = false,
 }: {
     exclude: DbTag[]; // tags left out of the suggestions (already applied)
     onPick: (name: string) => unknown;
@@ -21,6 +22,8 @@ export function TagInput({
     placeholder?: string;
     /** Red edge: what's entered becomes a no. */
     danger?: boolean;
+    /** Put the cursor in the box when it appears. */
+    autoFocus?: boolean;
 }): JSX.Element {
     const { allTags } = useTags();
     const [input, setInput] = useState("");
@@ -118,6 +121,7 @@ export function TagInput({
                     }
                 }}
                 placeholder={placeholder}
+                autoFocus={autoFocus}
                 className={`w-full px-2 py-1.5 text-xs bg-neutral-950 border rounded-md text-neutral-200 ${
                     danger ? "border-red-900/80 placeholder-red-300/40" : "border-neutral-700"
                 }`}
