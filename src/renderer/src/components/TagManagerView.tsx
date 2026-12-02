@@ -654,7 +654,7 @@ function TagEditor({
                 </label>
                 <TagDescription tagId={tag.id} />
                 <p className="text-[11px] text-neutral-600">
-                    What the tag shows, in plain words. Helps the Model on a tag with few answers yet.
+                    What the tag shows, in plain words. Helps the Model most while a tag has few answers.
                 </p>
             </div>
 

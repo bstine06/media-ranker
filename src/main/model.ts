@@ -58,6 +58,7 @@ export const MODEL_INDEX_NAME = "_model_index.db";
 const modelsDir = () => path.join(app.getPath("userData"), "models");
 const modelDir = () => path.join(modelsDir(), MODEL_ID);
 const installedMark = () => path.join(modelDir(), "installed.json");
+const textStorePath = () => path.join(modelDir(), "description_embeddings.json");
 const settingsPath = () => path.join(modelsDir(), "settings.json");
 
 export interface ModelStatus {
@@ -584,6 +585,8 @@ async function removeModel(): Promise<void> {
     stopWorker();
     installed = false;
     await rm(modelDir(), { recursive: true, force: true }).catch(() => {});
+    textStore = null;
+    textCache.clear();
     // This library's embeddings too (others' go when they're next opened
     // and indexed by a new download, or stay unused).
     if (root) {
@@ -612,7 +615,15 @@ const sendSkills = () =>
  *  read changed since last time). Results arrive tag by tag. */
 function learnTags(): { list: TagSkill[]; done: boolean } {
     if (!installed || !root || !index) return { list: [], done: true };
-    const answers = getTagAnswers().filter((t) => t.yes.length + t.no.length > 0);
+    const descriptions = new Map(
+        (getDb().prepare(`SELECT id, description FROM tags WHERE description IS NOT NULL`).all() as {
+            id: number;
+            description: string;
+        }[]).map((r) => [r.id, r.description]),
+    );
+    const answers = getTagAnswers()
+        .filter((t) => t.yes.length + t.no.length > 0)
+        .map((t) => ({ ...t, description: descriptions.get(t.tagId) }));
     const key = createHash("sha1")
         .update(JSON.stringify([root, counts.done, answers]))
         .digest("hex");
@@ -637,10 +648,20 @@ function learnTags(): { list: TagSkill[]; done: boolean } {
             type: "learn",
             indexPath: path.join(root!, MODEL_INDEX_NAME),
             model: MODEL_ID,
-            tags: answers.map((t) => ({ id: t.tagId, yes: t.yes, no: t.no, moments: getTagMoments(t.tagId) })),
+            tags: answers.map((t) => ({
+                id: t.tagId,
+                yes: t.yes,
+                no: t.no,
+                moments: getTagMoments(t.tagId),
+                description: t.description,
+                textVec: t.description ? textVecFor(t.description) : undefined,
+            })),
+            textModel: path.join(modelDir(), "text_model.onnx"),
+            tokenizer: path.join(modelDir(), "tokenizer.json"),
         });
     });
-    p.on("message", (msg: { type: string; result?: TagSkill }) => {
+    p.on("message", (msg: { type: string; result?: TagSkill; text?: string; vec?: number[] }) => {
+        if (msg.type === "text" && msg.text && msg.vec) keepTextVec(msg.text, msg.vec, true);
         if (skills !== mine) return;
         if (msg.type === "tag" && msg.result) {
             mine.list.push(msg.result);
@@ -673,9 +694,55 @@ export interface ModelRanking {
     error?: string;
 }
 
-/** Descriptions' embeddings, kept for the session (the text encoder is
- *  slow to load). */
+/** Text embeddings by the words as the encoder reads them (lower case,
+ *  spaces evened), so "Beach" and "beach" are one. The text encoder is slow
+ *  to load: searches are kept for the session; tag descriptions are also
+ *  kept on disk with the model (one file per Mac user, removed with it). */
+const textKey = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase();
 const textCache = new Map<string, number[]>();
+let textStore: Map<string, string> | null = null;
+
+function loadTextStore(): Map<string, string> {
+    if (!textStore) {
+        try {
+            const data = JSON.parse(readFileSync(textStorePath(), "utf8")) as { model: string; texts: Record<string, string> };
+            textStore = new Map(data.model === `${MODEL_ID}@${REVISION}` ? Object.entries(data.texts) : []);
+        } catch {
+            textStore = new Map();
+        }
+    }
+    return textStore;
+}
+
+function textVecFor(text: string): number[] | undefined {
+    const key = textKey(text);
+    const hit = textCache.get(key);
+    if (hit) return hit;
+    const kept = loadTextStore().get(key);
+    if (!kept) return undefined;
+    const vec = Array.from(new Float32Array(new Uint8Array(Buffer.from(kept, "base64")).buffer));
+    textCache.set(key, vec);
+    return vec;
+}
+
+function keepTextVec(text: string, vec: number[], onDisk: boolean): void {
+    const key = textKey(text);
+    textCache.set(key, vec);
+    if (textCache.size > 200) textCache.delete(textCache.keys().next().value!);
+    if (!onDisk || !installed) return;
+    const store = loadTextStore();
+    store.delete(key);
+    store.set(key, Buffer.from(Float32Array.from(vec).buffer).toString("base64"));
+    while (store.size > 500) store.delete(store.keys().next().value!);
+    try {
+        writeFileSync(
+            textStorePath(),
+            JSON.stringify({ model: `${MODEL_ID}@${REVISION}`, texts: Object.fromEntries(store) }),
+        );
+    } catch {
+        /* kept for the session only */
+    }
+}
 
 /** Learns the tag from its answers (and moments) as they are now and
  *  orders these files by how unsure it is about each. */
@@ -685,7 +752,7 @@ function rankForTag(tagId: number, candidates: number[]): Promise<ModelRanking> 
     const description =
         (getDb().prepare(`SELECT description FROM tags WHERE id = ?`).get(tagId) as { description: string | null } | undefined)
             ?.description ?? undefined;
-    return runRank(a.yes, a.no, getTagMoments(tagId), candidates, description);
+    return runRank(a.yes, a.no, getTagMoments(tagId), candidates, description, true);
 }
 
 /** Search: these files, best match for the words first, each video's
@@ -694,7 +761,7 @@ function searchFiles(text: string, candidates: number[]): Promise<ModelRanking> 
     const words = text.trim().replace(/\s+/g, " ").slice(0, 300);
     if (!installed || !root || !index) return Promise.resolve({ order: candidates, moments: {}, error: "The model isn't ready" });
     if (!words) return Promise.resolve({ order: candidates, moments: {} });
-    return runRank([], [], {}, candidates, words);
+    return runRank([], [], {}, candidates, words, false);
 }
 
 function runRank(
@@ -703,6 +770,8 @@ function runRank(
     moments: Record<number, number>,
     candidates: number[],
     description: string | undefined,
+    /** A tag's description (kept on disk), not a search. */
+    isDescription: boolean,
 ): Promise<ModelRanking> {
     if (!root) return Promise.resolve({ order: candidates, moments: {}, error: "No library" });
     const a = { yes, no };
@@ -729,17 +798,14 @@ function runRank(
                 moments,
                 candidates,
                 description,
-                textVec: description ? textCache.get(description) : undefined,
+                textVec: description ? textVecFor(description) : undefined,
                 textModel: path.join(modelDir(), "text_model.onnx"),
                 tokenizer: path.join(modelDir(), "tokenizer.json"),
             }),
         );
         p.on("message", (msg: { type: string; textVec?: number[] } & ModelRanking) => {
             if (msg.type !== "ranked") return;
-            if (description && msg.textVec) {
-                textCache.set(description, msg.textVec);
-                if (textCache.size > 200) textCache.delete(textCache.keys().next().value!);
-            }
+            if (description && msg.textVec) keepTextVec(description, msg.textVec, isDescription);
             done({ order: msg.order, moments: msg.moments, error: msg.error });
         });
         p.on("exit", () => done({ order: candidates, moments: {}, error: "The learner stopped" }));

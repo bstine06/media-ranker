@@ -259,6 +259,8 @@ const RIGHT_HINT =
 function Skills({ allRead, read }: { allRead: boolean; read: number }): JSX.Element {
     const { allTags } = useTags();
     const [skills, setSkills] = useState<{ list: TagSkill[]; done: boolean } | null>(null);
+    // Descriptions count in the learning: a changed one learns again.
+    const descriptions = allTags.map((t) => `${t.id}:${t.description ?? ""}`).join("|");
     useEffect(() => {
         let live = true;
         window.api
@@ -271,7 +273,7 @@ function Skills({ allRead, read }: { allRead: boolean; read: number }): JSX.Elem
             off();
         };
         // Again once the library is all read (more answers are usable).
-    }, [allRead, allRead ? read : 0]);
+    }, [allRead, allRead ? read : 0, descriptions]);
     if (!skills) return <></>;
     const name = (id: number) => allTags.find((t) => t.id === id)?.name ?? "?";
     const order = { sees: 0, more: 1, cant: 2 };
@@ -288,8 +290,8 @@ function Skills({ allRead, read }: { allRead: boolean; read: number }): JSX.Elem
                 <h3 className="text-sm font-semibold text-neutral-200">What it can see</h3>
                 <p className="max-w-2xl text-xs text-neutral-500">
                     Learned from each tag's answers (tags and noes), then tested on answers it wasn't learning from.
-                    A description helps a tag with few answers: model rounds on it go by the words until it has 3
-                    yes and 3 no.
+                    A description gives a tag a head start: with few answers the Model leans on the words, and less
+                    as answers come in.
                     {!allRead && " Files not read yet aren't counted."}
                 </p>
             </div>

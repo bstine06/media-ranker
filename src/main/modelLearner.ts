@@ -13,15 +13,22 @@
 // the frame near it instead, unless those frames don't look like the tag
 // at all (the moment was likely wrong), when it falls back as before.
 //
-// In:  { type: "learn", indexPath, model, tags: [{ id, yes, no, moments }] }
-// Out: { type: "tag", result } per tag, then { type: "end" }
+// A tag's description is a head start: its embedding from the text encoder
+// is where the learning starts, and the learning is pulled back toward it,
+// strongly with few answers and less as answers come in. With no yes or no
+// no at all, the description alone orders the files.
+//
+// In:  { type: "learn", indexPath, model, tags: [{ id, yes, no, moments,
+//        description?, textVec? }], textModel, tokenizer }
+// Out: { type: "text", text, vec } per description it had to read (for main
+//      to keep), { type: "tag", result } per tag, then { type: "end" }
 // In:  { type: "rank", indexPath, model, yes, no, moments, candidates,
 //        description?, textVec?, textModel?, tokenizer? }
 // Out: { type: "ranked", order, moments, textVec?, error? }: candidates least
 //      sure first (read ones; the rest after, as given), each read video's
-//      best moment in seconds. A tag with a description and fewer than
-//      FEW answers either way goes by the description instead: best
-//      matches first (textVec: its embedding, for main to keep).
+//      best moment in seconds. With a description and no answers on one
+//      side: best matches for the words first (textVec: its embedding, for
+//      main to keep).
 
 import Database from "better-sqlite3";
 import * as ort from "onnxruntime-node";
@@ -65,7 +72,16 @@ interface LearnMsg {
     type: "learn";
     indexPath: string;
     model: string;
-    tags: { id: number; yes: number[]; no: number[]; moments?: Record<number, number> }[];
+    tags: {
+        id: number;
+        yes: number[];
+        no: number[];
+        moments?: Record<number, number>;
+        description?: string;
+        textVec?: number[];
+    }[];
+    textModel?: string;
+    tokenizer?: string;
 }
 interface RankMsg {
     type: "rank";
@@ -80,12 +96,13 @@ interface RankMsg {
     textModel?: string;
     tokenizer?: string;
 }
-/** Below this many answers either way, a description beats learning. */
-const FEW = 3;
+/** How hard a description pulls: divided by the answers on the scarcer
+ *  side, so about even with the answers at 6 yes and 6 no, and fading. */
+const PRIOR = 1.5;
 
 const port = process.parentPort;
 port.on("message", (e: { data: LearnMsg | RankMsg | SimilarMsg | DupMsg }) => {
-    if (e.data.type === "learn") learnAll(e.data);
+    if (e.data.type === "learn") void learnAll(e.data);
     else if (e.data.type === "rank") rank(e.data);
     else if (e.data.type === "similar") similar(e.data);
     else if (e.data.type === "duplicates") void duplicates(e.data);
@@ -113,7 +130,7 @@ function openIndex(indexPath: string, model: string) {
     return { db, ok, bagOf };
 }
 
-function learnAll(msg: LearnMsg): void {
+async function learnAll(msg: LearnMsg): Promise<void> {
     let ix: ReturnType<typeof openIndex>;
     try {
         ix = openIndex(msg.indexPath, msg.model);
@@ -121,10 +138,25 @@ function learnAll(msg: LearnMsg): void {
         port.postMessage({ type: "end" });
         return;
     }
+    // Descriptions main hasn't kept yet: read with one load of the encoder.
+    const texts = new Map<string, Float32Array>();
+    const missing = [...new Set(msg.tags.filter((t) => t.description && !t.textVec).map((t) => t.description!))];
+    if (missing.length > 0 && msg.textModel && msg.tokenizer) {
+        try {
+            const vecs = await embedTexts(missing, msg.textModel, msg.tokenizer);
+            missing.forEach((text, i) => {
+                texts.set(text, vecs[i]);
+                port.postMessage({ type: "text", text, vec: Array.from(vecs[i]) });
+            });
+        } catch {
+            /* learns those tags without their descriptions */
+        }
+    }
     for (const t of msg.tags) {
         const yes = t.yes.filter((id) => ix.ok.has(id)).map((id) => ({ ...ix.bagOf(id), moment: t.moments?.[id] }));
         const no = t.no.filter((id) => ix.ok.has(id)).map((id) => spread(ix.bagOf(id).frames, NO_FRAMES));
-        port.postMessage({ type: "tag", result: judge(t.id, yes, no) });
+        const prior = t.textVec ? Float32Array.from(t.textVec) : t.description ? texts.get(t.description) : undefined;
+        port.postMessage({ type: "tag", result: judge(t.id, yes, no, prior) });
     }
     ix.db.close();
     port.postMessage({ type: "end" });
@@ -140,41 +172,47 @@ async function rank(msg: RankMsg): Promise<void> {
     }
     const yes = msg.yes.filter((id) => ix.ok.has(id)).map((id) => ({ ...ix.bagOf(id), moment: msg.moments[id] }));
     const no = msg.no.filter((id) => ix.ok.has(id)).map((id) => spread(ix.bagOf(id).frames, NO_FRAMES));
-    // Few answers and a description: by the words, best matches first.
-    if ((yes.length < FEW || no.length < FEW) && msg.description) {
+    let text: Float32Array | undefined;
+    if (msg.description) {
         try {
-            const text = msg.textVec ? Float32Array.from(msg.textVec) : await embedText(msg);
-            const scored: { id: number; s: number }[] = [];
-            const unread: number[] = [];
-            const moments: Record<number, number> = {};
-            for (const id of msg.candidates) {
-                if (!ix.ok.has(id)) {
-                    unread.push(id);
-                    continue;
-                }
-                const bag = ix.bagOf(id);
-                let top = -Infinity;
-                bag.frames.forEach((f, k) => {
-                    const s = dot(text, f);
-                    if (s > top) {
-                        top = s;
-                        moments[id] = bag.times[k];
-                    }
-                });
-                scored.push({ id, s: top });
-            }
-            ix.db.close();
-            scored.sort((a, b) => b.s - a.s);
-            port.postMessage({
-                type: "ranked",
-                order: [...scored.map((x) => x.id), ...unread],
-                moments,
-                textVec: Array.from(text),
-            });
+            text = msg.textVec
+                ? Float32Array.from(msg.textVec)
+                : (await embedTexts([msg.description], msg.textModel, msg.tokenizer))[0];
         } catch (err) {
             ix.db.close();
             port.postMessage({ type: "ranked", order: msg.candidates, moments: {}, error: `Description: ${String(err)}` });
+            return;
         }
+    }
+    // No answers on one side yet: by the words alone, best matches first.
+    if (text && (yes.length === 0 || no.length === 0)) {
+        const scored: { id: number; s: number }[] = [];
+        const unread: number[] = [];
+        const moments: Record<number, number> = {};
+        for (const id of msg.candidates) {
+            if (!ix.ok.has(id)) {
+                unread.push(id);
+                continue;
+            }
+            const bag = ix.bagOf(id);
+            let top = -Infinity;
+            bag.frames.forEach((f, k) => {
+                const s = dot(text!, f);
+                if (s > top) {
+                    top = s;
+                    moments[id] = bag.times[k];
+                }
+            });
+            scored.push({ id, s: top });
+        }
+        ix.db.close();
+        scored.sort((a, b) => b.s - a.s);
+        port.postMessage({
+            type: "ranked",
+            order: [...scored.map((x) => x.id), ...unread],
+            moments,
+            textVec: Array.from(text),
+        });
         return;
     }
     if (yes.length === 0 || no.length === 0) {
@@ -187,7 +225,7 @@ async function rank(msg: RankMsg): Promise<void> {
         });
         return;
     }
-    const m = learn(yes, no);
+    const m = learn(yes, no, text);
     const scored: { id: number; unsure: number }[] = [];
     const unread: number[] = [];
     const moments: Record<number, number> = {};
@@ -214,11 +252,16 @@ async function rank(msg: RankMsg): Promise<void> {
     }
     ix.db.close();
     scored.sort((a, b) => a.unsure - b.unsure);
-    port.postMessage({ type: "ranked", order: [...scored.map((x) => x.id), ...unread], moments });
+    port.postMessage({
+        type: "ranked",
+        order: [...scored.map((x) => x.id), ...unread],
+        moments,
+        textVec: text && !msg.textVec ? Array.from(text) : undefined,
+    });
 }
 
 /** Learns the tag on most answers, guesses the rest, five times over. */
-function judge(id: number, yes: Bag[], no: Float32Array[][]): TagSkill {
+function judge(id: number, yes: Bag[], no: Float32Array[][], prior?: Float32Array): TagSkill {
     const base = { id, yes: yes.length, no: no.length };
     if (yes.length < MIN_EACH || no.length < MIN_EACH) return { ...base, verdict: "more", auc: null };
     const folds = Math.min(FOLDS, yes.length, no.length);
@@ -229,7 +272,7 @@ function judge(id: number, yes: Bag[], no: Float32Array[][]): TagSkill {
     for (let k = 0; k < folds; k++) {
         const trainYes = yi.filter((_, i) => i % folds !== k).map((i) => yes[i]);
         const trainNo = ni.filter((_, i) => i % folds !== k).map((i) => no[i]);
-        const m = learn(trainYes, trainNo);
+        const m = learn(trainYes, trainNo, prior);
         yi.forEach((i, j) => j % folds === k && yesScores.push(best(m, yes[i].frames)));
         ni.forEach((i, j) => j % folds === k && noScores.push(best(m, no[i])));
     }
@@ -259,17 +302,23 @@ const best = (m: Learned, frames: Float32Array[]): number => {
 };
 
 /** Yes files lend their most tag-like frame (near their moment, if they
- *  have one); no files all of theirs. */
-function learn(yes: Bag[], no: Float32Array[][]): Learned {
+ *  have one); no files all of theirs. With a description (`prior`, its
+ *  text embedding), learning is pulled toward it, less as answers grow. */
+function learn(yes: Bag[], no: Float32Array[][], prior?: Float32Array): Learned {
     const negs = no.flat();
     // A first guess at the direction: yes frames on average (a moment's
-    // frames, where there is one), minus no frames.
+    // frames, where there is one), minus no frames; plus the description.
     const w = new Float32Array(DIM);
     for (const bag of yes) {
         const fs = near(bag) ?? bag.frames;
         for (const f of fs) for (let i = 0; i < DIM; i++) w[i] += f[i] / fs.length / yes.length;
     }
     for (const f of negs) for (let i = 0; i < DIM; i++) w[i] -= f[i] / negs.length;
+    if (prior) {
+        const n = Math.sqrt(dot(w, w)) || 1;
+        for (let i = 0; i < DIM; i++) w[i] = w[i] / n + prior[i];
+    }
+    const pull = prior ? priorPull(prior, yes, negs, Math.min(yes.length, no.length)) : undefined;
     let m: Learned = { w, b: 0 };
     const top = (fs: Float32Array[]) => fs.reduce((a, f) => (dot(m.w, f) > dot(m.w, a) ? f : a), fs[0]);
     for (let round = 0; round < 3; round++) {
@@ -284,9 +333,27 @@ function learn(yes: Bag[], no: Float32Array[][]): Learned {
             if (!first && dot(m.w, here) + m.b < 0 && dot(m.w, best) + m.b > 0) return best;
             return here;
         });
-        m = logistic(picks, negs);
+        m = logistic(picks, negs, pull);
     }
     return m;
+}
+
+interface Pull {
+    /** Where the weights are pulled to, in logistic()'s inner scale. */
+    to: Float32Array;
+    strength: number;
+}
+
+/** The description as a starting point for logistic(): its direction,
+ *  sized so its scores on these frames spread about as much as a learned
+ *  tag's do (text and image embeddings match only faintly in raw terms). */
+function priorPull(prior: Float32Array, yes: Bag[], negs: Float32Array[], scarce: number): Pull {
+    const scores = [...yes.flatMap((b) => b.frames), ...negs].map((f) => dot(prior, f));
+    const mean = scores.reduce((a, x) => a + x, 0) / scores.length;
+    const sd = Math.sqrt(scores.reduce((a, x) => a + (x - mean) ** 2, 0) / scores.length) || 1;
+    const S = Math.sqrt(DIM);
+    const size = 2 / sd / S;
+    return { to: Float32Array.from(prior, (x) => x * size), strength: PRIOR / Math.max(1, scarce) };
 }
 
 /** A yes's frames at its moment, or null (no moment, or none near it). */
@@ -296,11 +363,12 @@ function near(bag: Bag): Float32Array[] | null {
     return at.length > 0 ? at : null;
 }
 
-/** Plain logistic regression, the two sides weighted equally. */
-function logistic(pos: Float32Array[], neg: Float32Array[]): Learned {
+/** Logistic regression, the two sides weighted equally; with a pull, held
+ *  toward a starting point (a description) instead of toward zero. */
+function logistic(pos: Float32Array[], neg: Float32Array[], pull?: Pull): Learned {
     // Embeddings are length 1, so each number is small: scaled up to learn.
     const S = Math.sqrt(DIM);
-    const w = new Float32Array(DIM);
+    const w = pull ? Float32Array.from(pull.to) : new Float32Array(DIM);
     let b = 0;
     const lr = 0.5;
     const l2 = 1e-3;
@@ -320,7 +388,8 @@ function logistic(pos: Float32Array[], neg: Float32Array[]): Learned {
         };
         for (const x of pos) step(x, 1, wp);
         for (const x of neg) step(x, 0, wn);
-        for (let i = 0; i < DIM; i++) w[i] -= lr * (g[i] + l2 * w[i]);
+        if (pull) for (let i = 0; i < DIM; i++) w[i] -= lr * (g[i] + l2 * w[i] + pull.strength * (w[i] - pull.to[i]));
+        else for (let i = 0; i < DIM; i++) w[i] -= lr * (g[i] + l2 * w[i]);
         b -= lr * gb;
     }
     for (let i = 0; i < DIM; i++) w[i] *= S;
@@ -377,18 +446,25 @@ function fromHalf(buf: Buffer): Float32Array {
     return out;
 }
 
-/** A description's embedding from the text encoder, as SigLIP 2 was
- *  trained to read it (lower case, in a sentence). */
-async function embedText(msg: RankMsg): Promise<Float32Array> {
-    if (!msg.textModel || !msg.tokenizer || !msg.description) throw new Error("No text encoder");
-    const ids = loadTokenizer(msg.tokenizer).encode(`this is a photo of ${msg.description.toLowerCase()}.`);
-    const session = await ort.InferenceSession.create(msg.textModel, { executionProviders: ["cpu"] });
-    const r = await session.run({ input_ids: new ort.Tensor("int64", BigInt64Array.from(ids.map(BigInt)), [1, ids.length]) });
-    const v = r.pooler_output.data as Float32Array;
-    let s = 0;
-    for (let i = 0; i < DIM; i++) s += v[i] * v[i];
-    s = Math.sqrt(s) || 1;
-    return Float32Array.from(v.slice(0, DIM), (x) => x / s);
+/** Descriptions' embeddings from the text encoder (loaded once for all),
+ *  as SigLIP 2 was trained to read them (lower case, in a sentence). */
+async function embedTexts(texts: string[], textModel?: string, tokenizer?: string): Promise<Float32Array[]> {
+    if (!textModel || !tokenizer) throw new Error("No text encoder");
+    const tok = loadTokenizer(tokenizer);
+    const session = await ort.InferenceSession.create(textModel, { executionProviders: ["cpu"] });
+    const out: Float32Array[] = [];
+    for (const text of texts) {
+        const ids = tok.encode(`this is a photo of ${text.toLowerCase()}.`);
+        const r = await session.run({
+            input_ids: new ort.Tensor("int64", BigInt64Array.from(ids.map(BigInt)), [1, ids.length]),
+        });
+        const v = r.pooler_output.data as Float32Array;
+        let s = 0;
+        for (let i = 0; i < DIM; i++) s += v[i] * v[i];
+        s = Math.sqrt(s) || 1;
+        out.push(Float32Array.from(v.slice(0, DIM), (x) => x / s));
+    }
+    return out;
 }
 
 // ── Find similar ──
