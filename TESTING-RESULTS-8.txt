@@ -1,0 +1,136 @@
+MEDIA RANKER — RESULTS OF MY RUN THROUGH CHECKLIST 8
+2026-12-01, scratch library (34 files, 4 collections), dev mode.
+[y] passed   [N] failed   [?] seen, but not the whole item
+Anything not listed here was not tested (needs your eyes, ears or hands).
+
+
+FOUND
+-----
+1. Pass start card still says "Space = has it · 3 = doesn't · 2 = skip".
+   The keys are E no / W skip now. (PassRun.tsx:1160-1161)
+2. Pass end card says "3 continue to kitten", but 3 does nothing there.
+   E is what goes on. (PassRun.tsx:1298)
+3. Browse batch confirm: "1 selected file get cat" and "1 selected file
+   get a no for cat". Should be "gets".
+4. Pass lobby, Your own: clicking "+ secondary tag" doesn't put the cursor
+   in the box; it takes a second click before you can type.
+5. Not sure if wanted: the lobby's cards repeat tags (dog and sunset are
+   under Most unanswered and Rare; kitten under Almost done and Rare).
+   Section 6 said "no tag twice"; section 7 doesn't say either way.
+
+
+1. PASS: RECHECK
+[y] Lobby choices Unanswered / Recheck / Full audit, each with its hint;
+    starts on Unanswered
+[y] Recheck on "cat": 18 files = 16 unanswered + the hand tag + the hand
+    no. Pets (folder tag), Wild (folder no) and the "kitten" file left out
+[y] Lobby count = files the pass goes through (18 and 18)
+[y] Unanswered 16, Full audit 34
+[y] Space changed every file, no violet flash (a file that already has
+    the tag flashes amber on the first press, as designed)
+[y] Pair cat + kitten in Recheck: 26 files, which matches by hand
+
+3. FOLDER NOES / YES IN A PASS
+[y] Collection pill top right on each file
+[?] N preview, Esc backs out with nothing changed (not tried in full screen)
+[y] N again with nothing to lose: applied, "8 files answered", files
+    ahead gone (32 → 25)
+[y] ⌘Z: files back (25 → 32), still on the same file. The note stays
+    about 2 s after the undo, then fades
+[y] File outside a collection: "This file isn't in a collection"
+[y] Y preview: "Add dog to Pets?", "5 files with no answer", "Will
+    remove 'no' for dog from 1 file"
+[y] Y again with a no in there: Confirm ("Clear noes on 1 file and
+    add") / Cancel / Manage…; Manage docks the list (pets2.png)
+[y] Browse folder panel: adding a folder tag asks as before
+
+4. TAG POINTER SEARCH (in Sweep)
+[y] "big" + Space types "big ", second Space picks "big cat"; "big c"
+    can be typed
+[y] Enter picks; Tab moves the highlight (seen on screen); Tab never picks
+[y] Tab to the 2nd suggestion, Space Space picks that one
+[y] No suggestions ("zzz"): Space Space does nothing
+[y] Tab then `: picker closes, a new random tag rolls
+[y] With letters typed, ` types ("c`")
+
+5. PASS STAYS OPEN
+[y] Leave for Browse and back: same file (4/32), no setup; the video is
+    paused while away
+[y] Clicking Pass in the pass does nothing
+[y] N preview up, leave and come back: on the pass's file, preview gone
+[y] Folder no on Mixed added elsewhere: 32 → 24 on coming back
+[y] Undo in another view: files come back, place kept (5/32)
+[y] Exit: setup with "Resume dog 5/32"; leave and back stays on setup;
+    Resume goes on at 5/32
+[y] Space right after Exit / Resume clicks presses nothing
+[y] Quit and reopen: Pass opens straight on the pass
+
+7. ROUNDS + COVERAGE
+[y] Three cards with bars; clicking Almost done starts on its first tag (cat)
+[y] Start card: "+ dog · Suggested pair: 16 of the same files"; V adds
+    it (16 → 32), V again takes it off
+[y] End card: "cat 52% → 100% here, library 52% → 100%", "continue to
+    kitten 8 left"; E goes on (see FOUND 2 about the "3" label); Space
+    returns to the lobby
+[y] Q from the end card goes back into the round
+[y] Tab, T and right click do nothing in a pass
+[y] Coverage bars white / red / dark; numbers right (cat 9 tagged, 9 no, 16 left)
+[y] %, Tagged, No, Not checked sort; No again flips
+
+8. FULL COVERAGE SWITCH
+[y] Tag with it off: not on any card, not in "198 answers to go", listed
+    under "Full coverage off · Not counted in the library total"
+[y] It can be picked for your own pass (34 unanswered)
+
+10. BATCH FROM PASS + FILES THAT DISAGREE
+[y] N then B: each Beach file gets its own no, no folder rule; files
+    leave (32 → 25); ⌘Z brings them back to the same file; redo takes
+    them out again
+[y] Y then B with a file marked no: "1 file is already marked 'no'",
+    checkbox "Keep 'no' on that file", Manage…, "Tag 5 files"
+[y] Manage…: row says "Keeps 'no' for dog"
+[y] Browse batch Yes (one selected file marked no) and No (one already
+    tagged): the line, the checkbox (on), Manage…; unticking changes both
+    buttons ("Only the 1 selected" → "Only the 2 selected", "No on 1" →
+    "No on 2"); "already has it: unchanged" line there
+
+2. CROP / EDIT / EXPORT / BAKE
+[y] Edit swaps the panel for Crop / Rotate / Format, with Cancel / Done
+[y] Corner and edge drags resize the box; presets 1:1 and 16:9 give the
+    right shape and 1:1 keeps it while dragging; Shift keeps the shape
+[y] R in Edit mode: the box turns with the picture (16:9 → 9:16)
+[y] Esc = Cancel, file view stays open; ⌘Z inside Edit mode steps back;
+    Enter = Done; one ⌘Z undoes the whole edit, redo puts it back
+[y] Q / E / 1 / 3 do nothing while editing
+[y] Format chips: JPEG (own) PNG WEBP AVIF; MP4 (own) WEBM MOV
+[y] Notes: "Larger file: PNG…" (JPEG → PNG); "re-encodes the video…" (video)
+[y] Export greyed out with no edits, active after
+[y] Status row "Exported mixed-clip.mp4"; sidebar Exports (1)
+[y] Export again with the same edits: opens that export, no new file
+[y] Export viewer: "Exported from mixed-clip.mp4", Go to the source
+    file, Delete
+[y] Exported file: 360×360 (the 1:1 crop), with sound
+[y] Bake lossless (crop a PNG): no dialog, file is now 480×480, tags and
+    score kept
+[y] Bake video to WEBM: one warning, file becomes beach-clip.webm (same
+    record); ⌘Z puts the .mp4 back
+
+11. LARGE IMAGES
+[y] Hover zoom on 6000×4000 and 4000×6000: right shape from the first
+    frame; thumbnail and full image in exactly the same place
+
+12. COMPARE
+[y] F full screen; Esc leaves; F F on / off
+[y] 31 picks: every file came up, no pair repeated
+[y] Pick, ⌘Z, ⇧⌘Z: pair and pick count back, then forward
+[y] Unsettled files button lights up, pair on screen stays, setting is
+    saved (couldn't check the "one unsettled" pairs: nothing was settled yet)
+
+16 / 22 / 23. COMPARE: PIN, 2 OR 3, BEST OF THREE
+[y] K pins: the pinned file stayed through 4 picks, win or lose
+[y] H hides the collection pills and the scale
+[y] − / + : 2 or 3; the middle one goes and comes back
+[y] Q / E move the lens and stop at the edges
+[y] Three: Space picks the best (2 picks recorded), the other two blur,
+    the next three come in; the focus stays in its place
+[y] One ⌘Z brings the set back, ⇧⌘Z moves on
