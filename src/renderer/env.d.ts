@@ -416,6 +416,10 @@ declare global {
                 tagId: number,
                 candidates: number[],
             ) => Promise<{ order: number[]; moments: Record<number, number>; error?: string }>;
+            modelSearch: (
+                text: string,
+                candidates: number[],
+            ) => Promise<{ order: number[]; moments: Record<number, number>; error?: string }>;
             modelSetMoment: (fileId: number, tagId: number, t: number) => Promise<void>;
             modelLearn: () => Promise<{ list: import("./src/shared/types/types").TagSkill[]; done: boolean }>;
             onModelSkills: (

@@ -590,6 +590,8 @@ const api = {
     modelSweepOpen: (open: boolean): Promise<void> => ipcRenderer.invoke("model:sweep-open", open),
     modelRank: (tagId: number, candidates: number[]): Promise<ModelRanking> =>
         ipcRenderer.invoke("model:rank", tagId, candidates),
+    modelSearch: (text: string, candidates: number[]): Promise<ModelRanking> =>
+        ipcRenderer.invoke("model:search", text, candidates),
     modelSetMoment: (fileId: number, tagId: number, t: number): Promise<void> =>
         ipcRenderer.invoke("model:set-moment", fileId, tagId, t),
     modelLearn: (): Promise<{ list: TagSkill[]; done: boolean }> => ipcRenderer.invoke("model:learn"),

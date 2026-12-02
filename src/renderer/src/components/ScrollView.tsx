@@ -56,7 +56,11 @@ export default function ScrollView({
     onPin,
     jumpTo = null,
     inspect,
+    moments,
 }: {
+    /** Search: where in each video the words match best (seconds); the
+     *  video starts a moment before, with a mark there. */
+    moments?: Record<number, number>;
     inspect?: InspectProps;
     initialFile: DbFile | null;
     resolver: SlotResolver;
@@ -76,6 +80,8 @@ export default function ScrollView({
      *  brought back. */
     jumpTo?: { file: DbFile; dir: "up" | "down"; n: number } | null;
 }): JSX.Element {
+    const momentOf = (f: DbFile): number | undefined =>
+        f.media_type === "video" ? moments?.[f.id] : undefined;
     // Edit mode is on (mirrors the session below, which needs the file
     // these slots give).
     const [editOpen, setEditOpen] = useState(false);
@@ -394,6 +400,10 @@ export default function ScrollView({
                                             muted: slot !== frontSlot,
                                             focused: active && slot === frontSlot,
                                             seeThrough: true,
+                                            startAt: momentOf(slotFiles[slot]!) != null
+                                                ? Math.max(0, momentOf(slotFiles[slot]!)! - 1)
+                                                : undefined,
+                                            marker: momentOf(slotFiles[slot]!),
                                             // Edit mode: the draft's turn, whole.
                                             rotation:
                                                 editing && slot === frontSlot

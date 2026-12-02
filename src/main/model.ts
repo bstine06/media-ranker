@@ -669,10 +669,30 @@ const textCache = new Map<string, number[]>();
 function rankForTag(tagId: number, candidates: number[]): Promise<ModelRanking> {
     if (!installed || !root || !index) return Promise.resolve({ order: candidates, moments: {}, error: "The model isn't ready" });
     const a = getTagAnswers().find((t) => t.tagId === tagId) ?? { yes: [], no: [] };
-    const moments = getTagMoments(tagId);
     const description =
         (getDb().prepare(`SELECT description FROM tags WHERE id = ?`).get(tagId) as { description: string | null } | undefined)
             ?.description ?? undefined;
+    return runRank(a.yes, a.no, getTagMoments(tagId), candidates, description);
+}
+
+/** Search: these files, best match for the words first, each video's
+ *  best-matching moment. */
+function searchFiles(text: string, candidates: number[]): Promise<ModelRanking> {
+    const words = text.trim().replace(/\s+/g, " ").slice(0, 300);
+    if (!installed || !root || !index) return Promise.resolve({ order: candidates, moments: {}, error: "The model isn't ready" });
+    if (!words) return Promise.resolve({ order: candidates, moments: {} });
+    return runRank([], [], {}, candidates, words);
+}
+
+function runRank(
+    yes: number[],
+    no: number[],
+    moments: Record<number, number>,
+    candidates: number[],
+    description: string | undefined,
+): Promise<ModelRanking> {
+    if (!root) return Promise.resolve({ order: candidates, moments: {}, error: "No library" });
+    const a = { yes, no };
     const indexPath = path.join(root, MODEL_INDEX_NAME);
     return new Promise((resolve) => {
         const p = utilityProcess.fork(path.join(__dirname, "modelLearner.js"), [], {
@@ -703,7 +723,10 @@ function rankForTag(tagId: number, candidates: number[]): Promise<ModelRanking> 
         );
         p.on("message", (msg: { type: string; textVec?: number[] } & ModelRanking) => {
             if (msg.type !== "ranked") return;
-            if (description && msg.textVec) textCache.set(description, msg.textVec);
+            if (description && msg.textVec) {
+                textCache.set(description, msg.textVec);
+                if (textCache.size > 200) textCache.delete(textCache.keys().next().value!);
+            }
             done({ order: msg.order, moments: msg.moments, error: msg.error });
         });
         p.on("exit", () => done({ order: candidates, moments: {}, error: "The learner stopped" }));
@@ -759,6 +782,7 @@ export function initModel(): void {
     ipcMain.handle("model:status", () => getModelStatus());
     ipcMain.handle("model:learn", () => learnTags());
     ipcMain.handle("model:rank", (_e, tagId: number, candidates: number[]) => rankForTag(tagId, candidates));
+    ipcMain.handle("model:search", (_e, text: string, candidates: number[]) => searchFiles(text, candidates));
     ipcMain.handle("model:set-moment", (_e, fileId: number, tagId: number, t: number) => setTagMoment(fileId, tagId, t));
     ipcMain.handle("model:download", () => void downloadModel());
     ipcMain.handle("model:cancel-download", () => download?.abort.abort());

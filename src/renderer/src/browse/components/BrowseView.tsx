@@ -31,6 +31,7 @@ import { useGuardedMove } from "@renderer/hooks/useGuardedMove";
 import { KEYS, isTyping } from "@renderer/lib/keys";
 import ConfirmDialog from "@renderer/components/ConfirmDialog";
 import { usePin } from "@renderer/contexts/PinContext";
+import { useModelStatus } from "@renderer/hooks/useModelStatus";
 
 // ─── BrowseView ───────────────────────────────────────────────────────────────
 
@@ -671,10 +672,46 @@ export default function BrowseView({
         refreshTags();
     };
 
-    const sortedFiles = useMemo(
-        () => sortFiles(files, sortMode, sortDirection),
-        [files, sortMode, sortDirection],
-    );
+    // ── Search (the Model): words re-sort the shown files, best match first ──
+    const modelStatus = useModelStatus();
+    const canSearch = !!modelStatus?.installed && !modelStatus.indexError;
+    const [searchText, setSearchText] = useState("");
+    const [search, setSearch] = useState<{
+        text: string;
+        order: number[];
+        moments: Record<number, number>;
+        error?: string;
+    } | null>(null);
+    const [searching, setSearching] = useState(false);
+    useEffect(() => {
+        const text = searchText.trim();
+        if (!text || !canSearch) {
+            setSearch(null);
+            setSearching(false);
+            return;
+        }
+        let stale = false;
+        setSearching(true);
+        const timer = setTimeout(() => {
+            void window.api.modelSearch(text, files.map((f) => f.id)).then((r) => {
+                if (stale) return;
+                setSearching(false);
+                setSearch({ text, ...r });
+            });
+        }, 350);
+        return () => {
+            stale = true;
+            clearTimeout(timer);
+        };
+    }, [searchText, files, canSearch]);
+
+    const sortedFiles = useMemo(() => {
+        const plain = sortFiles(files, sortMode, sortDirection);
+        if (!search || search.error) return plain;
+        // Best match first; files it hasn't read yet after, in the usual order.
+        const at = new Map(search.order.map((id, i) => [id, i]));
+        return [...plain].sort((a, b) => (at.get(a.id) ?? Infinity) - (at.get(b.id) ?? Infinity));
+    }, [files, sortMode, sortDirection, search]);
     const sortedFilesRef = useRef(sortedFiles);
     sortedFilesRef.current = sortedFiles;
 
@@ -966,6 +1003,7 @@ export default function BrowseView({
                         : undefined
                 }
                 jumpTo={jumpTo}
+                moments={search && !search.error ? search.moments : undefined}
                 onPin={pinAndCompare}
                 progress={{
                     index: browseScrollIndex + 1,
@@ -1182,6 +1220,55 @@ export default function BrowseView({
                     {files.length} files
                 </span>
             </div>
+        </div>
+
+        {/* Search */}
+        <div className="flex items-center gap-2 border-b border-neutral-800 px-5 py-1.5">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} className="h-3.5 w-3.5 shrink-0 text-neutral-600">
+                <circle cx="8.5" cy="8.5" r="5.5" />
+                <path d="M13 13l4 4" strokeLinecap="round" />
+            </svg>
+            <input
+                value={searchText}
+                disabled={!canSearch}
+                onChange={(e) => setSearchText(e.target.value)}
+                onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === "Escape") {
+                        if (searchText) setSearchText("");
+                        else (e.target as HTMLInputElement).blur();
+                    } else if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                }}
+                maxLength={300}
+                placeholder={
+                    canSearch
+                        ? "Search by what's in it, e.g. a dog on the beach at sunset"
+                        : modelStatus?.installed
+                          ? "Search needs the Model working (Model view)"
+                          : "Search needs the Model (Model view)"
+                }
+                className="min-w-0 flex-1 bg-transparent py-0.5 text-xs text-neutral-200 placeholder-neutral-600 outline-none disabled:cursor-not-allowed"
+            />
+            {searching && <span className="shrink-0 text-[11px] text-neutral-600">Searching…</span>}
+            {!searching && search?.error && (
+                <span className="shrink-0 text-[11px] text-red-400" title={search.error}>
+                    Search failed
+                </span>
+            )}
+            {!searching && search && !search.error && search.order.length < files.length && (
+                <span className="shrink-0 text-[11px] text-neutral-600">
+                    {files.length - search.order.length} not read yet (at the end)
+                </span>
+            )}
+            {searchText && (
+                <button
+                    onClick={() => setSearchText("")}
+                    title="Clear the search (Esc)"
+                    className="shrink-0 rounded px-1 text-xs text-neutral-500 hover:text-neutral-300"
+                >
+                    ✕
+                </button>
+            )}
         </div>
 
         {/* Body */}
