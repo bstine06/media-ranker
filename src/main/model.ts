@@ -660,12 +660,19 @@ export interface ModelRanking {
     error?: string;
 }
 
+/** Descriptions' embeddings, kept for the session (the text encoder is
+ *  slow to load). */
+const textCache = new Map<string, number[]>();
+
 /** Learns the tag from its answers (and moments) as they are now and
  *  orders these files by how unsure it is about each. */
 function rankForTag(tagId: number, candidates: number[]): Promise<ModelRanking> {
     if (!installed || !root || !index) return Promise.resolve({ order: candidates, moments: {}, error: "The model isn't ready" });
     const a = getTagAnswers().find((t) => t.tagId === tagId) ?? { yes: [], no: [] };
     const moments = getTagMoments(tagId);
+    const description =
+        (getDb().prepare(`SELECT description FROM tags WHERE id = ?`).get(tagId) as { description: string | null } | undefined)
+            ?.description ?? undefined;
     const indexPath = path.join(root, MODEL_INDEX_NAME);
     return new Promise((resolve) => {
         const p = utilityProcess.fork(path.join(__dirname, "modelLearner.js"), [], {
@@ -680,10 +687,24 @@ function rankForTag(tagId: number, candidates: number[]): Promise<ModelRanking> 
             resolve(r);
         };
         p.on("spawn", () =>
-            p.postMessage({ type: "rank", indexPath, model: MODEL_ID, yes: a.yes, no: a.no, moments, candidates }),
+            p.postMessage({
+                type: "rank",
+                indexPath,
+                model: MODEL_ID,
+                yes: a.yes,
+                no: a.no,
+                moments,
+                candidates,
+                description,
+                textVec: description ? textCache.get(description) : undefined,
+                textModel: path.join(modelDir(), "text_model.onnx"),
+                tokenizer: path.join(modelDir(), "tokenizer.json"),
+            }),
         );
-        p.on("message", (msg: { type: string } & ModelRanking) => {
-            if (msg.type === "ranked") done({ order: msg.order, moments: msg.moments, error: msg.error });
+        p.on("message", (msg: { type: string; textVec?: number[] } & ModelRanking) => {
+            if (msg.type !== "ranked") return;
+            if (description && msg.textVec) textCache.set(description, msg.textVec);
+            done({ order: msg.order, moments: msg.moments, error: msg.error });
         });
         p.on("exit", () => done({ order: candidates, moments: {}, error: "The learner stopped" }));
     });

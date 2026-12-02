@@ -668,6 +668,8 @@ const api = {
 
     reorderTags: (categoryId: number | null, tagIds: number[]): Promise<void> =>
         ipcRenderer.invoke("reorder-tags", categoryId, tagIds),
+    setTagDescription: (tagId: number, text: string): Promise<void> =>
+        ipcRenderer.invoke("set-tag-description", tagId, text),
     setTagSweep: (tagId: number, on: boolean): Promise<void> =>
         ipcRenderer.invoke("set-tag-sweep", tagId, on),
     setCategoryTagsSweep: (categoryId: number, on: boolean): Promise<void> =>

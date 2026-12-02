@@ -68,6 +68,9 @@ export interface DbTag {
     order_index: number;
     /** 1: meant for full coverage (if its category is too). */
     sweep: number;
+    /** Words for the Model: what the tag shows (a head start for a tag
+     *  with few answers). */
+    description?: string | null;
 }
 
 export interface DbTagCategory {
@@ -831,6 +834,11 @@ function runMigrations(db: Database.Database): void {
         );
         CREATE INDEX IF NOT EXISTS idx_exports_source ON exports(source_id, edits_key);
     `);
+
+    // Migration 13: a tag's description, for the Model.
+    if (!(db.prepare(`PRAGMA table_info(tags)`).all() as { name: string }[]).some((c) => c.name === "description")) {
+        db.exec(`ALTER TABLE tags ADD COLUMN description TEXT`);
+    }
 
     // Migration 12: where in a video a tag is (a model round's "yes, here").
     // Not undo-tracked: a moment only counts while the file has the tag, so
@@ -2971,6 +2979,12 @@ export function getTagCoverage(
             conflicts: conflictBy.get(tagId) ?? 0,
         })),
     };
+}
+
+/** A tag's description for the Model (empty: none). */
+export function setTagDescription(tagId: number, text: string): void {
+    const clean = text.trim().replace(/\s+/g, " ").slice(0, 300);
+    getDb().prepare(`UPDATE tags SET description = ? WHERE id = ?`).run(clean || null, tagId);
 }
 
 /** A model round's "yes, here": the tag is at `t` seconds in the file. */

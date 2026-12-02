@@ -90,6 +90,7 @@ import {
     getTagImplications,
     reorderTags,
     setTagSweep,
+    setTagDescription,
     setCategoryTagsSweep,
     previewTagImplication,
     addTagImplication,
@@ -1619,6 +1620,9 @@ function registerIpcHandlers(): void {
         const row = getDb().prepare(`SELECT name FROM tag_categories WHERE id = ?`).get(id) as { name: string } | undefined;
         return row?.name ?? "a category";
     };
+    ipcMain.handle("set-tag-description", (_event, tagId: number, text: string) =>
+        record(`Described ${tagLabel(tagId)}`, () => setTagDescription(tagId, text)),
+    );
     ipcMain.handle("set-tag-sweep", (_event, tagId: number, on: boolean) =>
         record(`Full coverage ${on ? "on" : "off"} for ${tagLabel(tagId)}`, () =>
             setTagSweep(tagId, on),

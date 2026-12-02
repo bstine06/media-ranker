@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useModelStatus } from "@renderer/hooks/useModelStatus";
 import { useTags } from "@renderer/contexts/TagsContext";
 import type { ModelStatus, TagSkill } from "@renderer/shared/types/types";
+import { TagDescription } from "./TagDescription";
 
 // Model: the opt-in download of SigLIP 2 and the background reading of the
 // library (an embedding per image and per sampled video frame; main/model.ts).
@@ -254,7 +255,11 @@ function Skills({ allRead, read }: { allRead: boolean; read: number }): JSX.Elem
     if (!skills) return <></>;
     const name = (id: number) => allTags.find((t) => t.id === id)?.name ?? "?";
     const order = { sees: 0, more: 1, cant: 2 };
-    const list = [...skills.list].sort(
+    // Tags with a description but no answers yet get a row too.
+    const described = allTags
+        .filter((t) => t.description && !skills.list.some((k) => k.id === t.id))
+        .map((t): TagSkill => ({ id: t.id, yes: 0, no: 0, verdict: "more", auc: null }));
+    const list = [...skills.list, ...(skills.done ? described : [])].sort(
         (a, b) => order[a.verdict] - order[b.verdict] || (b.auc ?? 0) - (a.auc ?? 0) || b.yes + b.no - (a.yes + a.no),
     );
     return (
@@ -263,6 +268,8 @@ function Skills({ allRead, read }: { allRead: boolean; read: number }): JSX.Elem
                 <h3 className="text-sm font-semibold text-neutral-200">What it can see</h3>
                 <p className="text-xs text-neutral-500">
                     Learned from each tag's answers (tags and noes), then tested on answers it wasn't learning from.
+                    A description helps a tag with few answers: model rounds on it go by the words until it has 3
+                    yes and 3 no.
                     {!allRead && " Files not read yet aren't counted."}
                 </p>
             </div>
@@ -283,7 +290,12 @@ function Skills({ allRead, read }: { allRead: boolean; read: number }): JSX.Elem
                     <tbody>
                         {list.map((k) => (
                             <tr key={k.id} className="border-b border-neutral-800/60">
-                                <td className="py-2 pr-4 text-neutral-200">{name(k.id)}</td>
+                                <td className="py-2 pr-4 text-neutral-200">
+                                    <div>{name(k.id)}</div>
+                                    <div className="mt-1 max-w-[16rem]">
+                                        <TagDescription tagId={k.id} compact />
+                                    </div>
+                                </td>
                                 <td className="py-2 pr-4 text-right tabular-nums text-neutral-400">
                                     {k.yes} yes · {k.no} no
                                 </td>

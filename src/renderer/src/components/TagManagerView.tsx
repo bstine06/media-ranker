@@ -1,3 +1,4 @@
+import { TagDescription } from "./TagDescription";
 import { useTags } from "@renderer/contexts/TagsContext";
 import {
     DbTag,
@@ -646,6 +647,16 @@ function TagEditor({
             <TagCoverageSummary tagId={tag.id} coverage={coverage} />
 
             <TagLinksEditor tag={tag} />
+
+            <div className="flex flex-col gap-1">
+                <label className="text-[11px] font-medium uppercase tracking-wider text-neutral-500">
+                    Description for the Model
+                </label>
+                <TagDescription tagId={tag.id} />
+                <p className="text-[11px] text-neutral-600">
+                    What the tag shows, in plain words. Helps the Model on a tag with few answers yet.
+                </p>
+            </div>
 
             {(() => {
                 const live = tagMap.get(tag.id) ?? tag;

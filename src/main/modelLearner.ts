@@ -15,12 +15,17 @@
 //
 // In:  { type: "learn", indexPath, model, tags: [{ id, yes, no, moments }] }
 // Out: { type: "tag", result } per tag, then { type: "end" }
-// In:  { type: "rank", indexPath, model, yes, no, moments, candidates }
-// Out: { type: "ranked", order, moments, error? }: candidates least sure
-//      first (read ones; the rest after, as given), each read video's best
-//      moment in seconds
+// In:  { type: "rank", indexPath, model, yes, no, moments, candidates,
+//        description?, textVec?, textModel?, tokenizer? }
+// Out: { type: "ranked", order, moments, textVec?, error? }: candidates least
+//      sure first (read ones; the rest after, as given), each read video's
+//      best moment in seconds. A tag with a description and fewer than
+//      FEW answers either way goes by the description instead: best
+//      matches first (textVec: its embedding, for main to keep).
 
 import Database from "better-sqlite3";
+import * as ort from "onnxruntime-node";
+import { loadTokenizer } from "./siglipTokenizer";
 
 const DIM = 768;
 /** Frames of a no file used (spread over it): more add little. */
@@ -67,7 +72,13 @@ interface RankMsg {
     no: number[];
     moments: Record<number, number>;
     candidates: number[];
+    description?: string;
+    textVec?: number[];
+    textModel?: string;
+    tokenizer?: string;
 }
+/** Below this many answers either way, a description beats learning. */
+const FEW = 3;
 
 const port = process.parentPort;
 port.on("message", (e: { data: LearnMsg | RankMsg }) => {
@@ -114,7 +125,7 @@ function learnAll(msg: LearnMsg): void {
     port.postMessage({ type: "end" });
 }
 
-function rank(msg: RankMsg): void {
+async function rank(msg: RankMsg): Promise<void> {
     let ix: ReturnType<typeof openIndex>;
     try {
         ix = openIndex(msg.indexPath, msg.model);
@@ -124,9 +135,51 @@ function rank(msg: RankMsg): void {
     }
     const yes = msg.yes.filter((id) => ix.ok.has(id)).map((id) => ({ ...ix.bagOf(id), moment: msg.moments[id] }));
     const no = msg.no.filter((id) => ix.ok.has(id)).map((id) => spread(ix.bagOf(id).frames, NO_FRAMES));
+    // Few answers and a description: by the words, best matches first.
+    if ((yes.length < FEW || no.length < FEW) && msg.description) {
+        try {
+            const text = msg.textVec ? Float32Array.from(msg.textVec) : await embedText(msg);
+            const scored: { id: number; s: number }[] = [];
+            const unread: number[] = [];
+            const moments: Record<number, number> = {};
+            for (const id of msg.candidates) {
+                if (!ix.ok.has(id)) {
+                    unread.push(id);
+                    continue;
+                }
+                const bag = ix.bagOf(id);
+                let top = -Infinity;
+                bag.frames.forEach((f, k) => {
+                    const s = dot(text, f);
+                    if (s > top) {
+                        top = s;
+                        moments[id] = bag.times[k];
+                    }
+                });
+                scored.push({ id, s: top });
+            }
+            ix.db.close();
+            scored.sort((a, b) => b.s - a.s);
+            port.postMessage({
+                type: "ranked",
+                order: [...scored.map((x) => x.id), ...unread],
+                moments,
+                textVec: Array.from(text),
+            });
+        } catch (err) {
+            ix.db.close();
+            port.postMessage({ type: "ranked", order: msg.candidates, moments: {}, error: `Description: ${String(err)}` });
+        }
+        return;
+    }
     if (yes.length === 0 || no.length === 0) {
         ix.db.close();
-        port.postMessage({ type: "ranked", order: msg.candidates, moments: {}, error: "Needs at least one yes and one no" });
+        port.postMessage({
+            type: "ranked",
+            order: msg.candidates,
+            moments: {},
+            error: "Needs at least one yes and one no, or a description",
+        });
         return;
     }
     const m = learn(yes, no);
@@ -317,4 +370,18 @@ function fromHalf(buf: Buffer): Float32Array {
         out[i] = e === 0 ? s * 2 ** -14 * (f / 1024) : e === 31 ? s * Infinity : s * 2 ** (e - 15) * (1 + f / 1024);
     }
     return out;
+}
+
+/** A description's embedding from the text encoder, as SigLIP 2 was
+ *  trained to read it (lower case, in a sentence). */
+async function embedText(msg: RankMsg): Promise<Float32Array> {
+    if (!msg.textModel || !msg.tokenizer || !msg.description) throw new Error("No text encoder");
+    const ids = loadTokenizer(msg.tokenizer).encode(`this is a photo of ${msg.description.toLowerCase()}.`);
+    const session = await ort.InferenceSession.create(msg.textModel, { executionProviders: ["cpu"] });
+    const r = await session.run({ input_ids: new ort.Tensor("int64", BigInt64Array.from(ids.map(BigInt)), [1, ids.length]) });
+    const v = r.pooler_output.data as Float32Array;
+    let s = 0;
+    for (let i = 0; i < DIM; i++) s += v[i] * v[i];
+    s = Math.sqrt(s) || 1;
+    return Float32Array.from(v.slice(0, DIM), (x) => x / s);
 }

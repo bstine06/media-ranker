@@ -69,6 +69,8 @@ export interface DbTag {
     order_index: number;
     /** 1: meant for full coverage (if its category is too). */
     sweep: number;
+    /** Words for the Model: what the tag shows. */
+    description?: string | null;
     /** On a file's (or folder's) tag list: it comes from the file's folder
      *  or is implied by another tag, so it can only be removed at its source. */
     inherited?: boolean;
