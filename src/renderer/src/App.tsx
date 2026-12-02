@@ -188,7 +188,7 @@ export default function App(): JSX.Element {
                 <div className="titlebar-drag flex h-10 shrink-0 items-center bg-neutral-900 px-4 pl-20">
                     <div className="titlebar-drag flex flex-1 items-center justify-center">
                         <span className="text-sm font-medium text-neutral-400">
-                            Media Ranker
+                            Unfuck
                         </span>
                         {scanResult && (
                             <span className="ml-3 text-xs text-neutral-600">

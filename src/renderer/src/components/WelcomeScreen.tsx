@@ -24,7 +24,7 @@ export default function WelcomeScreen({
     return (
         <div className="flex h-full flex-col items-center justify-center gap-6 bg-neutral-950">
             <div className="titlebar-drag absolute inset-x-0 top-0 h-10" />
-            <h1 className="text-3xl font-bold text-white">Media Ranker</h1>
+            <h1 className="text-3xl font-bold text-white">Unfuck</h1>
             <p className="text-neutral-400">
                 {message || "Choose a folder to begin."}
             </p>

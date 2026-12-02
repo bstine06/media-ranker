@@ -1927,6 +1927,12 @@ app.on("render-process-gone", (_event, _contents, details) => {
 });
 
 app.whenReady().then(() => {
+    // npm run dev runs the stock Electron app: give the Dock the app's own
+    // icon (the built app carries it in its bundle, build/icon.icns).
+    if (!app.isPackaged && process.platform === "darwin") {
+        const icon = nativeImage.createFromPath(join(__dirname, "../../build/icon.png"));
+        if (!icon.isEmpty()) app.dock.setIcon(icon);
+    }
     protocol.handle("media", async (request) => {
         // Drop any ?query: it only versions the URL (so a baked or replaced
         // file isn't served from cache), it isn't part of the path.

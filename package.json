@@ -42,7 +42,7 @@
   },
   "build": {
     "appId": "com.yourname.media-ranker",
-    "productName": "Media Ranker",
+    "productName": "Unfuck",
     "asar": true,
     "asarUnpack": [
       "node_modules/better-sqlite3/**",
