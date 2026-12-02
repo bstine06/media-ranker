@@ -2960,6 +2960,40 @@ export function getTagCoverage(
     };
 }
 
+/** Every tag's answers among active files, as Coverage counts them: yes =
+ *  has it from any source; no = a firm no (taken off, a pass, or ruled out
+ *  by the folder) on a file that doesn't have it. For the Model's learning. */
+export function getTagAnswers(): { tagId: number; yes: number[]; no: number[] }[] {
+    const db = getDb();
+    const by = new Map<number, { yes: number[]; no: number[] }>();
+    const get = (id: number) => {
+        let r = by.get(id);
+        if (!r) by.set(id, (r = { yes: [], no: [] }));
+        return r;
+    };
+    for (const r of db
+        .prepare(
+            `SELECT DISTINCT e.tag_id AS t, e.file_id AS f FROM file_effective_tags e
+             JOIN files ON files.id = e.file_id WHERE files.status = 'active'`,
+        )
+        .all() as { t: number; f: number }[]) {
+        get(r.t).yes.push(r.f);
+    }
+    for (const r of db
+        .prepare(
+            `SELECT DISTINCT c.tag_id AS t, c.file_id AS f FROM (
+                 SELECT file_id, tag_id FROM tag_checks WHERE rejected = 1 OR passed = 1
+                 UNION SELECT file_id, tag_id FROM file_derived_noes) c
+             JOIN files ON files.id = c.file_id
+             WHERE files.status = 'active' AND NOT EXISTS (
+                 SELECT 1 FROM file_effective_tags e WHERE e.file_id = c.file_id AND e.tag_id = c.tag_id)`,
+        )
+        .all() as { t: number; f: number }[]) {
+        get(r.t).no.push(r.f);
+    }
+    return [...by].map(([tagId, r]) => ({ tagId, ...r }));
+}
+
 // Ids of files passing a tag filter (see tagFilter.ts), any status.
 export function getFileIdsByFilter(tree: FilterNode | null): number[] {
     const filter = filterSql(tree);

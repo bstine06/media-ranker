@@ -8,7 +8,7 @@ import type { EditPlan } from "@main/edit";
 import type { DbExport } from "@main/db";
 import type { ExportJob, StartResult } from "@main/exports";
 import type { CollectionRank, SettleStats } from "@main/scores";
-import type { ModelStatus } from "@main/model";
+import type { ModelStatus, TagSkill } from "@main/model";
 
 export interface FolderNode {
     name: string;
@@ -586,6 +586,11 @@ const api = {
     modelSetPaused: (paused: boolean): Promise<void> => ipcRenderer.invoke("model:set-paused", paused),
     modelSetFast: (fast: boolean): Promise<void> => ipcRenderer.invoke("model:set-fast", fast),
     modelSweepOpen: (open: boolean): Promise<void> => ipcRenderer.invoke("model:sweep-open", open),
+    modelLearn: (): Promise<{ list: TagSkill[]; done: boolean }> => ipcRenderer.invoke("model:learn"),
+    onModelSkills: (callback: (s: { list: TagSkill[]; done: boolean }) => void) => {
+        const handler = (_: unknown, s: { list: TagSkill[]; done: boolean }) => callback(s);
+        return listen("model:skills", handler);
+    },
     onModelStatus: (callback: (s: ModelStatus) => void) => {
         const handler = (_: unknown, s: ModelStatus) => callback(s);
         return listen("model:status", handler);

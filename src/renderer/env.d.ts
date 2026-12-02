@@ -410,6 +410,10 @@ declare global {
             modelSetPaused: (paused: boolean) => Promise<void>;
             modelSetFast: (fast: boolean) => Promise<void>;
             modelSweepOpen: (open: boolean) => Promise<void>;
+            modelLearn: () => Promise<{ list: import("./src/shared/types/types").TagSkill[]; done: boolean }>;
+            onModelSkills: (
+                callback: (s: { list: import("./src/shared/types/types").TagSkill[]; done: boolean }) => void,
+            ) => () => void;
             onModelStatus: (callback: (s: import("./src/shared/types/types").ModelStatus) => void) => () => void;
 
             // Undo history (see main/undo.ts)

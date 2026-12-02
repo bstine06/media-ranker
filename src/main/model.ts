@@ -22,7 +22,9 @@ import { mkdir, rename, rm, unlink } from "fs/promises";
 import { setPriority } from "os";
 import path from "path";
 import { Readable } from "stream";
-import { getDb } from "./db";
+import { getDb, getTagAnswers } from "./db";
+import type { TagSkill } from "./modelLearner";
+export type { TagSkill } from "./modelLearner";
 
 // ── The model files (pinned: a fixed revision, checked after download) ──
 
@@ -472,6 +474,8 @@ export function modelLibraryChanged(): void {
 /** A library was opened (not a rescan of the same one). */
 export function modelOpenLibrary(r: string): void {
     stopWorker();
+    learner?.kill();
+    skills = null;
     root = r;
     openIndex(r);
     dropOrphans();
@@ -540,6 +544,8 @@ async function downloadModel(): Promise<void> {
 
 async function removeModel(): Promise<void> {
     download?.abort.abort();
+    learner?.kill();
+    skills = null;
     stopWorker();
     installed = false;
     await rm(modelDir(), { recursive: true, force: true }).catch(() => {});
@@ -554,6 +560,72 @@ async function removeModel(): Promise<void> {
     queueStale = true;
     counts = root && index ? { ...counts, done: 0, failed: 0 } : counts;
     sendStatus(true);
+}
+
+// ── Learning: what each tag looks like, and whether the model can see it ──
+
+let skills: { key: string; list: TagSkill[]; done: boolean } | null = null;
+let learner: UtilityProcess | null = null;
+
+const sendSkills = () =>
+    BrowserWindow.getAllWindows()[0]?.webContents.send("model:skills", {
+        list: skills?.list ?? [],
+        done: skills?.done ?? true,
+    });
+
+/** Learns every tag with answers (again only if the answers or the files
+ *  read changed since last time). Results arrive tag by tag. */
+function learnTags(): { list: TagSkill[]; done: boolean } {
+    if (!installed || !root || !index) return { list: [], done: true };
+    const answers = getTagAnswers().filter((t) => t.yes.length + t.no.length > 0);
+    const key = createHash("sha1")
+        .update(JSON.stringify([root, counts.done, answers]))
+        .digest("hex");
+    if (skills?.key === key) return { list: skills.list, done: skills.done };
+    learner?.kill();
+    const mine = { key, list: [] as TagSkill[], done: false };
+    skills = mine;
+    const p = utilityProcess.fork(path.join(__dirname, "modelLearner.js"), [], {
+        serviceName: "Model learner",
+        stdio: "inherit",
+    });
+    learner = p;
+    p.on("spawn", () => {
+        if (p.pid) {
+            try {
+                setPriority(p.pid, 10);
+            } catch {
+                /* normal priority */
+            }
+        }
+        p.postMessage({
+            type: "learn",
+            indexPath: path.join(root!, MODEL_INDEX_NAME),
+            model: MODEL_ID,
+            tags: answers.map((t) => ({ id: t.tagId, yes: t.yes, no: t.no })),
+        });
+    });
+    p.on("message", (msg: { type: string; result?: TagSkill }) => {
+        if (skills !== mine) return;
+        if (msg.type === "tag" && msg.result) {
+            mine.list.push(msg.result);
+            sendSkills();
+        } else if (msg.type === "end") {
+            mine.done = true;
+            sendSkills();
+            p.kill();
+        }
+    });
+    p.on("exit", () => {
+        if (learner === p) learner = null;
+        if (skills === mine && !mine.done) {
+            // Stopped early: try again next time.
+            mine.done = true;
+            mine.key = "";
+            sendSkills();
+        }
+    });
+    return { list: mine.list, done: false };
 }
 
 // ── Setup ──
@@ -576,6 +648,7 @@ export function initModel(): void {
     }, 20_000);
 
     ipcMain.handle("model:status", () => getModelStatus());
+    ipcMain.handle("model:learn", () => learnTags());
     ipcMain.handle("model:download", () => void downloadModel());
     ipcMain.handle("model:cancel-download", () => download?.abort.abort());
     ipcMain.handle("model:remove", () => removeModel());
@@ -598,6 +671,7 @@ export function initModel(): void {
         pump();
     });
     app.on("will-quit", () => {
+        learner?.kill();
         stopWorker();
         closeIndex();
     });

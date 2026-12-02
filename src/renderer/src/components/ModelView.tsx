@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useModelStatus } from "@renderer/hooks/useModelStatus";
-import type { ModelStatus } from "@renderer/shared/types/types";
+import { useTags } from "@renderer/contexts/TagsContext";
+import type { ModelStatus, TagSkill } from "@renderer/shared/types/types";
 
 // Model: the opt-in download of SigLIP 2 and the background reading of the
 // library (a fingerprint per image and per sampled video frame; main/model.ts).
@@ -175,6 +176,8 @@ function Indexing({ s }: { s: ModelStatus }): JSX.Element {
                 </div>
             )}
 
+            {s.library && <Skills allRead={s.pending === 0} read={s.done} />}
+
             <div className="border-t border-neutral-800 pt-4">
                 {confirmRemove ? (
                     <div className="flex flex-wrap items-center gap-3">
@@ -202,4 +205,95 @@ function Indexing({ s }: { s: ModelStatus }): JSX.Element {
             </div>
         </div>
     );
+}
+
+const pct = (a: number) => `${Math.round(a * 100)}%`;
+const RIGHT_HINT =
+    "Shown a file with the tag and one without (from answers it wasn't learning from), how often it picks the one with the tag. 50% is a coin flip.";
+
+/** Per tag: learned from its yes and no answers, then tested on answers it
+ *  wasn't shown (main/modelLearner.ts). */
+function Skills({ allRead, read }: { allRead: boolean; read: number }): JSX.Element {
+    const { allTags } = useTags();
+    const [skills, setSkills] = useState<{ list: TagSkill[]; done: boolean } | null>(null);
+    useEffect(() => {
+        let live = true;
+        window.api
+            .modelLearn()
+            .then((r) => live && setSkills(r))
+            .catch(() => {});
+        const off = window.api.onModelSkills((r) => live && setSkills({ list: [...r.list], done: r.done }));
+        return () => {
+            live = false;
+            off();
+        };
+        // Again once the library is all read (more answers are usable).
+    }, [allRead, allRead ? read : 0]);
+    if (!skills) return <></>;
+    const name = (id: number) => allTags.find((t) => t.id === id)?.name ?? "?";
+    const order = { sees: 0, more: 1, cant: 2 };
+    const list = [...skills.list].sort(
+        (a, b) => order[a.verdict] - order[b.verdict] || (b.auc ?? 0) - (a.auc ?? 0) || b.yes + b.no - (a.yes + a.no),
+    );
+    return (
+        <div className="space-y-3">
+            <div>
+                <h3 className="text-sm font-semibold text-neutral-200">What it can see</h3>
+                <p className="text-xs text-neutral-500">
+                    Learned from each tag's answers (tags and noes), then tested on answers it wasn't learning from.
+                    {!allRead && " Files not read yet aren't counted."}
+                </p>
+            </div>
+            {list.length === 0 && skills.done ? (
+                <p className="text-neutral-500">No tags have answers yet.</p>
+            ) : (
+                <table className="w-full text-sm">
+                    <thead>
+                        <tr className="border-b border-neutral-800 text-left text-xs text-neutral-500">
+                            <th className="py-2 pr-4 font-normal">Tag</th>
+                            <th className="py-2 pr-4 text-right font-normal">Answers</th>
+                            <th className="py-2 pr-4 font-normal">Result</th>
+                            <th className="py-2 text-right font-normal" title={RIGHT_HINT}>
+                                Right
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {list.map((k) => (
+                            <tr key={k.id} className="border-b border-neutral-800/60">
+                                <td className="py-2 pr-4 text-neutral-200">{name(k.id)}</td>
+                                <td className="py-2 pr-4 text-right tabular-nums text-neutral-400">
+                                    {k.yes} yes · {k.no} no
+                                </td>
+                                <td className="py-2 pr-4">
+                                    {k.verdict === "sees" ? (
+                                        <span className="text-emerald-300">Can see it</span>
+                                    ) : k.verdict === "cant" ? (
+                                        <span className="text-red-300">Can't see it</span>
+                                    ) : (
+                                        <span className="text-neutral-400">
+                                            Needs more answers
+                                            <span className="text-neutral-500"> · {needs(k)}</span>
+                                        </span>
+                                    )}
+                                </td>
+                                <td className="py-2 text-right tabular-nums text-neutral-400" title={RIGHT_HINT}>
+                                    {k.auc == null ? "" : pct(k.auc)}
+                                </td>
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            )}
+            {!skills.done && <p className="text-xs text-neutral-500">Learning…</p>}
+        </div>
+    );
+}
+
+/** What a tag without a result yet is short of. */
+function needs(k: TagSkill): string {
+    const yes = Math.max(0, 5 - k.yes);
+    const no = Math.max(0, 5 - k.no);
+    if (yes || no) return [yes && `${yes} more yes`, no && `${no} more no`].filter(Boolean).join(", ");
+    return "not sure yet";
 }

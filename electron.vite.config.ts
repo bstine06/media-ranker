@@ -9,7 +9,8 @@ export default defineConfig({
       rollupOptions: {
         input: {
           index: 'src/main/index.ts',
-          modelWorker: 'src/main/modelWorker.ts'
+          modelWorker: 'src/main/modelWorker.ts',
+          modelLearner: 'src/main/modelLearner.ts'
         }
       }
     }

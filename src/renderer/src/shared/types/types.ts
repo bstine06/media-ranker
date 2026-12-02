@@ -403,3 +403,14 @@ export interface ModelStatus {
     secondsLeft: number | null;
     error: string | null;
 }
+
+/** What the Model learned about one tag (main/modelLearner.ts). */
+export interface TagSkill {
+    id: number;
+    yes: number;
+    no: number;
+    verdict: "sees" | "cant" | "more";
+    /** Of a yes file and a no file it wasn't shown, how often it ranks the
+     *  yes higher (0.5: a coin flip). */
+    auc: number | null;
+}
