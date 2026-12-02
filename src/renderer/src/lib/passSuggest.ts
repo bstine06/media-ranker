@@ -1,18 +1,20 @@
 import type { DbTagWithCategory, FilterNode, TagCoverageRaw } from "@renderer/shared/types/types";
 import { fullCoverage } from "./fullCoverage";
 
-// What a pass suggests: the three kinds of tag to work on (the lobby's
+// What a pass suggests: the kinds of tag to work on (the lobby's
 // cards, and what comes next in a suggested run), and a second tag to answer
 // along with one. Always about unanswered files: the aim is every tag at 100%.
 
 export type PassKind = "unanswered" | "almost" | "rare";
 
+const NAMES: Record<PassKind, string> = { unanswered: "Most unanswered", almost: "Almost done", rare: "Rare" };
+/** The lobby's cards. (Rare isn't offered any more: a run saved from it
+ *  still resumes.) */
 export const KINDS: [PassKind, string][] = [
-    ["unanswered", "Most unanswered"],
-    ["almost", "Almost done"],
-    ["rare", "Rare"],
+    ["unanswered", NAMES.unanswered],
+    ["almost", NAMES.almost],
 ];
-export const kindName = (k: PassKind): string => KINDS.find((x) => x[0] === k)![1];
+export const kindName = (k: PassKind): string => NAMES[k];
 
 /** A tag's answers in a scope (and the library). */
 export interface TagLeft {
