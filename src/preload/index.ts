@@ -8,7 +8,7 @@ import type { EditPlan } from "@main/edit";
 import type { DbExport } from "@main/db";
 import type { ExportJob, StartResult } from "@main/exports";
 import type { CollectionRank, SettleStats } from "@main/scores";
-import type { DuplicateState, ModelRanking, ModelStatus, TagSkill } from "@main/model";
+import type { DuplicateState, ModelRanking, ModelStatus, SkillsState } from "@main/model";
 
 export interface FolderNode {
     name: string;
@@ -603,9 +603,9 @@ const api = {
         ipcRenderer.invoke("model:search", text, candidates),
     modelSetMoment: (fileId: number, tagId: number, t: number): Promise<void> =>
         ipcRenderer.invoke("model:set-moment", fileId, tagId, t),
-    modelLearn: (): Promise<{ list: TagSkill[]; done: boolean }> => ipcRenderer.invoke("model:learn"),
-    onModelSkills: (callback: (s: { list: TagSkill[]; done: boolean }) => void) => {
-        const handler = (_: unknown, s: { list: TagSkill[]; done: boolean }) => callback(s);
+    modelLearn: (): Promise<SkillsState> => ipcRenderer.invoke("model:learn"),
+    onModelSkills: (callback: (s: SkillsState) => void) => {
+        const handler = (_: unknown, s: SkillsState) => callback(s);
         return listen("model:skills", handler);
     },
     onModelStatus: (callback: (s: ModelStatus) => void) => {

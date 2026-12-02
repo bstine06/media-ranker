@@ -21,7 +21,8 @@
 // In:  { type: "learn", indexPath, model, tags: [{ id, yes, no, moments,
 //        description?, textVec? }], textModel, tokenizer }
 // Out: { type: "text", text, vec } per description it had to read (for main
-//      to keep), { type: "tag", result } per tag, then { type: "end" }
+//      to keep), { type: "checking", id } and { type: "tag", result } per
+//      tag, then { type: "end" }
 // In:  { type: "rank", indexPath, model, yes, no, moments, candidates,
 //        description?, textVec?, textModel?, tokenizer? }
 // Out: { type: "ranked", order, moments, textVec?, error? }: candidates least
@@ -57,6 +58,8 @@ export interface TagSkill {
     /** Of a yes file and a no file it wasn't shown, how often it ranks the
      *  yes higher (0.5: a coin flip). Null: too few answers. */
     auc: number | null;
+    /** An older result, being checked again (main/model.ts). */
+    updating?: boolean;
 }
 
 /** A file's frames (in time order) and their times; a yes's moment. */
@@ -153,6 +156,7 @@ async function learnAll(msg: LearnMsg): Promise<void> {
         }
     }
     for (const t of msg.tags) {
+        port.postMessage({ type: "checking", id: t.id });
         const yes = t.yes.filter((id) => ix.ok.has(id)).map((id) => ({ ...ix.bagOf(id), moment: t.moments?.[id] }));
         const no = t.no.filter((id) => ix.ok.has(id)).map((id) => spread(ix.bagOf(id).frames, NO_FRAMES));
         const prior = t.textVec ? Float32Array.from(t.textVec) : t.description ? texts.get(t.description) : undefined;

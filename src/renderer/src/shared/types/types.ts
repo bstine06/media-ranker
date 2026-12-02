@@ -416,6 +416,15 @@ export interface TagSkill {
     /** Of a yes file and a no file it wasn't shown, how often it ranks the
      *  yes higher (0.5: a coin flip). */
     auc: number | null;
+    /** An older result, being checked again. */
+    updating?: boolean;
+}
+
+/** "What it can see": rows, and progress while checking. */
+export interface SkillsState {
+    list: TagSkill[];
+    done: boolean;
+    checking: { done: number; total: number; tagId: number | null } | null;
 }
 
 /** The Model's duplicate check (main/model.ts). */

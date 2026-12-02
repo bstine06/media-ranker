@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import { useModelStatus } from "@renderer/hooks/useModelStatus";
 import { useTags } from "@renderer/contexts/TagsContext";
-import type { ModelStatus, TagSkill, View } from "@renderer/shared/types/types";
+import type { ModelStatus, SkillsState, TagSkill, View } from "@renderer/shared/types/types";
+import { fullCoverage } from "@renderer/lib/fullCoverage";
 import ModelDuplicates from "./ModelDuplicates";
 import { TagDescription } from "./TagDescription";
 
@@ -258,16 +259,17 @@ const RIGHT_HINT =
  *  wasn't shown (main/modelLearner.ts). */
 function Skills({ allRead, read }: { allRead: boolean; read: number }): JSX.Element {
     const { allTags } = useTags();
-    const [skills, setSkills] = useState<{ list: TagSkill[]; done: boolean } | null>(null);
-    // Descriptions count in the learning: a changed one learns again.
-    const descriptions = allTags.map((t) => `${t.id}:${t.description ?? ""}`).join("|");
+    const [skills, setSkills] = useState<SkillsState | null>(null);
+    // Descriptions count in the learning: a changed one checks that tag again.
+    // (And so does turning full coverage on or off.)
+    const descriptions = allTags.map((t) => `${t.id}:${fullCoverage(t)}:${t.description ?? ""}`).join("|");
     useEffect(() => {
         let live = true;
         window.api
             .modelLearn()
             .then((r) => live && setSkills(r))
             .catch(() => {});
-        const off = window.api.onModelSkills((r) => live && setSkills({ list: [...r.list], done: r.done }));
+        const off = window.api.onModelSkills((r) => live && setSkills({ ...r, list: [...r.list] }));
         return () => {
             live = false;
             off();
@@ -279,7 +281,7 @@ function Skills({ allRead, read }: { allRead: boolean; read: number }): JSX.Elem
     const order = { sees: 0, more: 1, cant: 2 };
     // Tags with a description but no answers yet get a row too.
     const described = allTags
-        .filter((t) => t.description && !skills.list.some((k) => k.id === t.id))
+        .filter((t) => t.description && fullCoverage(t) && !skills.list.some((k) => k.id === t.id))
         .map((t): TagSkill => ({ id: t.id, yes: 0, no: 0, verdict: "more", auc: null }));
     const list = [...skills.list, ...(skills.done ? described : [])].sort(
         (a, b) => order[a.verdict] - order[b.verdict] || (b.auc ?? 0) - (a.auc ?? 0) || b.yes + b.no - (a.yes + a.no),
@@ -287,9 +289,14 @@ function Skills({ allRead, read }: { allRead: boolean; read: number }): JSX.Elem
     return (
         <div className="space-y-3">
             <div>
+                <p className="mb-3 max-w-2xl text-xs text-emerald-300/90">
+                    Ready: model rounds in Pass, search and Similar in Browse, duplicates below. Files not read yet
+                    join in as they're read.
+                </p>
                 <h3 className="text-sm font-semibold text-neutral-200">What it can see</h3>
                 <p className="max-w-2xl text-xs text-neutral-500">
-                    Learned from each tag's answers (tags and noes), then tested on answers it wasn't learning from.
+                    Only an assessment: nothing waits for it. Learned from each tag's answers (tags and noes), then
+                    tested on answers it wasn't learning from. Tags with full coverage off are left out.
                     A description gives a tag a head start: with few answers the Model leans on the words, and less
                     as answers come in.
                     {!allRead && " Files not read yet aren't counted."}
@@ -311,7 +318,10 @@ function Skills({ allRead, read }: { allRead: boolean; read: number }): JSX.Elem
                     </thead>
                     <tbody>
                         {list.map((k) => (
-                            <tr key={k.id} className="border-b border-neutral-800/60">
+                            <tr
+                                key={k.id}
+                                className={`border-b border-neutral-800/60 ${k.updating ? "opacity-50" : ""}`}
+                            >
                                 <td className="py-2 pr-4 text-neutral-200">
                                     <div>{name(k.id)}</div>
                                     <div className="mt-1">
@@ -322,7 +332,11 @@ function Skills({ allRead, read }: { allRead: boolean; read: number }): JSX.Elem
                                     {k.yes} yes · {k.no} no
                                 </td>
                                 <td className="py-2 pr-4">
-                                    {k.verdict === "sees" ? (
+                                    {k.updating ? (
+                                        <span className="text-neutral-400">
+                                            {skills.checking?.tagId === k.id ? "Checking again…" : "Waiting to check again"}
+                                        </span>
+                                    ) : k.verdict === "sees" ? (
                                         <span className="text-emerald-300">Can see it</span>
                                     ) : k.verdict === "cant" ? (
                                         <span className="text-red-300">Can't see it</span>
@@ -341,7 +355,12 @@ function Skills({ allRead, read }: { allRead: boolean; read: number }): JSX.Elem
                     </tbody>
                 </table>
             )}
-            {!skills.done && <p className="text-xs text-neutral-500">Learning…</p>}
+            {skills.checking && (
+                <p className="text-xs tabular-nums text-neutral-500">
+                    Checking tags · {skills.checking.done} of {skills.checking.total}
+                    {skills.checking.tagId != null && ` · ${name(skills.checking.tagId)}`}
+                </p>
+            )}
         </div>
     );
 }

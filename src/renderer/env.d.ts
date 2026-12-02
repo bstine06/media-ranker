@@ -429,9 +429,9 @@ declare global {
             modelStopDuplicates: () => Promise<void>;
             onModelDuplicates: (callback: (s: import("./src/shared/types/types").DuplicateState) => void) => () => void;
             modelSetMoment: (fileId: number, tagId: number, t: number) => Promise<void>;
-            modelLearn: () => Promise<{ list: import("./src/shared/types/types").TagSkill[]; done: boolean }>;
+            modelLearn: () => Promise<import("./src/shared/types/types").SkillsState>;
             onModelSkills: (
-                callback: (s: { list: import("./src/shared/types/types").TagSkill[]; done: boolean }) => void,
+                callback: (s: import("./src/shared/types/types").SkillsState) => void,
             ) => () => void;
             onModelStatus: (callback: (s: import("./src/shared/types/types").ModelStatus) => void) => () => void;
 
