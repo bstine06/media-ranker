@@ -10,8 +10,9 @@
 // times are kept, never the frames.
 //
 // Polite by default: one file at a time, at low priority, and it pauses
-// while Sweep is open and while the Mac is on battery. "Go faster" reads
-// several files at once at normal priority.
+// while Sweep is open. On battery it carries on, but the view and the sidebar
+// say it drains the battery. "Go faster" reads several files at once at
+// normal priority.
 
 import { app, BrowserWindow, ipcMain, powerMonitor, utilityProcess, type UtilityProcess } from "electron";
 import Database from "better-sqlite3";
@@ -73,7 +74,9 @@ export interface ModelStatus {
     failedFiles: { name: string; error: string }[];
     running: boolean;
     /** Why it isn't running while there's work (null: it is, or none left). */
-    pausedBy: "user" | "sweep" | "battery" | "error" | null;
+    pausedBy: "user" | "sweep" | "error" | null;
+    /** The Mac is on battery (reading carries on; the UI warns). */
+    onBattery: boolean;
     paused: boolean;
     fast: boolean;
     secondsLeft: number | null;
@@ -252,7 +255,6 @@ function pausedBy(): ModelStatus["pausedBy"] {
     if (settings.paused) return "user";
     if (workerError) return "error";
     if (sweepOpen) return "sweep";
-    if (onBattery) return "battery";
     return null;
 }
 const canRun = () => installed && !!root && !!index && pausedBy() === null;
@@ -282,6 +284,7 @@ export function getModelStatus(): ModelStatus {
         running,
         pausedBy: pending > 0 ? pausedBy() : null,
         paused: settings.paused,
+        onBattery,
         fast: settings.fast,
         secondsLeft: running && perFile ? Math.round(perFile * pending) : null,
         error: workerError,
@@ -561,11 +564,11 @@ export function initModel(): void {
     onBattery = powerMonitor.isOnBatteryPower();
     powerMonitor.on("on-battery", () => {
         onBattery = true;
-        pump();
+        sendStatus(true);
     });
     powerMonitor.on("on-ac", () => {
         onBattery = false;
-        pump();
+        sendStatus(true);
     });
     // Rechecks now and then for new or changed files (cheap: one query).
     setInterval(() => {

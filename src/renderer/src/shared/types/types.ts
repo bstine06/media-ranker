@@ -396,7 +396,8 @@ export interface ModelStatus {
     pending: number;
     failedFiles: { name: string; error: string }[];
     running: boolean;
-    pausedBy: "user" | "sweep" | "battery" | "error" | null;
+    pausedBy: "user" | "sweep" | "error" | null;
+    onBattery: boolean;
     paused: boolean;
     fast: boolean;
     secondsLeft: number | null;

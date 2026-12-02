@@ -83,7 +83,7 @@ function Setup({ s }: { s: ModelStatus }): JSX.Element {
                     The first read takes a while: roughly an hour for 1,000 minute-long HD videos, much less for
                     images
                 </li>
-                <li>It works in the background, and pauses while Sweep is open and while the Mac is on battery</li>
+                <li>It works in the background and pauses while Sweep is open. On battery it drains power faster</li>
                 <li>Only fingerprints are kept (in the library folder), never copies of frames</li>
             </ul>
             <div>
@@ -108,9 +108,7 @@ function Indexing({ s }: { s: ModelStatus }): JSX.Element {
             ? "Paused"
             : s.pausedBy === "sweep"
               ? "Paused while Sweep is open"
-              : s.pausedBy === "battery"
-                ? "Paused: on battery"
-                : s.pausedBy === "error"
+              : s.pausedBy === "error"
                   ? (s.error ?? "Stopped")
                   : s.secondsLeft != null
                     ? `Reading · about ${duration(s.secondsLeft)} left`
@@ -127,6 +125,12 @@ function Indexing({ s }: { s: ModelStatus }): JSX.Element {
                 </div>
             )}
             <p className={s.pausedBy === "error" ? "text-red-300" : "text-neutral-400"}>{state}</p>
+            {s.running && s.onBattery && (
+                <p className="flex items-start gap-2 rounded-md border border-amber-800/60 bg-amber-950/30 px-3 py-2 text-amber-200">
+                    <span className="font-bold">!</span>
+                    <span>On battery: reading the library uses a lot of power and will drain it faster. Pause to save battery.</span>
+                </p>
+            )}
 
             {s.library && (
                 <div className="flex flex-wrap items-center gap-4">

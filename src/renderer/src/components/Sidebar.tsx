@@ -368,9 +368,10 @@ function StatusRow({
         );
     }
     // The Model: downloading, or reading the library (the view has the rest).
-    const modelLine = (text: string, value: number, note?: string) => (
-        <div key="model" className="min-w-0 cursor-pointer" onClick={openModel} title="Open Model">
+    const modelLine = (text: string, value: number, note?: string, warn?: string) => (
+        <div key="model" className="min-w-0 cursor-pointer" onClick={openModel} title={warn ? `${warn}\n(click to open Model)` : "Open Model"}>
             <p className="truncate text-neutral-300">
+                {warn && <span className="mr-1 font-bold text-amber-300">!</span>}
                 {text}
                 {note && <span className="text-neutral-500"> · {note}</span>}
             </p>
@@ -389,6 +390,7 @@ function StatusRow({
                 `Indexing for Model · ${read.toLocaleString()} of ${model.total.toLocaleString()}`,
                 model.total ? read / model.total : 0,
                 model.running ? undefined : "paused",
+                model.running && model.onBattery ? "On battery: indexing drains it faster" : undefined,
             ),
         );
     }
