@@ -25,6 +25,9 @@ import { useGuardedMove } from "@renderer/hooks/useGuardedMove";
 import { useEdgeResize } from "@renderer/hooks/useEdgeResize";
 import { usePendingChange } from "@renderer/contexts/PendingChangeContext";
 
+/** The sidebar's widest (px), dragging its right edge. */
+const SIDEBAR_MAX = 400;
+
 // Makes an element a drop target for files dragged from Browse / the media
 // player / Finder. dragenter/leave also fire for child elements, so track
 // depth rather than a boolean.
@@ -1250,9 +1253,12 @@ export default function Sidebar({
         width: sidebarWidth,
         save: setSidebarWidth,
         min: 208,
-        max: 400,
+        max: SIDEBAR_MAX,
         edge: "right",
     });
+    // The view icons (8, Settings included): two rows of 4 once the sidebar
+    // is narrower than 80% of its widest, so they don't get cramped.
+    const iconRows = resize.width < SIDEBAR_MAX * 0.8 ? 2 : 1;
 
     const handleShowInFolder = (e: React.MouseEvent) => {
         e.stopPropagation();
@@ -1577,7 +1583,9 @@ export default function Sidebar({
                 only while something is happening. The collections list
                 gives up the room. */}
             <StatusRow status={status} resetStatus={resetStatus} openModel={() => setView("model")} />
-            <div className="flex gap-1 p-3 bg-neutral-950/40 rounded-2xl">
+            <div
+                className={`grid gap-1 p-3 bg-neutral-950/40 rounded-2xl ${iconRows === 2 ? "grid-cols-4" : "grid-cols-8"}`}
+            >
                 <NavItem
                     title={"Browse"}
                     icon={<FolderIcon className="w-5"/>}
