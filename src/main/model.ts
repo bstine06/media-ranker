@@ -22,7 +22,7 @@ import { mkdir, rename, rm, unlink } from "fs/promises";
 import { setPriority } from "os";
 import path from "path";
 import { Readable } from "stream";
-import { getDb, getTagAnswers } from "./db";
+import { getDb, getTagAnswers, getTagMoments, setTagMoment } from "./db";
 import type { TagSkill } from "./modelLearner";
 export type { TagSkill } from "./modelLearner";
 
@@ -624,7 +624,7 @@ function learnTags(): { list: TagSkill[]; done: boolean } {
             type: "learn",
             indexPath: path.join(root!, MODEL_INDEX_NAME),
             model: MODEL_ID,
-            tags: answers.map((t) => ({ id: t.tagId, yes: t.yes, no: t.no })),
+            tags: answers.map((t) => ({ id: t.tagId, yes: t.yes, no: t.no, moments: getTagMoments(t.tagId) })),
         });
     });
     p.on("message", (msg: { type: string; result?: TagSkill }) => {
@@ -648,6 +648,45 @@ function learnTags(): { list: TagSkill[]; done: boolean } {
         }
     });
     return { list: mine.list, done: false };
+}
+
+// ── Model rounds: the files least sure about first ──
+
+export interface ModelRanking {
+    /** The candidates, least sure first (files not read yet last). */
+    order: number[];
+    /** Each read video's best moment, in seconds. */
+    moments: Record<number, number>;
+    error?: string;
+}
+
+/** Learns the tag from its answers (and moments) as they are now and
+ *  orders these files by how unsure it is about each. */
+function rankForTag(tagId: number, candidates: number[]): Promise<ModelRanking> {
+    if (!installed || !root || !index) return Promise.resolve({ order: candidates, moments: {}, error: "The model isn't ready" });
+    const a = getTagAnswers().find((t) => t.tagId === tagId) ?? { yes: [], no: [] };
+    const moments = getTagMoments(tagId);
+    const indexPath = path.join(root, MODEL_INDEX_NAME);
+    return new Promise((resolve) => {
+        const p = utilityProcess.fork(path.join(__dirname, "modelLearner.js"), [], {
+            serviceName: "Model learner",
+            stdio: "inherit",
+        });
+        let settled = false;
+        const done = (r: ModelRanking) => {
+            if (settled) return;
+            settled = true;
+            p.kill();
+            resolve(r);
+        };
+        p.on("spawn", () =>
+            p.postMessage({ type: "rank", indexPath, model: MODEL_ID, yes: a.yes, no: a.no, moments, candidates }),
+        );
+        p.on("message", (msg: { type: string } & ModelRanking) => {
+            if (msg.type === "ranked") done({ order: msg.order, moments: msg.moments, error: msg.error });
+        });
+        p.on("exit", () => done({ order: candidates, moments: {}, error: "The learner stopped" }));
+    });
 }
 
 // ── Recovering ──
@@ -698,6 +737,8 @@ export function initModel(): void {
 
     ipcMain.handle("model:status", () => getModelStatus());
     ipcMain.handle("model:learn", () => learnTags());
+    ipcMain.handle("model:rank", (_e, tagId: number, candidates: number[]) => rankForTag(tagId, candidates));
+    ipcMain.handle("model:set-moment", (_e, fileId: number, tagId: number, t: number) => setTagMoment(fileId, tagId, t));
     ipcMain.handle("model:download", () => void downloadModel());
     ipcMain.handle("model:cancel-download", () => download?.abort.abort());
     ipcMain.handle("model:remove", () => removeModel());

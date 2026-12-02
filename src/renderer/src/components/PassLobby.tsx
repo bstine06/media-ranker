@@ -1,3 +1,4 @@
+import { useModelStatus } from "@renderer/hooks/useModelStatus";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { usePass, isUnfinished, type PassWhich } from "@renderer/contexts/PassContext";
@@ -33,6 +34,11 @@ const WHICH: [PassWhich, string, string][] = [
         "Unanswered files, plus tags and noes set by hand. Skips files a folder or another tag decides.",
     ],
     ["all", "Full audit", "Every file, including those a folder or another tag decides."],
+    [
+        "model",
+        "Model round",
+        "Unanswered files, the ones the model is least sure about first. Each video starts at the moment it picked: Space = yes, here.",
+    ],
 ];
 
 /** Tags shown on a card. */
@@ -81,8 +87,18 @@ export default function PassLobby({ active }: { active: boolean }): JSX.Element 
 
     // ── Your own ──
     const ownTag = lobby?.tagId != null ? tagMap.get(lobby.tagId) : undefined;
-    const ownUpper = lobby?.upperId != null ? tagMap.get(lobby.upperId) : undefined;
     const which = lobby?.which ?? "needs-firm";
+    // A model round is one tag.
+    const ownUpper = lobby?.upperId != null && which !== "model" ? tagMap.get(lobby.upperId) : undefined;
+    const model = useModelStatus();
+    const modelBlock =
+        which !== "model"
+            ? null
+            : !model?.installed
+              ? "Model rounds need the Model downloaded (Model view)."
+              : model.indexError || model.pausedBy === "error"
+                ? "The Model has a problem (see the Model view)."
+                : null;
     const [pairing, setPairing] = useState(false);
     const [count, setCount] = useState<number | undefined>(undefined);
     useEffect(() => {
@@ -228,6 +244,7 @@ export default function PassLobby({ active }: { active: boolean }): JSX.Element 
                             />
                         )}
                         {ownTag &&
+                            which !== "model" &&
                             (ownUpper ? (
                                 <span className="flex items-center gap-1">
                                     <span className="text-xs text-neutral-500">V</span>
@@ -263,6 +280,7 @@ export default function PassLobby({ active }: { active: boolean }): JSX.Element 
                             <>
                                 <WhichMenu value={which} count={count} onChange={(w) => updateOwn({ which: w })} />
                                 <button
+                                    disabled={!!modelBlock}
                                     onClick={() => {
                                         setPairing(false);
                                         void startRun({
@@ -273,10 +291,11 @@ export default function PassLobby({ active }: { active: boolean }): JSX.Element 
                                             skip: [],
                                         });
                                     }}
-                                    className={primary}
+                                    className={`${primary} disabled:opacity-40`}
                                 >
                                     Start
                                 </button>
+                                {modelBlock && <span className="text-xs text-amber-200">{modelBlock}</span>}
                             </>
                         )}
                     </div>
@@ -359,7 +378,13 @@ function WhichMenu({
     }, [at]);
     const n = count == null ? "…" : num(count);
     const label =
-        value === "needs-firm" ? `${n} unanswered` : value === "recheck" ? `${n} to recheck` : `${n} · full audit`;
+        value === "needs-firm"
+            ? `${n} unanswered`
+            : value === "recheck"
+              ? `${n} to recheck`
+              : value === "model"
+                ? `${n} · model round`
+                : `${n} · full audit`;
     const open = () => {
         const r = ref.current?.getBoundingClientRect();
         // Kept on screen (it's about this tall and wide).

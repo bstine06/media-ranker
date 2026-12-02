@@ -27,6 +27,7 @@ import { KEYS, isTyping } from "@renderer/lib/keys";
 import { PointerLabel, MediaFlash } from "./TagPointer";
 import { measureAspect } from "./lane";
 import { MediaScope, MediaSpot } from "@renderer/media/MediaLayer";
+import type { MediaControls } from "./MediaPlayer";
 import { Liftable } from "@renderer/media/Liftable";
 import { INSPECT_OUT_MS } from "@renderer/lib/inspect";
 import { turnedAspect } from "@renderer/lib/turn";
@@ -487,6 +488,29 @@ export default function PassRun({
     const [peek, setPeek] = useState<PeekData | null>(null);
     const [note, setNote] = useState<{ text: string; n: number } | null>(null);
     const say = useCallback((text: string) => setNote((m) => ({ text, n: (m?.n ?? 0) + 1 })), []);
+
+    // ── A model round: "yes, here" ──
+    // Space putting the tag on a video records where it's playing as the
+    // tag's moment (and says so).
+    const playerControls = useRef<MediaControls | null>(null);
+    const modelRound = run?.tags[run.t]?.which === "model";
+    const isModelVideo = modelRound && currentFile?.media_type === "video";
+    const hadTag = useRef<{ key: string; has: boolean } | null>(null);
+    useEffect(() => {
+        const has = !!onFile && !(onFile as { inherited?: boolean }).inherited;
+        const before = hadTag.current;
+        hadTag.current = { key: currentKey, has };
+        if (!isModelVideo || !currentFile || tagId == null || !before || before.key !== currentKey) return;
+        if (has && !before.has) {
+            const t = playerControls.current?.time();
+            if (t == null) return;
+            void window.api.modelSetMoment(currentFile.id, tagId, t).catch(() => {});
+            const m = Math.floor(t / 60);
+            const s = Math.floor(t % 60);
+            say(`yes at ${m}:${String(s).padStart(2, "0")}`);
+        }
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [onFile, currentKey]);
     useEffect(() => {
         if (!note) return;
         const t = setTimeout(() => setNote(null), 4000);
@@ -829,6 +853,16 @@ export default function PassRun({
                                         still={doubles.has(key)}
                                         onShape={onShape}
                                         returning={!!liftFade}
+                                        {...(() => {
+                                            if (it.kind !== "file" || it.file.media_type !== "video") return {};
+                                            const round = run.tags[it.t];
+                                            if (round?.which !== "model") return {};
+                                            return {
+                                                moment: round.moments?.[it.file.id],
+                                                hold: !isCurrent,
+                                                controlsRef: isCurrent ? playerControls : undefined,
+                                            };
+                                        })()}
                                     />
                                     {it.kind === "file" && collectionOf(it.file) && (
                                         <CollectionPill
@@ -965,6 +999,7 @@ export default function PassRun({
                                     </kbd>
                                 )}
                                 <TagPill tag={tag} applied />
+                                {isModelVideo && <span className="text-sm text-neutral-200">here?</span>}
                             </span>
                         ) : (
                             <span className="text-neutral-400">Done</span>
@@ -975,7 +1010,11 @@ export default function PassRun({
                             </span>
                         )}
                         <span className="ml-auto truncate">
-                            {paired ? "Q back · Space / V yes · W skip · E no (each missing) · collection: N no, Y yes (lower tag) · ⇧N no, ⇧Y yes (upper tag) · hold 4 fast" : "Q back · Space yes · W skip · E no · N no / Y yes for collection · hold 4 fast"}
+                            {paired
+                                ? "Q back · Space / V yes · W skip · E no (each missing) · collection: N no, Y yes (lower tag) · ⇧N no, ⇧Y yes (upper tag) · hold 4 fast"
+                                : isModelVideo
+                                  ? "Q back · Space yes, here (the amber mark: the model's pick) · W skip · E not in this file · hold 4 fast"
+                                  : "Q back · Space yes · W skip · E no · N no / Y yes for collection · hold 4 fast"}
                         </span>
                     </div>
                     <div className="h-[3px] bg-neutral-800">
@@ -1030,6 +1069,9 @@ function PassTile({
     active,
     onShape,
     returning,
+    moment,
+    hold = false,
+    controlsRef,
 }: {
     item: PassItem;
     run: Run;
@@ -1042,6 +1084,11 @@ function PassTile({
     returning: boolean;
     /** Its file's player is at a nearer spot: just its thumbnail here. */
     still: boolean;
+    /** A model round's video: its moment (starts a second before, marked). */
+    moment?: number;
+    /** A model round's tile not yet current: waits paused at its moment. */
+    hold?: boolean;
+    controlsRef?: React.MutableRefObject<MediaControls | null>;
 }): JSX.Element {
     if (item.kind === "file" && still) {
         return <ThumbnailImage contentHash={item.file.content_hash} className="h-full w-full" />;
@@ -1058,7 +1105,10 @@ function PassTile({
                 className="absolute inset-0"
                 arriveMs={returning && current ? INSPECT_OUT_MS : 0}
                 player={{
-                    disabled: !active,
+                    disabled: !active || hold,
+                    startAt: moment != null ? Math.max(0, moment - 1) : undefined,
+                    marker: moment,
+                    controlsRef: current ? controlsRef : undefined,
                     muted: !(current && active),
                     focused: current && active,
                     clickToPauseEnabled: false,
@@ -1155,10 +1205,17 @@ function PassCard({
                     )}
                 </button>
             )}
+            {tr.which === "model" && (
+                <span className="text-sm text-neutral-400">
+                    Model round · the files it's least sure about first, each video at the moment it picked
+                </span>
+            )}
             <span className="text-xs text-neutral-500">
                 {upper
                     ? "Space / V = has it · E = a no for each it doesn't have · W = skip"
-                    : "Space = has it · E = doesn't · W = skip"}
+                    : tr.which === "model"
+                      ? "Space = yes, here (scrub to the right moment first) · E = not in this file · W = skip"
+                      : "Space = has it · E = doesn't · W = skip"}
             </span>
         </div>
     );

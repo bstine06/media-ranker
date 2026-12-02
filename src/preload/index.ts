@@ -8,7 +8,7 @@ import type { EditPlan } from "@main/edit";
 import type { DbExport } from "@main/db";
 import type { ExportJob, StartResult } from "@main/exports";
 import type { CollectionRank, SettleStats } from "@main/scores";
-import type { ModelStatus, TagSkill } from "@main/model";
+import type { ModelRanking, ModelStatus, TagSkill } from "@main/model";
 
 export interface FolderNode {
     name: string;
@@ -365,23 +365,23 @@ const api = {
         folderPrefixes: string[] | null,
         filter: FilterNode | null,
         slot: { tagId: number; upperId: number | null },
-        which: "needs-firm" | "recheck" | "all",
+        which: "needs-firm" | "recheck" | "all" | "model",
     ) => ipcRenderer.invoke("get-pass-files", folderPrefixes, filter, slot, which),
     getPassCounts: (
         folderPrefixes: string[] | null,
         filter: FilterNode | null,
         slots: { tagId: number; upperId: number | null }[],
-        which: "needs-firm" | "recheck" | "all",
+        which: "needs-firm" | "recheck" | "all" | "model",
     ) => ipcRenderer.invoke("get-pass-counts", folderPrefixes, filter, slots, which),
     prunePassList: (
         slot: { tagId: number; upperId: number | null },
         fileIds: number[],
-        which: "needs-firm" | "recheck" | "all",
+        which: "needs-firm" | "recheck" | "all" | "model",
     ): Promise<number[]> => ipcRenderer.invoke("prune-pass-list", slot, fileIds, which),
     passFolderRuled: (
         slot: { tagId: number; upperId: number | null },
         fileIds: number[],
-        which: "needs-firm" | "recheck" | "all",
+        which: "needs-firm" | "recheck" | "all" | "model",
     ): Promise<number[]> => ipcRenderer.invoke("pass-folder-ruled", slot, fileIds, which),
     findPassPartner: (
         folderPrefixes: string[] | null,
@@ -588,6 +588,10 @@ const api = {
     modelSetPaused: (paused: boolean): Promise<void> => ipcRenderer.invoke("model:set-paused", paused),
     modelSetFast: (fast: boolean): Promise<void> => ipcRenderer.invoke("model:set-fast", fast),
     modelSweepOpen: (open: boolean): Promise<void> => ipcRenderer.invoke("model:sweep-open", open),
+    modelRank: (tagId: number, candidates: number[]): Promise<ModelRanking> =>
+        ipcRenderer.invoke("model:rank", tagId, candidates),
+    modelSetMoment: (fileId: number, tagId: number, t: number): Promise<void> =>
+        ipcRenderer.invoke("model:set-moment", fileId, tagId, t),
     modelLearn: (): Promise<{ list: TagSkill[]; done: boolean }> => ipcRenderer.invoke("model:learn"),
     onModelSkills: (callback: (s: { list: TagSkill[]; done: boolean }) => void) => {
         const handler = (_: unknown, s: { list: TagSkill[]; done: boolean }) => callback(s);

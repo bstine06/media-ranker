@@ -73,6 +73,10 @@ export interface SpotPlayer {
     posterUrl?: string;
     /** Never takes the mouse (a hover zoom: the mouse is on its tile). */
     inert?: boolean;
+    /** A video starts here (seconds). */
+    startAt?: number;
+    /** A mark on the playhead strip at this time. */
+    marker?: number;
 }
 
 /** A plain picture of a file on screen (a Browse tile's thumbnail): the box
@@ -502,6 +506,8 @@ function Player({ spot, onReady }: { spot: Spot; onReady?: () => void }): JSX.El
             focused={!!p.focused}
             onAspect={p.onAspect}
             posterUrl={p.posterUrl}
+            startAt={p.startAt}
+            marker={p.marker}
             // Every layer player's sound goes through the app's mixer.
             mixed
         />

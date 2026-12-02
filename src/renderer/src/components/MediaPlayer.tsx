@@ -45,6 +45,8 @@ export interface MediaControls {
     togglePlay: () => void;
     /** -1 = back, 1 = forward. Skips a few seconds while playing, one frame while paused. */
     step: (direction: -1 | 1) => void;
+    /** Where playback is, in seconds. */
+    time: () => number;
 }
 
 interface MediaPlayerProps {
@@ -89,6 +91,10 @@ interface MediaPlayerProps {
     /** The file's thumbnail, already in hand: shown as its loading picture
      *  from the first paint (a video's poster; a picture's, sharp). */
     posterUrl?: string;
+    /** A video starts here (seconds) instead of the beginning. */
+    startAt?: number;
+    /** A mark on the playhead strip at this time (a model round's moment). */
+    marker?: number;
 }
 
 export function MediaPlayer({
@@ -114,6 +120,8 @@ export function MediaPlayer({
     focused,
     onAspect,
     posterUrl,
+    startAt,
+    marker,
 }: MediaPlayerProps): JSX.Element {
     const videoRef = useRef<HTMLVideoElement | null>(null);
     // The video's own shape (width / height), once known.
@@ -562,7 +570,7 @@ export function MediaPlayer({
     useEffect(() => {
         if (!controlsRef) return;
         controlsRef.current = isVideo
-            ? { togglePlay: () => togglePlay(), step }
+            ? { togglePlay: () => togglePlay(), step, time: () => videoRef.current?.currentTime ?? 0 }
             : null;
         return () => {
             controlsRef.current = null;
@@ -732,6 +740,8 @@ export function MediaPlayer({
                                 const t = resumeTime() + lead;
                                 if (t > 0.05 && (!d || t < d)) v.currentTime = t;
                                 else finishHandoff(v);
+                            } else if (v && startAt != null && startAt > 0.05 && (!d || startAt < d)) {
+                                v.currentTime = startAt;
                             }
                         }}
                         onSeeked={() => {
@@ -904,6 +914,12 @@ export function MediaPlayer({
                             className="h-full bg-white/40 transition-none"
                             style={{ width: `${progress}%` }}
                         />
+                        {marker != null && duration > 0 && (
+                            <div
+                                className="pointer-events-none absolute -top-1.5 h-[10px] w-[3px] -translate-x-1/2 rounded-sm bg-amber-300"
+                                style={{ left: `${Math.min(100, (marker / duration) * 100)}%` }}
+                            />
+                        )}
                         <input
                             type="range"
                             min={0}

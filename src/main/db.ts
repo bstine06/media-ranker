@@ -832,6 +832,19 @@ function runMigrations(db: Database.Database): void {
         CREATE INDEX IF NOT EXISTS idx_exports_source ON exports(source_id, edits_key);
     `);
 
+    // Migration 12: where in a video a tag is (a model round's "yes, here").
+    // Not undo-tracked: a moment only counts while the file has the tag, so
+    // undoing the yes undoes it; content_hash: a changed file drops it.
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS tag_moments (
+            file_id      INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+            tag_id       INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+            t            REAL    NOT NULL,
+            content_hash TEXT    NOT NULL,
+            PRIMARY KEY (file_id, tag_id)
+        );
+    `);
+
     // Migration 11: scores from all picks together (scores.ts). The scores
     // and counts as they were are kept (old_elo, old_count), untouched, so
     // it can be taken back. base_missing: how many of a file's picks aren't
@@ -2958,6 +2971,30 @@ export function getTagCoverage(
             conflicts: conflictBy.get(tagId) ?? 0,
         })),
     };
+}
+
+/** A model round's "yes, here": the tag is at `t` seconds in the file. */
+export function setTagMoment(fileId: number, tagId: number, t: number): void {
+    const db = getDb();
+    const f = db.prepare(`SELECT content_hash FROM files WHERE id = ?`).get(fileId) as { content_hash: string } | undefined;
+    if (!f || !isFinite(t) || t < 0) return;
+    db.prepare(
+        `INSERT INTO tag_moments (file_id, tag_id, t, content_hash) VALUES (?, ?, ?, ?)
+         ON CONFLICT(file_id, tag_id) DO UPDATE SET t = excluded.t, content_hash = excluded.content_hash`,
+    ).run(fileId, tagId, t, f.content_hash);
+}
+
+/** A tag's moments on files that still have it, unchanged since. */
+export function getTagMoments(tagId: number): Record<number, number> {
+    const rows = getDb()
+        .prepare(
+            `SELECT m.file_id AS f, m.t AS t FROM tag_moments m
+             JOIN files ON files.id = m.file_id AND files.content_hash = m.content_hash
+             WHERE m.tag_id = ? AND EXISTS (
+                 SELECT 1 FROM file_effective_tags e WHERE e.file_id = m.file_id AND e.tag_id = m.tag_id)`,
+        )
+        .all(tagId) as { f: number; t: number }[];
+    return Object.fromEntries(rows.map((r) => [r.f, r.t]));
 }
 
 /** Every tag's answers among active files, as Coverage counts them: yes =

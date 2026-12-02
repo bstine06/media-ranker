@@ -9,8 +9,16 @@
 // tag (picked again as the learning improves), while every frame of a no
 // file is a no.
 //
-// In:  { type: "learn", indexPath, model, tags: [{ id, yes, no }] }
+// A yes given in a model round has a moment ("yes, here"): that yes lends
+// the frame near it instead, unless those frames don't look like the tag
+// at all (the moment was likely wrong), when it falls back as before.
+//
+// In:  { type: "learn", indexPath, model, tags: [{ id, yes, no, moments }] }
 // Out: { type: "tag", result } per tag, then { type: "end" }
+// In:  { type: "rank", indexPath, model, yes, no, moments, candidates }
+// Out: { type: "ranked", order, moments, error? }: candidates least sure
+//      first (read ones; the rest after, as given), each read video's best
+//      moment in seconds
 
 import Database from "better-sqlite3";
 
@@ -36,45 +44,123 @@ export interface TagSkill {
     auc: number | null;
 }
 
+/** A file's frames (in time order) and their times; a yes's moment. */
+interface Bag {
+    frames: Float32Array[];
+    times: number[];
+    moment?: number;
+}
+/** Frames this near a moment are "at" it (frames are about 2 s apart). */
+const MOMENT_S = 3;
+
+interface LearnMsg {
+    type: "learn";
+    indexPath: string;
+    model: string;
+    tags: { id: number; yes: number[]; no: number[]; moments?: Record<number, number> }[];
+}
+interface RankMsg {
+    type: "rank";
+    indexPath: string;
+    model: string;
+    yes: number[];
+    no: number[];
+    moments: Record<number, number>;
+    candidates: number[];
+}
+
 const port = process.parentPort;
-port.on("message", (e: { data: { type: string; indexPath: string; model: string; tags: { id: number; yes: number[]; no: number[] }[] } }) => {
-    if (e.data.type === "learn") learnAll(e.data.indexPath, e.data.model, e.data.tags);
+port.on("message", (e: { data: LearnMsg | RankMsg }) => {
+    if (e.data.type === "learn") learnAll(e.data);
+    else if (e.data.type === "rank") rank(e.data);
 });
 
-function learnAll(indexPath: string, model: string, tags: { id: number; yes: number[]; no: number[] }[]): void {
-    let db: Database.Database;
-    try {
-        db = new Database(indexPath, { readonly: true, fileMustExist: true });
-    } catch {
-        port.postMessage({ type: "end" });
-        return;
-    }
+/** The library's embeddings, read as needed. */
+function openIndex(indexPath: string, model: string) {
+    const db = new Database(indexPath, { readonly: true, fileMustExist: true });
     const ok = new Set(
         (db.prepare(`SELECT file_id FROM items WHERE model = ? AND error IS NULL AND frames > 0`).all(model) as {
             file_id: number;
         }[]).map((r) => r.file_id),
     );
-    const frameQuery = db.prepare(`SELECT vec FROM frames WHERE file_id = ? ORDER BY t`);
-    const cache = new Map<number, Float32Array[]>();
-    const framesOf = (id: number): Float32Array[] => {
-        let f = cache.get(id);
-        if (!f) {
-            f = (frameQuery.all(id) as { vec: Buffer }[]).map((r) => fromHalf(r.vec));
-            cache.set(id, f);
+    const frameQuery = db.prepare(`SELECT t, vec FROM frames WHERE file_id = ? ORDER BY t`);
+    const cache = new Map<number, Bag>();
+    const bagOf = (id: number): Bag => {
+        let b = cache.get(id);
+        if (!b) {
+            const rows = frameQuery.all(id) as { t: number; vec: Buffer }[];
+            b = { frames: rows.map((r) => fromHalf(r.vec)), times: rows.map((r) => r.t) };
+            cache.set(id, b);
         }
-        return f;
+        return b;
     };
-    for (const t of tags) {
-        const yes = t.yes.filter((id) => ok.has(id));
-        const no = t.no.filter((id) => ok.has(id));
-        port.postMessage({ type: "tag", result: judge(t.id, yes.map(framesOf), no.map((id) => spread(framesOf(id), NO_FRAMES))) });
+    return { db, ok, bagOf };
+}
+
+function learnAll(msg: LearnMsg): void {
+    let ix: ReturnType<typeof openIndex>;
+    try {
+        ix = openIndex(msg.indexPath, msg.model);
+    } catch {
+        port.postMessage({ type: "end" });
+        return;
     }
-    db.close();
+    for (const t of msg.tags) {
+        const yes = t.yes.filter((id) => ix.ok.has(id)).map((id) => ({ ...ix.bagOf(id), moment: t.moments?.[id] }));
+        const no = t.no.filter((id) => ix.ok.has(id)).map((id) => spread(ix.bagOf(id).frames, NO_FRAMES));
+        port.postMessage({ type: "tag", result: judge(t.id, yes, no) });
+    }
+    ix.db.close();
     port.postMessage({ type: "end" });
 }
 
+function rank(msg: RankMsg): void {
+    let ix: ReturnType<typeof openIndex>;
+    try {
+        ix = openIndex(msg.indexPath, msg.model);
+    } catch (err) {
+        port.postMessage({ type: "ranked", order: msg.candidates, moments: {}, error: String(err) });
+        return;
+    }
+    const yes = msg.yes.filter((id) => ix.ok.has(id)).map((id) => ({ ...ix.bagOf(id), moment: msg.moments[id] }));
+    const no = msg.no.filter((id) => ix.ok.has(id)).map((id) => spread(ix.bagOf(id).frames, NO_FRAMES));
+    if (yes.length === 0 || no.length === 0) {
+        ix.db.close();
+        port.postMessage({ type: "ranked", order: msg.candidates, moments: {}, error: "Needs at least one yes and one no" });
+        return;
+    }
+    const m = learn(yes, no);
+    const scored: { id: number; unsure: number }[] = [];
+    const unread: number[] = [];
+    const moments: Record<number, number> = {};
+    for (const id of msg.candidates) {
+        if (!ix.ok.has(id)) {
+            unread.push(id);
+            continue;
+        }
+        const bag = ix.bagOf(id);
+        let top = -Infinity;
+        let at = 0;
+        bag.frames.forEach((f, k) => {
+            const s = dot(m.w, f) + m.b;
+            if (s > top) {
+                top = s;
+                at = bag.times[k];
+            }
+        });
+        moments[id] = at;
+        // Closest to even odds first: those answers teach it the most. (By
+        // the raw score's distance from 0: the odds themselves round off
+        // to 0 or 1 for files it's sure about.)
+        scored.push({ id, unsure: Math.abs(top) });
+    }
+    ix.db.close();
+    scored.sort((a, b) => a.unsure - b.unsure);
+    port.postMessage({ type: "ranked", order: [...scored.map((x) => x.id), ...unread], moments });
+}
+
 /** Learns the tag on most answers, guesses the rest, five times over. */
-function judge(id: number, yes: Float32Array[][], no: Float32Array[][]): TagSkill {
+function judge(id: number, yes: Bag[], no: Float32Array[][]): TagSkill {
     const base = { id, yes: yes.length, no: no.length };
     if (yes.length < MIN_EACH || no.length < MIN_EACH) return { ...base, verdict: "more", auc: null };
     const folds = Math.min(FOLDS, yes.length, no.length);
@@ -86,7 +172,7 @@ function judge(id: number, yes: Float32Array[][], no: Float32Array[][]): TagSkil
         const trainYes = yi.filter((_, i) => i % folds !== k).map((i) => yes[i]);
         const trainNo = ni.filter((_, i) => i % folds !== k).map((i) => no[i]);
         const m = learn(trainYes, trainNo);
-        yi.forEach((i, j) => j % folds === k && yesScores.push(best(m, yes[i])));
+        yi.forEach((i, j) => j % folds === k && yesScores.push(best(m, yes[i].frames)));
         ni.forEach((i, j) => j % folds === k && noScores.push(best(m, no[i])));
     }
     const auc = aucOf(yesScores, noScores);
@@ -114,19 +200,42 @@ const best = (m: Learned, frames: Float32Array[]): number => {
     return top;
 };
 
-/** Yes files lend their most tag-like frame; no files all of theirs. */
-function learn(yes: Float32Array[][], no: Float32Array[][]): Learned {
+/** Yes files lend their most tag-like frame (near their moment, if they
+ *  have one); no files all of theirs. */
+function learn(yes: Bag[], no: Float32Array[][]): Learned {
     const negs = no.flat();
-    // A first guess at the direction: yes frames on average, minus no frames.
+    // A first guess at the direction: yes frames on average (a moment's
+    // frames, where there is one), minus no frames.
     const w = new Float32Array(DIM);
-    for (const fs of yes) for (const f of fs) for (let i = 0; i < DIM; i++) w[i] += f[i] / fs.length / yes.length;
+    for (const bag of yes) {
+        const fs = near(bag) ?? bag.frames;
+        for (const f of fs) for (let i = 0; i < DIM; i++) w[i] += f[i] / fs.length / yes.length;
+    }
     for (const f of negs) for (let i = 0; i < DIM; i++) w[i] -= f[i] / negs.length;
     let m: Learned = { w, b: 0 };
+    const top = (fs: Float32Array[]) => fs.reduce((a, f) => (dot(m.w, f) > dot(m.w, a) ? f : a), fs[0]);
     for (let round = 0; round < 3; round++) {
-        const picks = yes.map((fs) => fs.reduce((a, f) => (dot(m.w, f) > dot(m.w, a) ? f : a), fs[0]));
+        const first = round === 0;
+        const picks = yes.map((bag) => {
+            const best = top(bag.frames);
+            const at = near(bag);
+            if (!at) return best;
+            const here = top(at);
+            // The frames at the moment look like a no while another moment
+            // looks like a yes: the moment was likely wrong.
+            if (!first && dot(m.w, here) + m.b < 0 && dot(m.w, best) + m.b > 0) return best;
+            return here;
+        });
         m = logistic(picks, negs);
     }
     return m;
+}
+
+/** A yes's frames at its moment, or null (no moment, or none near it). */
+function near(bag: Bag): Float32Array[] | null {
+    if (bag.moment == null) return null;
+    const at = bag.frames.filter((_, k) => Math.abs(bag.times[k] - bag.moment!) <= MOMENT_S);
+    return at.length > 0 ? at : null;
 }
 
 /** Plain logistic regression, the two sides weighted equally. */

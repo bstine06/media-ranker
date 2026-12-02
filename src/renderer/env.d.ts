@@ -130,26 +130,26 @@ declare global {
                 folderPrefixes: string[] | null,
                 filter: FilterNode | null,
                 slot: { tagId: number; upperId: number | null },
-                which: "needs-firm" | "recheck" | "all",
+                which: "needs-firm" | "recheck" | "all" | "model",
             ) => Promise<DbFile[]>;
             /** Sweep pass: how many files each slot's pass would have (in order). */
             getPassCounts: (
                 folderPrefixes: string[] | null,
                 filter: FilterNode | null,
                 slots: { tagId: number; upperId: number | null }[],
-                which: "needs-firm" | "recheck" | "all",
+                which: "needs-firm" | "recheck" | "all" | "model",
             ) => Promise<number[]>;
             /** Sweep pass: these files (order kept) that the pass still keeps. */
             prunePassList: (
                 slot: { tagId: number; upperId: number | null },
                 fileIds: number[],
-                which: "needs-firm" | "recheck" | "all",
+                which: "needs-firm" | "recheck" | "all" | "model",
             ) => Promise<number[]>;
             /** Pass: of these files, the ones a folder no takes out of it. */
             passFolderRuled: (
                 slot: { tagId: number; upperId: number | null },
                 fileIds: number[],
-                which: "needs-firm" | "recheck" | "all",
+                which: "needs-firm" | "recheck" | "all" | "model",
             ) => Promise<number[]>;
             /** Pass setup: the first candidate worth pairing with the tag. */
             findPassPartner: (
@@ -412,6 +412,11 @@ declare global {
             modelSetPaused: (paused: boolean) => Promise<void>;
             modelSetFast: (fast: boolean) => Promise<void>;
             modelSweepOpen: (open: boolean) => Promise<void>;
+            modelRank: (
+                tagId: number,
+                candidates: number[],
+            ) => Promise<{ order: number[]; moments: Record<number, number>; error?: string }>;
+            modelSetMoment: (fileId: number, tagId: number, t: number) => Promise<void>;
             modelLearn: () => Promise<{ list: import("./src/shared/types/types").TagSkill[]; done: boolean }>;
             onModelSkills: (
                 callback: (s: { list: import("./src/shared/types/types").TagSkill[]; done: boolean }) => void,
