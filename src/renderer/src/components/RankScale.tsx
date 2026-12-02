@@ -134,11 +134,8 @@ const HALF = 100;
  *  there moves in so it isn't cut off.) */
 const PAD = 5;
 const LABEL_ROOM = 12;
-/** A mark's lines' thickness, and its tick's width once settled (px). */
-const THIN = 1;
-const FAT = 12;
-/** The longest a mark gets, of the whole height. */
-const MAX_BLOCK = 0.1;
+/** How far from the line a file's rank number sits (px). */
+const LABEL_GAP = 6;
 
 /** `left` / `right`: the file with its mark on that side (none, for now). `style`: where its line is. */
 export function RankScale({
@@ -197,26 +194,6 @@ export function RankScale({
                 if (dir === 0) return;
                 const y = yOf(p.rank);
                 ctx.globalAlpha = appear;
-                // A bar along the line that shrinks as the file settles, and a
-                // tick across it that grows (more towards the end),
-                // drawn as one shape (one edge, one fill: no overlap shows).
-                // Fainter if it has never been compared.
-                const length = THIN + Math.max(0, inner * MAX_BLOCK - THIN) * p.toGo;
-                const wide = THIN + (FAT - THIN) * (1 - p.toGo) ** 4;
-                const top = Math.max(0, y - length / 2);
-                const bottom = Math.min(h, y + length / 2);
-                const shape = (grow: number): void => {
-                    const box = (w: number, t: number, b: number): void =>
-                        ctx.rect((dir < 0 ? HALF - 1 - w : HALF + 1) - grow, t - grow, w + grow * 2, b - t + grow * 2);
-                    ctx.beginPath();
-                    box(THIN, top, bottom);
-                    box(wide, y - THIN / 2, y + THIN / 2);
-                    ctx.fill();
-                };
-                ctx.fillStyle = "rgba(0,0,0,0.5)";
-                shape(1);
-                ctx.fillStyle = `rgba(255,255,255,${0.35 + 0.65 * p.tick})`;
-                shape(0);
                 if (p.tick > 0.01) {
                     ctx.globalAlpha = appear * p.tick;
                     const text = `${p.unsure > 0.5 ? "~" : ""}#${Math.max(1, Math.round(p.rank)).toLocaleString()}`;
@@ -224,7 +201,7 @@ export function RankScale({
                     ctx.textBaseline = "middle";
                     ctx.textAlign = dir < 0 ? "right" : "left";
                     const w = ctx.measureText(text).width + 14;
-                    const x = HALF + dir * (FAT + 5);
+                    const x = HALF + dir * LABEL_GAP;
                     const ly = Math.max(LABEL_ROOM, Math.min(h - LABEL_ROOM, y));
                     ctx.fillStyle = "rgba(0,0,0,0.6)";
                     ctx.beginPath();

@@ -16,6 +16,7 @@ import { PassIcon } from "./icons/PassIcon";
 import { useTags } from "@renderer/contexts/TagsContext";
 import { CompareIcon } from "./icons/CompareIcon";
 import { TagIcon } from "./icons/TagIcon";
+import { StatsIcon } from "./icons/StatsIcon";
 import { filterKey } from "@renderer/lib/tagFilters";
 import FilterBuilder from "./FilterBuilder";
 import { useGuardedMove } from "@renderer/hooks/useGuardedMove";
@@ -1560,6 +1561,12 @@ export default function Sidebar({
                     icon={<TagIcon className="w-5"/>}
                     active={view === "tag-manager"}
                     onClick={() => setView("tag-manager")}
+                />
+                <NavItem
+                    title={"Stats"}
+                    icon={<StatsIcon className="w-5" />}
+                    active={view === "stats"}
+                    onClick={() => setView("stats")}
                 />
                 <NavItem
                     title={"Settings"}

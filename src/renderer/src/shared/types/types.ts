@@ -1,4 +1,4 @@
-export type View = "browse" | "compare" | "file" | "sweep" | "pass" | "tag-manager" | "exports";
+export type View = "browse" | "compare" | "file" | "sweep" | "pass" | "tag-manager" | "exports" | "stats";
 
 export interface DbFile {
     id: number;
@@ -351,4 +351,19 @@ export interface HistoryApplied {
     meta?: HistoryMeta;
     /** Couldn't be done; the history was cut back there. */
     error?: string;
+}
+
+/** The Stats view's numbers (main/scores.ts getSettleStats). */
+export interface SettleRow {
+    files: number;
+    /** Close picks still needed, all its files together. */
+    picksLeft: number;
+}
+export interface SettleStats {
+    unseen: SettleRow;
+    rough: SettleRow;
+    close: SettleRow;
+    settled: SettleRow;
+    total: number;
+    pace: { filePicks: number; presses: number; minutes: number } | null;
 }

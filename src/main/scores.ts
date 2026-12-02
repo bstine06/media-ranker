@@ -485,3 +485,101 @@ export function getRankPlaces(ids: number[]): {
     });
     return { total, places };
 }
+
+// ── How far the ranking has to go (the Stats view) ──────────────────────────
+
+/** A file this many close picks from settled, or fewer, is "close". */
+const CLOSE_LEFT = 3;
+/** A gap between picks longer than this is a break, not picking time. */
+const BREAK_MS = 2 * 60_000;
+/** The pace is from the latest this many picks. */
+const PACE_PICKS = 600;
+
+export interface SettleRow {
+    files: number;
+    /** Close picks still needed, all its files together. */
+    picksLeft: number;
+}
+export interface SettleStats {
+    unseen: SettleRow;
+    rough: SettleRow;
+    close: SettleRow;
+    settled: SettleRow;
+    total: number;
+    /** Recent pace in Compare (null: too few picks to tell). `filePicks`:
+     *  close picks' worth going to files not settled yet, per minute;
+     *  `presses`: picks made per minute (a three is one). */
+    pace: { filePicks: number; presses: number; minutes: number } | null;
+}
+
+/** Each library file's place on the way to settled: how many close picks
+ *  it still needs, by how unsure its score is or by the picks against
+ *  other collections it still needs, whichever is more. */
+export function getSettleStats(): SettleStats {
+    const db = getDb();
+    const h = picks();
+    const files = db
+        .prepare(`SELECT id, score_sd, settled, folder_id, comparison_count FROM files WHERE status = 'active'`)
+        .all() as Pick<DbFile, "id" | "score_sd" | "settled" | "folder_id" | "comparison_count">[];
+    const perFolder = countFolders(db);
+    // Picks against other collections, each fading by the file's newer picks.
+    const own = new Map<number, number>();
+    const outside = new Map<number, number>();
+    for (let k = h.winners.length - 1; k >= 0; k--) {
+        for (const id of [h.winners[k], h.losers[k]]) {
+            const n = own.get(id) ?? 0;
+            if (h.outside[k]) outside.set(id, (outside.get(id) ?? 0) + h.counts[k] * Math.pow(0.5, n / HALF_LIFE));
+            own.set(id, n + h.counts[k]);
+        }
+    }
+    const row = (): SettleRow => ({ files: 0, picksLeft: 0 });
+    const out = { unseen: row(), rough: row(), close: row(), settled: row() };
+    const target = 1 / (UNSETTLED_SD * UNSETTLED_SD);
+    for (const f of files) {
+        if (f.settled) {
+            out.settled.files++;
+            continue;
+        }
+        const sd = f.score_sd ?? PRIOR_SD;
+        const bySd = Math.max(0, (target - 1 / (sd * sd)) / CLOSE_PICK);
+        const canFace = f.folder_id == null || files.length > (perFolder.get(f.folder_id) ?? 0);
+        const byOutside = canFace ? Math.max(0, OUTSIDE_PICKS - (outside.get(f.id) ?? 0)) : 0;
+        // Not settled yet, so at least one more.
+        const left = Math.max(1, bySd, byOutside);
+        const r = f.comparison_count === 0 && !own.has(f.id) ? out.unseen : left <= CLOSE_LEFT ? out.close : out.rough;
+        r.files++;
+        r.picksLeft += left;
+    }
+    const unsettled = new Set(files.filter((f) => !f.settled).map((f) => f.id));
+    return { ...out, total: files.length, pace: pace(db, unsettled) };
+}
+
+/** From the latest picks' times: breaks left out. */
+function pace(db: Database.Database, unsettled: Set<number>): SettleStats["pace"] {
+    const rows = db
+        .prepare(`SELECT winner_id AS w, loser_id AS l, weight AS c, timestamp AS t FROM comparisons ORDER BY id DESC LIMIT ?`)
+        .all(PACE_PICKS) as { w: number; l: number; c: number; t: string }[];
+    if (rows.length < 20) return null;
+    rows.reverse();
+    let ms = 0;
+    let filePicks = 0;
+    let presses = 0;
+    let prev: { w: number; t: number } | null = null;
+    for (const r of rows) {
+        const t = Date.parse(r.t.replace(" ", "T") + "Z");
+        if (Number.isNaN(t)) continue;
+        // Only what goes to files not settled yet moves the ranking along.
+        filePicks += r.c * ((unsettled.has(r.w) ? 1 : 0) + (unsettled.has(r.l) ? 1 : 0));
+        // A three is written as two picks by the same winner at once.
+        if (!prev || prev.w !== r.w || t - prev.t > 1000) presses++;
+        if (prev) {
+            const gap = t - prev.t;
+            // The time of a break isn't counted.
+            ms += gap > BREAK_MS ? 0 : Math.max(0, gap);
+        }
+        prev = { w: r.w, t };
+    }
+    const minutes = ms / 60_000;
+    if (minutes < 1) return null;
+    return { filePicks: filePicks / minutes, presses: presses / minutes, minutes };
+}

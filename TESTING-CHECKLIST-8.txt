@@ -496,3 +496,13 @@ Tick each box as you go. Note anything odd next to the item.
     stutter into a black screen; going back (Q) still shows files
 [ ] If it ever goes black again: the terminal running the app says which
     process stopped
+
+
+25. STATS (new sidebar button, next to Settings; restart the app first)
+[ ] Opens a Stats view: "N of M files unsettled", then rows Unseen / Rough /
+    Close / Settled with files, picks to go, and time to settle them
+[ ] The bottom row adds up to the unsettled count; times show once there
+    are a few minutes of picks
+[ ] Make some picks in Compare, come back: files move down the rows
+[ ] Compare: the marks on the scale are gone; the line and the two rank
+    numbers are still there

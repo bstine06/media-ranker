@@ -21,6 +21,7 @@ import { usePendingChange } from "./contexts/PendingChangeContext";
 import { isTyping } from "./lib/keys";
 import { MediaScope } from "./media/MediaLayer";
 import ExportsView from "./components/ExportsView";
+import StatsView from "./components/StatsView";
 import { useExports } from "./contexts/ExportsContext";
 
 export default function App(): JSX.Element {
@@ -294,6 +295,15 @@ export default function App(): JSX.Element {
                         }
                     >
                         <ExportsView active={shown === "exports"} setView={setView} />
+                    </div>
+                    <div
+                        className={
+                            shown === "stats"
+                                ? "flex flex-1 flex-col overflow-hidden"
+                                : "hidden"
+                        }
+                    >
+                        <StatsView active={shown === "stats"} />
                     </div>
                     {openFile && (
                         <div className="flex flex-1 flex-col overflow-hidden">
