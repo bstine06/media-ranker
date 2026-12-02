@@ -506,3 +506,12 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] Make some picks in Compare, come back: files move down the rows
 [ ] Compare: the scale is gone (no line, marks or rank numbers on the
     divider); picks still blur the loser and bring in the next files
+
+
+26. STATS: PAIRS vs THREES, COLLECTIONS
+[ ] Under the table: a Pairs box and a Threes box, each with the time left at
+    that size's own pace; the quicker one says "faster". A size you rarely
+    use says "Not enough picks this way yet"
+[ ] Collections table: files, settled, in the top 10%, average score, median
+    rank. Clicking a header sorts by it, clicking again flips it; on median
+    rank ↓ puts the best first

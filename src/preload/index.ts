@@ -7,7 +7,7 @@ import type { HistoryItem, Applied as HistoryApplied } from "@main/undo";
 import type { EditPlan } from "@main/edit";
 import type { DbExport } from "@main/db";
 import type { ExportJob, StartResult } from "@main/exports";
-import type { SettleStats } from "@main/scores";
+import type { CollectionRank, SettleStats } from "@main/scores";
 
 export interface FolderNode {
     name: string;
@@ -534,6 +534,8 @@ const api = {
     countPicks: (): Promise<number> => ipcRenderer.invoke("count-picks"),
     resetAllScores: (): Promise<boolean> => ipcRenderer.invoke("reset-all-scores"),
     getSettleStats: (): Promise<SettleStats> => ipcRenderer.invoke("get-settle-stats"),
+    getCollectionRanks: (): Promise<{ ranked: number; collections: CollectionRank[] }> =>
+        ipcRenderer.invoke("get-collection-ranks"),
     getLibraryRanks: (): Promise<{ ranks: [number, number][]; total: number }> =>
         ipcRenderer.invoke("get-library-ranks"),
     // ── Undo history ──

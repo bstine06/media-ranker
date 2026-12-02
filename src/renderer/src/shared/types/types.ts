@@ -352,5 +352,30 @@ export interface SettleStats {
     close: SettleRow;
     settled: SettleRow;
     total: number;
-    pace: { filePicks: number; presses: number; minutes: number } | null;
+    pace: Pace | null;
+    /** The same, from picks of 2 files only, and of 3. */
+    bySize: { 2: Pace | null; 3: Pace | null };
+}
+export interface Pace {
+    /** Close picks' worth going to files not settled yet, per minute. */
+    filePicks: number;
+    /** Picks made per minute (a three is one). */
+    presses: number;
+    /** The picking time it's from. */
+    minutes: number;
+}
+/** A collection's place in the ranking (main/scores.ts getCollectionRanks). */
+export interface CollectionRank {
+    /** Null: files in no collection. */
+    id: number | null;
+    name: string;
+    files: number;
+    /** Compared at least once. */
+    ranked: number;
+    settled: number;
+    /** Of its ranked files, the share in the library's top 10%. */
+    topShare: number | null;
+    averageScore: number | null;
+    /** Of its ranked files (best = 1). */
+    medianRank: number | null;
 }

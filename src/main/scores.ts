@@ -429,6 +429,8 @@ const CLOSE_LEFT = 3;
 const BREAK_MS = 2 * 60_000;
 /** The pace is from the latest this many picks. */
 const PACE_PICKS = 600;
+/** And by size (2 or 3) from further back, as one size may be rare lately. */
+const SIZE_PICKS = 4000;
 
 export interface SettleRow {
     files: number;
@@ -444,7 +446,14 @@ export interface SettleStats {
     /** Recent pace in Compare (null: too few picks to tell). `filePicks`:
      *  close picks' worth going to files not settled yet, per minute;
      *  `presses`: picks made per minute (a three is one). */
-    pace: { filePicks: number; presses: number; minutes: number } | null;
+    pace: Pace | null;
+    /** The same, from picks of 2 files only, and of 3. */
+    bySize: { 2: Pace | null; 3: Pace | null };
+}
+export interface Pace {
+    filePicks: number;
+    presses: number;
+    minutes: number;
 }
 
 /** Each library file's place on the way to settled: how many close picks
@@ -486,35 +495,120 @@ export function getSettleStats(): SettleStats {
         r.picksLeft += left;
     }
     const unsettled = new Set(files.filter((f) => !f.settled).map((f) => f.id));
-    return { ...out, total: files.length, pace: pace(db, unsettled) };
+    return {
+        ...out,
+        total: files.length,
+        pace: pace(db, unsettled, PACE_PICKS),
+        bySize: { 2: pace(db, unsettled, SIZE_PICKS, 2), 3: pace(db, unsettled, SIZE_PICKS, 3) },
+    };
 }
 
-/** From the latest picks' times: breaks left out. */
-function pace(db: Database.Database, unsettled: Set<number>): SettleStats["pace"] {
+/** How many files a pick was among, from what each of its rows counts
+ *  for (a pair 1, a three log2(3) / 2). */
+const sizeOf = (count: number): 2 | 3 => (count > 0.99 ? 2 : 3);
+
+/** From the latest picks' times: breaks left out. `size`: only picks of
+ *  that many files (the time before each pick goes to that pick). */
+function pace(
+    db: Database.Database,
+    unsettled: Set<number>,
+    limit: number,
+    size?: 2 | 3,
+): SettleStats["pace"] {
     const rows = db
         .prepare(`SELECT winner_id AS w, loser_id AS l, weight AS c, timestamp AS t FROM comparisons ORDER BY id DESC LIMIT ?`)
-        .all(PACE_PICKS) as { w: number; l: number; c: number; t: string }[];
-    if (rows.length < 20) return null;
+        .all(limit) as { w: number; l: number; c: number; t: string }[];
     rows.reverse();
     let ms = 0;
     let filePicks = 0;
     let presses = 0;
+    let n = 0;
     let prev: { w: number; t: number } | null = null;
     for (const r of rows) {
         const t = Date.parse(r.t.replace(" ", "T") + "Z");
         if (Number.isNaN(t)) continue;
-        // Only what goes to files not settled yet moves the ranking along.
-        filePicks += r.c * ((unsettled.has(r.w) ? 1 : 0) + (unsettled.has(r.l) ? 1 : 0));
-        // A three is written as two picks by the same winner at once.
-        if (!prev || prev.w !== r.w || t - prev.t > 1000) presses++;
-        if (prev) {
-            const gap = t - prev.t;
-            // The time of a break isn't counted.
-            ms += gap > BREAK_MS ? 0 : Math.max(0, gap);
+        const counted = !size || sizeOf(r.c) === size;
+        if (counted) {
+            n++;
+            // Only what goes to files not settled yet moves the ranking along.
+            filePicks += r.c * ((unsettled.has(r.w) ? 1 : 0) + (unsettled.has(r.l) ? 1 : 0));
+            // A three is written as two picks by the same winner at once.
+            if (!prev || prev.w !== r.w || t - prev.t > 1000) presses++;
+            if (prev) {
+                const gap = t - prev.t;
+                // The time of a break isn't counted.
+                ms += gap > BREAK_MS ? 0 : Math.max(0, gap);
+            }
         }
         prev = { w: r.w, t };
     }
     const minutes = ms / 60_000;
-    if (minutes < 1) return null;
+    if (n < 20 || minutes < 1) return null;
     return { filePicks: filePicks / minutes, presses: presses / minutes, minutes };
+}
+
+// ── Collections by rank (the Stats view) ────────────────────────────────────
+
+export interface CollectionRank {
+    /** Null: files in no collection. */
+    id: number | null;
+    name: string;
+    files: number;
+    /** Compared at least once (the rest have no place yet). */
+    ranked: number;
+    settled: number;
+    /** Of its ranked files, the share in the library's top 10%. */
+    topShare: number | null;
+    averageScore: number | null;
+    /** Of its ranked files (best = 1, among the library's ranked files). */
+    medianRank: number | null;
+}
+
+export function getCollectionRanks(): { ranked: number; collections: CollectionRank[] } {
+    const db = getDb();
+    const files = db
+        .prepare(`SELECT folder_id, elo_score, settled, comparison_count FROM files WHERE status = 'active'`)
+        .all() as { folder_id: number | null; elo_score: number; settled: number; comparison_count: number }[];
+    const folders = db.prepare(`SELECT id, name FROM folders`).all() as { id: number; name: string }[];
+    const names = new Map(folders.map((f) => [f.id, f.name]));
+    // Places among the ranked files, best first (ties share the better place).
+    const scores = files.filter((f) => f.comparison_count > 0).map((f) => f.elo_score).sort((a, b) => b - a);
+    const rankOf = (score: number): number => {
+        let lo = 0;
+        let hi = scores.length;
+        while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (scores[mid] > score) lo = mid + 1;
+            else hi = mid;
+        }
+        return lo + 1;
+    };
+    const topCount = Math.max(1, Math.ceil(scores.length * 0.1));
+    const groups = new Map<number | null, typeof files>();
+    for (const f of files) {
+        const key = f.folder_id ?? null;
+        const g = groups.get(key);
+        if (g) g.push(f);
+        else groups.set(key, [f]);
+    }
+    const collections = [...groups].map(([id, g]): CollectionRank => {
+        const ranks = g.filter((f) => f.comparison_count > 0).map((f) => rankOf(f.elo_score)).sort((a, b) => a - b);
+        const scored = g.filter((f) => f.comparison_count > 0);
+        const mid = ranks.length / 2;
+        return {
+            id,
+            name: id === null ? "Unsorted" : names.get(id) ?? "Collection",
+            files: g.length,
+            ranked: ranks.length,
+            settled: g.filter((f) => f.settled).length,
+            topShare: ranks.length ? ranks.filter((r) => r <= topCount).length / ranks.length : null,
+            averageScore: scored.length ? scored.reduce((a, f) => a + f.elo_score, 0) / scored.length : null,
+            medianRank: ranks.length
+                ? ranks.length % 2
+                    ? ranks[Math.floor(mid)]
+                    : (ranks[mid - 1] + ranks[mid]) / 2
+                : null,
+        };
+    });
+    return { ranked: scores.length, collections };
 }

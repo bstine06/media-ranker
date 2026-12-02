@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useDataVersion } from "@renderer/hooks/useHistoryVersion";
-import type { SettleRow, SettleStats } from "@renderer/shared/types/types";
+import type { CollectionRank, Pace, SettleRow, SettleStats } from "@renderer/shared/types/types";
 
 // Stats: how far Compare has to go before the library is a settled
 // ranking. Files by how settled they are, the picks each group still needs,
@@ -28,6 +28,7 @@ const ROWS: { key: "unseen" | "rough" | "close" | "settled"; name: string; about
 export default function StatsView({ active }: { active: boolean }): JSX.Element {
     const dataVersion = useDataVersion();
     const [stats, setStats] = useState<SettleStats | null>(null);
+    const [ranks, setRanks] = useState<{ ranked: number; collections: CollectionRank[] } | null>(null);
     useEffect(() => {
         if (!active) return;
         let live = true;
@@ -35,6 +36,10 @@ export default function StatsView({ active }: { active: boolean }): JSX.Element 
             window.api
                 .getSettleStats()
                 .then((s) => live && setStats(s))
+                .catch(() => {});
+            window.api
+                .getCollectionRanks()
+                .then((r) => live && setRanks(r))
                 .catch(() => {});
         };
         load();
@@ -111,6 +116,7 @@ export default function StatsView({ active }: { active: boolean }): JSX.Element 
                                 </tr>
                             </tfoot>
                         </table>
+                        <SizeRace stats={stats} left={left} />
                         <p className="mt-4 text-xs text-neutral-500">
                             {pace
                                 ? `Estimates at the recent pace: ${pace.presses.toFixed(1)} picks a minute, from the last ${duration(pace.minutes)} of picking (breaks left out).`
@@ -118,7 +124,129 @@ export default function StatsView({ active }: { active: boolean }): JSX.Element 
                         </p>
                     </div>
                 )}
+                {ranks && ranks.collections.length > 0 && (
+                    <div className="mt-10 max-w-3xl">
+                        <CollectionTable ranks={ranks} />
+                    </div>
+                )}
             </div>
         </div>
+    );
+}
+
+/** Pairs against threes: how long the rest would take at each one's own
+ *  pace, from the picks made that way. */
+function SizeRace({ stats, left }: { stats: SettleStats; left: SettleRow }): JSX.Element | null {
+    if (left.files === 0) return null;
+    const sizes: { size: 2 | 3; name: string; pace: Pace | null }[] = [
+        { size: 2, name: "Pairs", pace: stats.bySize[2] },
+        { size: 3, name: "Threes", pace: stats.bySize[3] },
+    ];
+    const minutesOf = (p: Pace | null): number | null => (p && p.filePicks > 0 ? left.picksLeft / p.filePicks : null);
+    const times = sizes.map((x) => minutesOf(x.pace));
+    const known = times.filter((t): t is number => t !== null);
+    const best = known.length === 2 ? Math.min(...known) : null;
+    return (
+        <div className="mt-6 grid grid-cols-2 gap-3">
+            {sizes.map(({ size, name, pace }, i) => {
+                const t = times[i];
+                const faster = best !== null && t === best;
+                return (
+                    <div
+                        key={size}
+                        className={`rounded-lg border px-4 py-3 ${faster ? "border-neutral-500" : "border-neutral-800"}`}
+                    >
+                        <div className="flex items-baseline justify-between">
+                            <span className="text-sm text-neutral-200">{name}</span>
+                            {faster && <span className="text-xs text-neutral-400">faster</span>}
+                        </div>
+                        {pace && t !== null ? (
+                            <>
+                                <div className="mt-1 text-lg font-semibold tabular-nums text-white">{duration(t)}</div>
+                                <div className="text-xs text-neutral-500">
+                                    left at this pace · {pace.presses.toFixed(1)} picks a minute, from{" "}
+                                    {duration(pace.minutes)} of picking
+                                </div>
+                            </>
+                        ) : (
+                            <div className="mt-1 text-xs text-neutral-500">Not enough picks this way yet.</div>
+                        )}
+                    </div>
+                );
+            })}
+        </div>
+    );
+}
+
+type SortKey = "name" | "files" | "settled" | "topShare" | "averageScore" | "medianRank";
+
+/** Collections by where their files sit in the ranking. Any column sorts. */
+function CollectionTable({ ranks }: { ranks: { ranked: number; collections: CollectionRank[] } }): JSX.Element {
+    const [sort, setSort] = useState<{ key: SortKey; down: boolean }>({ key: "topShare", down: true });
+    const value = (c: CollectionRank, key: SortKey): number | string | null => c[key];
+    const rows = [...ranks.collections].sort((a, b) => {
+        const x = value(a, sort.key);
+        const y = value(b, sort.key);
+        // Nothing to go by: always last.
+        if (x === null || y === null) return x === null ? (y === null ? 0 : 1) : -1;
+        let d = typeof x === "string" ? x.localeCompare(y as string) : x - (y as number);
+        // A better place is a smaller number: ↓ on median rank is still best first.
+        if (sort.key === "medianRank") d = -d;
+        return sort.down ? -d : d;
+    });
+    const click = (key: SortKey): void =>
+        setSort((s) => (s.key === key ? { key, down: !s.down } : { key, down: key !== "name" }));
+    const head = (key: SortKey, label: string, right = true): JSX.Element => (
+        <th className={`py-2 pr-4 font-normal ${right ? "text-right" : ""}`}>
+            <button
+                onClick={() => click(key)}
+                className={`transition-colors hover:text-neutral-200 ${sort.key === key ? "text-neutral-200" : ""}`}
+            >
+                {label}
+                {sort.key === key ? (sort.down ? " ↓" : " ↑") : ""}
+            </button>
+        </th>
+    );
+    const pct = (n: number | null): string => (n === null ? "—" : `${Math.round(n * 100)}%`);
+    return (
+        <>
+            <h3 className="mb-1 text-sm font-semibold text-neutral-200">Collections</h3>
+            <p className="mb-3 text-xs text-neutral-500">
+                From the files compared at least once ({count(ranks.ranked)} in the library). With few of a
+                collection's files settled, its numbers are a rough guess.
+            </p>
+            <table className="w-full text-sm">
+                <thead>
+                    <tr className="border-b border-neutral-800 text-left text-xs text-neutral-500">
+                        {head("name", "Collection", false)}
+                        {head("files", "Files")}
+                        {head("settled", "Settled")}
+                        {head("topShare", "In the top 10%")}
+                        {head("averageScore", "Average score")}
+                        {head("medianRank", "Median rank")}
+                    </tr>
+                </thead>
+                <tbody>
+                    {rows.map((c) => (
+                        <tr key={c.id ?? "none"} className="border-b border-neutral-800/60">
+                            <td className="max-w-[16rem] truncate py-2.5 pr-4 text-neutral-200" title={c.name}>
+                                {c.name}
+                            </td>
+                            <td className="py-2.5 pr-4 text-right tabular-nums text-neutral-400">{count(c.files)}</td>
+                            <td className="py-2.5 pr-4 text-right tabular-nums text-neutral-400">
+                                {count(c.settled)}
+                            </td>
+                            <td className="py-2.5 pr-4 text-right tabular-nums text-neutral-200">{pct(c.topShare)}</td>
+                            <td className="py-2.5 pr-4 text-right tabular-nums text-neutral-200">
+                                {c.averageScore === null ? "—" : count(c.averageScore)}
+                            </td>
+                            <td className="py-2.5 pr-4 text-right tabular-nums text-neutral-200">
+                                {c.medianRank === null ? "—" : `#${count(c.medianRank)}`}
+                            </td>
+                        </tr>
+                    ))}
+                </tbody>
+            </table>
+        </>
     );
 }

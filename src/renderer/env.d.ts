@@ -396,6 +396,10 @@ declare global {
             resetAllScores: () => Promise<boolean>;
             getLibraryRanks: () => Promise<{ ranks: [number, number][]; total: number }>;
             getSettleStats: () => Promise<import("./src/shared/types/types").SettleStats>;
+            getCollectionRanks: () => Promise<{
+                ranked: number;
+                collections: import("./src/shared/types/types").CollectionRank[];
+            }>;
             onRanksChanged: (callback: () => void) => () => void;
 
             // Undo history (see main/undo.ts)
