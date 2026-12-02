@@ -553,3 +553,66 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] Tags with fewer than 5 yes or 5 no: "Needs more answers · N more yes"
 [ ] Clearly visual tags with plenty of answers: "Can see it", near the top
 [ ] Give a tag more answers in Pass, come back: its row updates
+
+
+30. PASS: MODEL ROUNDS (needs the Model downloaded and the library read)
+[ ] Pass lobby, Your own: the menu (N unanswered ▾) has "Model round";
+    picking it hides "+ secondary tag"; without the Model, Start is greyed
+    with a note
+[ ] Start card says "Model round · the files it's least sure about first"
+    and "Space = yes, here … E = not in this file"
+[ ] Videos coming up wait paused; the current one starts a second before
+    its moment; the strip (mouse near the bottom) has an amber mark there
+[ ] The strip says "<tag> here?" on videos
+[ ] Space on a video: note "yes at 1:42" (where it was playing)
+[ ] After a few answers the files ahead change order (what's on screen
+    doesn't jump)
+[ ] ⌘Z after Space takes the yes off as usual
+[ ] Exit and Resume: same place, same order
+
+
+31. MODEL: TAG DESCRIPTIONS
+[ ] Tag Manager, a tag's panel: "Description for the Model" box; type,
+    Enter or click away saves; Esc puts it back; ⌘Z undoes it
+[ ] Model view: each row has the same box (edit in one, the other shows
+    it); a tag with a description and no answers gets a row too
+[ ] New tag, a description, no answers: a model round on it starts with
+    the files that match the words best, videos at the matching moment
+[ ] Once it has 3 yes and 3 no, rounds go by the answers instead
+
+
+32. BROWSE: SEARCH (needs the Model downloaded and the library read)
+[ ] A slim search row under Browse's header; the header itself unchanged
+    (Select still expands the same)
+[ ] Without the Model: greyed, "Search needs the Model (Model view)"
+[ ] Type e.g. "sunset over the water": "Searching…", then the grid
+    re-sorts, best match first, within the current collection/filter
+[ ] Open a video from the results: starts a second before the match,
+    amber mark on the strip
+[ ] ✕ or Esc clears and the usual order comes back; Esc again leaves
+    the box
+[ ] Typing in the box doesn't trigger Browse's keys (Q/W/E, etc.)
+
+
+33. FIND SIMILAR (needs the Model)
+[ ] Browse: right-click a file: "Similar here" / "Similar in whole library"
+    (greyed without the Model)
+[ ] File view: the two-squares button has the same two choices
+[ ] Similar here: the search row says "Similar to <file> · in this view";
+    that file first, then the most alike, within the collection/filter
+[ ] Similar in whole library: Browse goes to All Files, no filter; ✕
+    takes it back to the collection and filter it was on
+[ ] Going to another collection ends it
+[ ] A video in the results opens at its most alike moment (amber mark)
+
+34. DUPLICATES (Model view, below "What it can see")
+[ ] "Look for duplicates": "Looking… N of M possible pairs checked", Stop
+[ ] Groups of near-copies, each with preview, name, size, length (videos)
+[ ] Hover zoom on previews; G or click opens the file view, Q / E move
+    through that group only; Esc back
+[ ] The collection name goes to it in Browse
+[ ] Delete asks, deletes; the file leaves its group (a group of one
+    goes); ⌘Z brings the file back
+[ ] Leave the Model view and come back: results still there
+[ ] Ignore (top right of a group): the group goes; "Look again" doesn't
+    bring it back; ⌘Z brings it back

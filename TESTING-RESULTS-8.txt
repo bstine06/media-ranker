@@ -155,3 +155,44 @@ FOUND
 [y] skateboarding 4 / 13, ocean 4 / 10: Needs more answers (1 more yes)
 [y] 5 tags learned in 3 s
 [ ] NOT checked on screen
+
+MODEL ERRORS (headless, scratch)
+[y] Damaged embeddings file: library still opens, error "file is not a
+    database" reported; Start over rebuilds, 31/31 read again in 12 s
+[y] Damaged model file: Download again deletes and re-downloads it, then
+    reading carries on (31/31)
+[ ] NOT checked on screen (the red boxes and the sidebar line)
+
+30. MODEL ROUNDS (headless, scratch: ranking only)
+[y] Ranking returns every file, least sure first (a snowy mountain photo
+    and one snowboarding clip), each video with its moment
+[y] A saved moment is used in learning (snowboarding still 99%)
+[y] A tag with no answers: clear error, files kept in their order
+[ ] NOT checked on screen: lobby, held videos, mark, "yes at", re-order
+
+31. DESCRIPTIONS (headless, scratch, tags with no answers)
+[y] Tokenizer: same ids as Hugging Face's on 7 test strings
+[y] "the ocean, waves, beach": top 5 all ocean files
+[y] "snowboarding on rails in the snow": top 5 all snowboarding
+[y] "a bottle of beer": the beer photo first
+[y] "people dancing": both dance clips in the top 3
+[y] ~0.7 s first time, 54 ms after (embedding kept)
+[ ] NOT checked on screen (both description boxes, rounds)
+
+32. SEARCH (headless, scratch)
+[y] "sunset over the water", "trees", "someone doing a backflip": the
+    sensible files first, videos with a moment
+[y] ~0.7 s per new search; empty words keep the usual order
+[ ] NOT checked on screen
+
+33–34. SIMILAR + DUPLICATES (headless, scratch, with made-up copies)
+[y] Similar ~70 ms; bails.mp4 → its trimmed copy first; each dance clip
+    → the other first; the beer photo → its re-saved copy first
+[y] Duplicates found exactly the 5 real pairs (trimmed video, shrunk
+    video, re-saved photo, cropped photo, plain copy), nothing else;
+    3.7 s on 35 files
+[y] Different clips filmed at the same spot: not grouped (pixel check)
+[y] Indexer after the move to modelFrames: turned photos re-read fine
+[ ] NOT checked on screen
+[y] Ignore (headless): the ignored pair isn't checked or shown on the
+    next look; the other groups stay
