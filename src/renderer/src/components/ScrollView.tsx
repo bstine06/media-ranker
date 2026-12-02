@@ -58,9 +58,12 @@ export default function ScrollView({
     inspect,
     moments,
     onSimilar,
+    similarHereLabel = "Similar here",
 }: {
-    /** Find similar (Browse, with the Model): this file's lookalikes. */
+    /** Find similar (with the Model): this file's lookalikes. */
     onSimilar?: (file: DbFile, scope: "here" | "library") => void;
+    /** The "here" choice's words (outside Browse: the file's collection). */
+    similarHereLabel?: string;
     /** Search: where in each video the words match best (seconds); the
      *  video starts a moment before, with a mark there. */
     moments?: Record<number, number>;
@@ -532,7 +535,7 @@ export default function ScrollView({
                                         }}
                                         className="px-3 py-1.5 text-left text-neutral-200 hover:bg-neutral-800"
                                     >
-                                        {scope === "here" ? "Similar here" : "Similar in whole library"}
+                                        {scope === "here" ? similarHereLabel : "Similar in whole library"}
                                     </button>
                                 ))}
                             </div>

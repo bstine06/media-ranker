@@ -31,6 +31,7 @@ import { useGuardedMove } from "@renderer/hooks/useGuardedMove";
 import { KEYS, isTyping } from "@renderer/lib/keys";
 import ConfirmDialog from "@renderer/components/ConfirmDialog";
 import { usePin } from "@renderer/contexts/PinContext";
+import { useSimilarRequest } from "@renderer/contexts/SimilarRequestContext";
 import { useModelStatus } from "@renderer/hooks/useModelStatus";
 
 // ─── BrowseView ───────────────────────────────────────────────────────────────
@@ -762,11 +763,34 @@ export default function BrowseView({
         }
         setSimilar({ file, scope, back });
     };
+    // Asked for from a file view elsewhere: "collection" goes to the file's
+    // own collection (no filter) first.
+    const { request: similarRequest } = useSimilarRequest();
+    useEffect(() => {
+        if (!similarRequest) return;
+        const { file, scope } = similarRequest;
+        if (scope === "library") {
+            startSimilar(file, "library");
+            return;
+        }
+        setSearchText("");
+        const folder = file.path.includes("/") ? file.path.split("/")[0] : null;
+        const back = { folder: activeFolder, unsorted: showUnsorted, filter, feed: loadedFeed };
+        const moves = activeFolder !== folder || showUnsorted !== (folder === null) || activeFilter !== null;
+        if (moves) {
+            ownSwitch.current = true;
+            setActiveFolder(folder);
+            setShowUnsorted(folder === null);
+            if (filter) clearFilter();
+        }
+        setSimilar({ file, scope: "here", back: moves ? back : null });
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [similarRequest?.n]);
     const endSimilar = () => {
         const back = similar?.back;
         setSimilar(null);
-        // Back where it was, if still on the whole library.
-        if (back && activeFolder === null && !showUnsorted && !activeFilter) {
+        // Back where it was (going anywhere else meanwhile ended it already).
+        if (back) {
             setActiveFolder(back.folder);
             setShowUnsorted(back.unsorted);
             if (back.filter) applyFilter(back.filter, back.feed);

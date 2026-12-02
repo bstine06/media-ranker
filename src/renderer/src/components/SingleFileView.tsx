@@ -9,6 +9,9 @@ import { useFolders } from "@renderer/contexts/FolderContext";
 import ScrollView, { InspectProps } from "./ScrollView";
 import { showInFolder } from "@renderer/lib/filesystem";
 import { SlotResolver } from "@renderer/hooks/useScrollSlots";
+import { useModelStatus } from "@renderer/hooks/useModelStatus";
+import { usePin } from "@renderer/contexts/PinContext";
+import { useSimilarRequest } from "@renderer/contexts/SimilarRequestContext";
 
 
 export default function SingleFileView({
@@ -30,6 +33,12 @@ export default function SingleFileView({
     );
 
     const { rootPath, setActiveFolder, setShowUnsorted, folderMetaVersion } = useFolders();
+    // Find similar (shown in Browse) and Pin (in Compare), as in Browse's own
+    // file view.
+    const modelStatus = useModelStatus();
+    const canSimilar = !!modelStatus?.installed && !modelStatus.indexError;
+    const { requestSimilar } = useSimilarRequest();
+    const { pin } = usePin();
 
     // Its file deleted (here, by a redo, in Finder): there's nothing to
     // move on to, so the view closes. Renames are followed first, so the
@@ -89,6 +98,21 @@ export default function SingleFileView({
             }}
             onFileClick={(file) => showInFolder(rootPath!, file.path)}
             inspect={inspect}
+            onSimilar={
+                canSimilar
+                    ? (f, scope) => {
+                          requestSimilar(f, scope === "here" ? "collection" : "library");
+                          onClose();
+                          setView("browse");
+                      }
+                    : undefined
+            }
+            similarHereLabel="Similar in its collection"
+            onPin={(f) => {
+                pin(f);
+                onClose();
+                setView("compare");
+            }}
         />
     );
 }

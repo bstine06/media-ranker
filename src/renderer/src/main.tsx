@@ -8,6 +8,7 @@ import { FolderProvider } from "./contexts/FolderContext";
 import { TagsProvider } from "./contexts/TagsContext";
 import { DragProvider } from "./contexts/DragContext";
 import { PinProvider } from "./contexts/PinContext";
+import { SimilarRequestProvider } from "./contexts/SimilarRequestContext";
 import { RankProvider } from "./contexts/RankContext";
 import { TagPointerProvider } from "./contexts/TagPointerContext";
 import { PassProvider } from "./contexts/PassContext";
@@ -23,6 +24,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
                     <StatusProvider>
                         <DragProvider>
                                 <PinProvider>
+                                <SimilarRequestProvider>
                                     <RankProvider>
                                         <TagPointerProvider>
                                             <PassProvider>
@@ -36,6 +38,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
                                             </PassProvider>
                                         </TagPointerProvider>
                                     </RankProvider>
+                                </SimilarRequestProvider>
                                 </PinProvider>
                         </DragProvider>
                     </StatusProvider>
