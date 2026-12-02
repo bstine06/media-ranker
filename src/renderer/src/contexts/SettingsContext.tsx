@@ -42,7 +42,7 @@ interface Settings {
      *  or off (0: straight to the next pair). */
     compareTransition: number;
     toggleCompareTransition: () => void;
-    /** Compare (H): the scale, collections and labels show. */
+    /** Compare (H): the collections and labels show. */
     compareInfo: boolean;
     /** Compare: how many files at once (+ / −). */
     compareCount: number;

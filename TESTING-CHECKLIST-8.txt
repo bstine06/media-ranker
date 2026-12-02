@@ -504,5 +504,5 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] The bottom row adds up to the unsettled count; times show once there
     are a few minutes of picks
 [ ] Make some picks in Compare, come back: files move down the rows
-[ ] Compare: the marks on the scale are gone; the line and the two rank
-    numbers are still there
+[ ] Compare: the scale is gone (no line, marks or rank numbers on the
+    divider); picks still blur the loser and bring in the next files

@@ -533,7 +533,6 @@ const api = {
 
     countPicks: (): Promise<number> => ipcRenderer.invoke("count-picks"),
     resetAllScores: (): Promise<boolean> => ipcRenderer.invoke("reset-all-scores"),
-    getRankPlaces: (ids: number[]) => ipcRenderer.invoke("get-rank-places", ids),
     getSettleStats: (): Promise<SettleStats> => ipcRenderer.invoke("get-settle-stats"),
     getLibraryRanks: (): Promise<{ ranks: [number, number][]; total: number }> =>
         ipcRenderer.invoke("get-library-ranks"),

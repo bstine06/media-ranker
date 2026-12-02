@@ -190,7 +190,7 @@ import {
     INTERNAL_NAMES,
 } from "./config";
 
-import { getRankPlaces, getSettleStats, onScoresRefitted, picksChanged } from "./scores";
+import { getSettleStats, onScoresRefitted, picksChanged } from "./scores";
 
 let rootPath: string | null = null;
 
@@ -1580,7 +1580,6 @@ function registerIpcHandlers(): void {
         ranksChanged(undefined);
         return true;
     });
-    ipcMain.handle("get-rank-places", (_event, ids: number[]) => getRankPlaces(ids));
     ipcMain.handle("get-settle-stats", () => getSettleStats());
     ipcMain.handle("get-library-ranks", () => getLibraryRanks());
     ipcMain.handle("delete-missing-files", () =>

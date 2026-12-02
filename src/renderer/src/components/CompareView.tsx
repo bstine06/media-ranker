@@ -22,7 +22,6 @@ import { showInFolder } from "@renderer/lib/filesystem";
 import { TagPill } from "./TagPill";
 import { PinIcon } from "./icons/PinIcon";
 import { useRotation } from "@renderer/hooks/useRotation";
-import { RankScale, useRankScale } from "./RankScale";
 import { CollectionChip } from "./ScopeSummary";
 import { usePin } from "@renderer/contexts/PinContext";
 import { tapeStop } from "@renderer/lib/tapeStop";
@@ -48,7 +47,7 @@ const sameFiles = (a: DbFile[] | null, b: DbFile[] | null): boolean =>
 // for the last round doesn't pick on the new one.
 const PICK_LOCKOUT_MS = 175;
 /** The transition setting is the whole of it: this share for the loser
- *  blurring while the ticks glide, the rest for the next pair coming in. */
+ *  blurring, the rest for the next pair coming in. */
 const SHOW_SHARE = 0.7;
 const LOSE_BLUR = 4;
 /** The lens going from one file to another. */
@@ -217,7 +216,6 @@ export default function CompareView({
         compareCount,
         setCompareCount,
         toggleCompareInfo,
-        showLibraryRank,
     } = useSettings();
     const transitionMs = useRef(compareTransition);
     transitionMs.current = compareTransition;
@@ -634,16 +632,8 @@ export default function CompareView({
     };
 
     // ── Showing a pick ──────────────────────────────────────────────────────
-    // In a pair, the loser blurs (a video stops) while the ticks glide; the
+    // In a pair, the loser blurs (a video stops); the
     // winner stays as it is, until the next pair pushes both out. Any key cuts it short (see below).
-    const undoneRef = useRef(false);
-    const scale = useRankScale(
-        pair,
-        compareInfo && showLibraryRank,
-        compareTransition * SHOW_SHARE,
-        compareTransition * (1 - SHOW_SHARE),
-        undoneRef,
-    );
     const [losing, setLosing] = useState(false);
     const cutRef = useRef<(() => void) | null>(null);
     /** The look is on the loser's own player, not its spot: the player stays
@@ -707,7 +697,6 @@ export default function CompareView({
                 clearTimeout(timer);
                 cutRef.current = null;
                 endStops.forEach((end) => end());
-                scale.settle();
                 for (const x of faded.current) if (losers.some((f) => f.id === x.fileId)) x.anim.finish();
                 resolve();
             };
@@ -742,7 +731,6 @@ export default function CompareView({
             if (comparing || !p) return;
             const losers = p.filter((f) => f.id !== winner.id);
             setComparing(true);
-            scale.picking = transitionMs.current > 0;
             const undo: UndoEntry = {
                 pair: p,
                 focus: p.findIndex((f) => f.id === winner.id),
@@ -861,7 +849,6 @@ export default function CompareView({
                     heldRef.current = entry.held;
                     setFocusAt(entry.focus);
                 }
-                undoneRef.current = true;
                 showRef.current(restored);
                 return;
             }
@@ -950,7 +937,7 @@ export default function CompareView({
                     keys.submit();
                     break;
                 case "KeyH":
-                    // The scale, collections and labels on / off.
+                    // The collections and labels on / off.
                     e.preventDefault();
                     if (!e.repeat) toggleCompareInfo();
                     break;
@@ -1099,21 +1086,6 @@ export default function CompareView({
                         style={{ left: `${(i + 1) * width}%` }}
                     />
                 ))}
-                {/* The scale, on each line (the same one; above the player
-                    flying past while a file view is up). */}
-                {compareInfo && showLibraryRank && (
-                    <Liftable over={cardsRef} fade={liftFade}>
-                        {pair.slice(1).map((f, i) => (
-                            <RankScale
-                                key={`scale-${i}`}
-                                state={scale}
-                                left={pair[i].id}
-                                right={f.id}
-                                style={{ left: `${(i + 1) * width}%` }}
-                            />
-                        ))}
-                    </Liftable>
-                )}
                 {/* The lens: the focused file. */}
                 <Liftable over={cardsRef} fade={liftFade}>
                     <div
