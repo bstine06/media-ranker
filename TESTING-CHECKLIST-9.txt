@@ -1,0 +1,328 @@
+MEDIA RANKER — TEST CHECKLIST 9
+Branch feature/untested, version 0.21.0
+
+Started 2026-12-02. Everything still open from checklist 8, plus what's new.
+Left out: items checklist 8's results already passed (TESTING-RESULTS-8.txt),
+and items for things since replaced (the lineup builder, the rank scale,
+Compare's sizes above 3, drops, King of the Hill, the Rare card).
+
+Tick each box as you go. Note anything odd next to the item.
+
+
+── 1. NEW IN 0.19 / 0.20: TAG DESCRIPTIONS ─────────────────────────────
+[ ] Tag Manager, a tag's panel: the box reads "Files tagged [tag] show:"
+    then the typing space; the lead-in can't be deleted
+[ ] Model view's table: the same box under each tag name, on one line
+    (the table now uses the full width; the status block stays narrow)
+[ ] Typing: "84 / 120" counter while the box has focus; stops at 120
+[ ] (?) at the right end: hover shows the short how-to
+[ ] Type "a beach without people": a grey note under the box about
+    "without"; it still saves. Same for no / not / except / never / isn't.
+    "an empty beach": no note
+[ ] Enter or click away saves, Esc puts it back, ⌘Z undoes it; edit in
+    one place, the other shows it
+[ ] A tag with 1–2 yes and 1–2 no and a description: a model round on it
+    starts (before, it went by the words only)
+[ ] A tag with plenty of answers: a description changes its % a little at
+    most
+[ ] Quit and reopen, start a model round on a described tag: no extra
+    pause (the description isn't read again)
+[ ] Change "Beach" to "beach": no pause either
+
+
+── 2. NEW IN 0.20: MODEL ROUNDS THAT CAN'T BE ORDERED ──────────────────
+[ ] Lobby, Your own, Model round on a tag with no description and no noes
+    (or no yeses): Start greyed, "Model rounds on this tag need a
+    description, or at least one yes and one no."
+[ ] Add a description: Start works
+[ ] Start on a model round: the button says "Getting the round ready…"
+    until the round opens
+[ ] A tag whose yeses are only in files the Model hasn't read yet: the
+    start card has an amber "No model order: … Files are shuffled" (or
+    "sorted by …", matching the lobby's order); hover shows the raw error
+[ ] A normal model round: the usual grey "Model round · …" line
+
+
+── 3. NEW IN 0.19: MODEL DOWNLOAD RETRY ────────────────────────────────
+[ ] Remove the model, Download, Cancel once the first file is done (about
+    a quarter of the bar), Download again: the bar starts where it stopped
+[ ] It finishes and reads files as usual
+
+
+── 4. NEW IN 0.21: WHAT IT CAN SEE, REDONE ─────────────────────────────
+[ ] A green line above it: model rounds, search, Similar and duplicates
+    are ready; the table says it's only an assessment
+[ ] Tags with full coverage off (tag or category) aren't in the table;
+    turning one off drops its row, on brings it back
+[ ] While working: "Checking tags · 4 of 37 · beach" under the table
+[ ] Edit one tag's description: only that row dims ("Checking again…"),
+    the rest stay; then the new result
+[ ] A few answers in Pass on one tag, back to Model: only that tag is
+    checked again
+[ ] Leave the Model view mid-check and come back: finished rows are kept
+
+
+── 5. NEW IN 0.21: SIMILAR AND PIN IN EVERY FILE VIEW ──────────────────
+[ ] G on a file in Pass, Sweep, Compare and the Model view's duplicates:
+    the Similar button and the Pin button are there (not just Copy)
+[ ] Similar in its collection: Browse opens on that file's collection
+    (filter off), "Similar to <file>", that file first. ✕: Browse goes
+    back to where it was
+[ ] Similar in whole library: All Files, no filter; ✕ goes back
+[ ] From a pass: Pass button afterwards, same file as before
+[ ] Pin from any of them: Compare opens with the file pinned
+[ ] Without the Model: no Similar button (Pin still there)
+[ ] Similar's and Copy's icons: easy enough to tell apart?
+
+
+── 6. NEW IN 0.21: VIEW ICONS IN TWO ROWS ──────────────────────────────
+[ ] Drag the sidebar narrower: below about 80% of its widest, the 8 icons
+    (7 views + Settings) go into two rows of 4; wider, back to one row
+[ ] Both layouts: every icon works, the active one is highlighted, the
+    status row above still shows
+
+
+── 7. MODEL VIEW ON SCREEN (all of it checked only without the window) ──
+[ ] Model view explains it and shows "Download (1.5 GB)"
+[ ] Download: progress in the view and the sidebar status row
+    ("Downloading Model · N%")
+[ ] "N of M files read" climbs; the sidebar row says "Indexing for Model ·
+    N of M" with a thin bar; clicking it opens Model
+[ ] Sweep open: the sidebar row says "paused"; leave Sweep: it carries on
+[ ] Pause / Resume; Go faster reads quicker (the app may feel slower)
+[ ] On battery: amber "!" on the sidebar line (hover explains) and an amber
+    note in Model; plugged in, both go away
+[ ] Done: "All files read", the sidebar row goes away; a new file is read
+    within about 20 s
+[ ] Remove the model…: asks first, back to Download
+[ ] Error boxes (damaged files): red box with the fix button, sidebar line
+[ ] Nothing else in the app behaves differently
+   What it can see
+[ ] A row per tag with answers: N yes · N no, result, % right (hover
+    explains); described tags with no answers get a row too
+[ ] Under 5 yes or 5 no: "Needs more answers · N more yes"
+[ ] Clearly visual tags with plenty of answers: "Can see it", near the top
+
+
+── 8. PASS: MODEL ROUNDS ON SCREEN ─────────────────────────────────────
+[ ] Lobby menu (N unanswered ▾) has "Model round"; it hides "+ secondary
+    tag"; without the Model, Start greyed with a note
+[ ] Start card: "Model round · …" and "Space = yes, here … E = not in this
+    file · W = skip"
+[ ] Videos ahead wait paused; the current one starts a second before its
+    moment; amber mark on the strip; the strip says "<tag> here?"
+[ ] Space on a video: note "yes at 1:42"
+[ ] Every 5 answers the files ahead re-order; what's on screen stays
+[ ] ⌘Z after Space takes the yes off
+[ ] Exit and Resume: same place, same order
+
+
+── 9. BROWSE: SEARCH, SIMILAR, DUPLICATES ON SCREEN ────────────────────
+   Search
+[ ] Slim search row under Browse's header; Select still expands the same
+[ ] Without the Model: greyed, "Search needs the Model (Model view)"
+[ ] "sunset over the water": "Searching…", then best match first, within
+    the current collection / filter
+[ ] A video from the results starts a second before the match, amber mark
+[ ] ✕ or Esc clears, the usual order comes back; Esc again leaves the box
+[ ] Typing in the box doesn't trigger Browse's keys
+   Similar
+[ ] Right-click a file: "Similar here" / "Similar in whole library"
+    (greyed without the Model); Browse's file view button too
+[ ] Similar here: "Similar to <file> · in this view", that file first
+[ ] Whole library: goes to All Files, no filter; ✕ takes it back
+[ ] Another collection ends it; a video opens at its most alike moment
+   Duplicates (Model view)
+[ ] "Look for duplicates": "Looking… N of M possible pairs checked", Stop
+[ ] Groups: preview, name, size, length; hover zoom; G or click opens the
+    file view, Q / E move within the group, Esc back
+[ ] The collection name goes to it in Browse
+[ ] Delete asks; the file leaves its group (a group of one goes); ⌘Z
+[ ] Leave and come back: results still there
+[ ] Ignore: the group goes, "Look again" doesn't bring it back; ⌘Z does
+
+
+── 10. FIXES FROM CHECKLIST 8's RESULTS ────────────────────────────────
+[ ] Pass start card: "Space = has it · E = doesn't · W = skip"
+[ ] Pass end card: "E continue to …"
+[ ] Browse batch with one file: "1 selected file gets …"
+[ ] Lobby: "+ secondary tag" puts the cursor straight in the box
+
+
+── 11. STATS ───────────────────────────────────────────────────────────
+[ ] "N of M files unsettled"; rows Unseen / Rough / Close / Settled with
+    files, picks to go, time; the bottom row adds up
+[ ] Picks in Compare, come back: files move down the rows
+[ ] Pairs and Threes boxes: time left at each pace, "faster" on the quicker,
+    "Not enough picks this way yet" for one rarely used
+[ ] Collections table: files, settled, top 10%, average score, median rank;
+    headers sort, again flips; median rank ↓ = best first
+[ ] This session (restart first): "—" at first with the note; after a few
+    minutes of picks it fills in; Pairs / Threes each get a session line;
+    picking faster drops the session times, the long ones barely move
+
+
+── 12. COMPARE ─────────────────────────────────────────────────────────
+[ ] First open: ranks shift once; Browse by rank shows the new order
+[ ] Unsettled files: the next pairs have one unsettled file; remembered
+    after a restart
+[ ] Remove missing files: other files' ranks stay put
+[ ] One collection ticked: its files only face each other; unsettled with
+    everything ticked brings out a culled set
+[ ] A pick: the loser goes grey and blurred; a losing video slows to a stop,
+    its sound just fades; plays again if undone. New pictures come in from
+    below. Undo, filter changes, deletes: no slide in
+[ ] Settings: "Compare: animate picks" on / off; off = no motion
+[ ] Settings: two columns, by view; Library and Delete records at the
+    bottom; every setting still works. "Reset all scores" confirms; ⌘Z
+    brings them back; the backup is in the library folder
+[ ] Collection pills in the outer top corners; H hides them, remembered
+[ ] G and back on each file of two or three; only the right one is heard
+[ ] The mouse hides on Q / E, Space, Tab and comes back when moved
+[ ] K pin from Browse, Sweep and Pass; K again lets go
+[ ] Best of three, with a pinned file, in the file view, in full screen
+
+
+── 13. KEYS, APP-WIDE ──────────────────────────────────────────────────
+[ ] Pass: Q back, W skip, E no. File view and Exports: Q / E step
+[ ] Sweep: Q / E direction (held too), W next lane
+[ ] Videos everywhere: 1 back, 2 (or P) play / pause, 3 forward, hold 4 fast
+[ ] R rotates, F full screen, T opens the tag picker; H as before
+[ ] Tag picker: Tab + 1 / 2 and typing (q, w, e, 1…) as before
+
+
+── 14. SWEEP ───────────────────────────────────────────────────────────
+[ ] 3 lanes, hold E (or the right edge) with big videos for a minute: no
+    black screen; Q back still shows files
+[ ] If it goes black: the terminal running the app says which process stopped
+[ ] A long Sweep: videos keep playing, and so do ones seen earlier
+[ ] Nothing blanks by mistake: G and back, hover zoom, Compare picks,
+    replacing / baking a video, switching views and back; sound works
+
+
+── 15. TAG POINTER SEARCH ──────────────────────────────────────────────
+[ ] Shift+Tab: the suggestion before; round at the ends
+[ ] Space with nothing typed, or held down: nothing picked
+[ ] Before typing: history and Tab+1 / 2 as before; same in a pass's picker
+[ ] A new tag or rename with two spaces inside: saved with one
+[ ] ` from Tab+1 / 2 and right click; full countdown if Random is on
+[ ] In a pass's picker ` does nothing
+[ ] ` can't be typed or pasted first in the file's / folder's tag boxes,
+    Tag Manager's new tag, rename and tag link boxes
+
+
+── 16. PASS: LOBBY, ROUNDS, STAYING OPEN ───────────────────────────────
+   Lobby
+[ ] Two cards (Most unanswered, Almost done; Rare is gone) with bars; they
+    follow collections and filter; a tag in a card starts there
+[ ] Your own: kept while elsewhere; "Pass with this tag" (Coverage, Sweep)
+    fills it in; starting over an unfinished pass asks first
+[ ] An unfinished Rare run still resumes
+   Rounds
+[ ] Suggested pair on your own (Unanswered, no secondary); gone once
+    started; looks like a suggestion (dashed, faded, + inside)
+[ ] Your own: no next tag; a kind with nothing left says so
+[ ] A tag you skipped files in doesn't come up again in that run; nor a tag
+    above the one clicked in a card
+[ ] Q back over end and start cards into the round before; E forward ends on
+    the same next tag
+[ ] N / Y clearing the rest of a round: its end card; ⌘Z back to the file
+[ ] Deleting files mid-round, undo of answers near a card
+[ ] Exit / Resume, leaving, quit and reopen: same round, place and kind
+[ ] Every other tag at 100% here: "Everything here is covered"
+   Staying open
+[ ] Leave and come back: video where it was; silent meanwhile
+[ ] A file open (G) or N / Y's preview up, leave and come back: nothing
+    left open
+[ ] Noes given elsewhere show on the tiles
+[ ] Full screen: leaving turns it off, coming back doesn't turn it on
+[ ] Manage (pending changes), open a file, close it: back in the pass
+[ ] The end card: Exit or the Pass button goes to setup; quit and reopen
+    after Exit: on setup
+[ ] Tag Manager's / Sweep's pass on a tag: setup with that tag; leave
+    without starting, click Pass: the running pass
+   The mouse in a pass
+[ ] Off the current file: the mouse shows, the pointer follows the file's
+    edge. On the file: only the pointer; near the top, the mouse shows
+[ ] Tag cards and the end card: the mouse shows
+[ ] Stepping without moving the mouse: right for the new file at once
+   Recheck
+[ ] Several tags, come back to one: files an earlier tag now decides
+    (e.g. you tagged "kitten") are dropped
+[ ] A saved pass from before still resumes
+
+
+── 17. PASS: N / Y / B ─────────────────────────────────────────────────
+[ ] N preview: Esc backs out with nothing changed, in full screen too
+[ ] Q still goes back through the files already passed
+[ ] ⌘Z when the no had emptied the rest of the tag: back on the file
+[ ] Files with the tag: red and first; N again asks Confirm / Cancel / Manage
+[ ] Outside any collection, or a no already there: violet flash + reason
+[ ] A pair: N lower, ⇧N upper; a file stays while the other tag needs an
+    answer. Full audit: applies, no files leave
+[ ] A folder no added in Browse mid-pass: Resume leaves its files out
+   N / Y preview
+[ ] Thumbnails whole (tall, wide, turned, cropped), in rows
+[ ] Hover zoom plays with sound; Q / E, P, hold 4, Z work; the pass's video
+    is fine after Esc
+[ ] G opens the file under the mouse, growing from its zoom or thumbnail;
+    Q / E step through the preview; G, Esc or Back shrinks it back
+[ ] N does nothing while a file is open; full screen stays on
+[ ] Tag a file yes in there: first, outlined red, "Will remove" line
+[ ] Mark one no, move one, delete one: each gone on closing, count right,
+    scroll kept; ⌘Z in the file view: preview right on closing
+[ ] ⇧N's preview: the same
+[ ] Y: green edge, "Add … to …?"; nothing to lose: added at once, note,
+    files leave, ⌘Z brings them back. Files with a no: red, first, asks
+[ ] A collection with a no for the tag (Full audit): Y says it replaces it
+[ ] N's preview then Y switches (nothing applied), N back; a switch that
+    can't be: the reason over the preview
+[ ] A pair: ⇧Y / ⇧N upper; the wrong Shift in a preview does nothing
+[ ] Full audit Y: added, nothing leaves; folder tag added in Browse mid-pass
+   B
+[ ] ⇧N / ⇧Y then B: the upper tag
+[ ] Linked tag: N, B on the implied tag names the tag that implies it
+[ ] Manage…: a fixed file drops off; the box and the button's count follow
+[ ] Browse batch, several tags: a file that disagrees on one gets the others
+[ ] Other confirms (move, folder tag / no, tag link): as before
+
+
+── 18. VIDEOS THAT WON'T PLAY ──────────────────────────────────────────
+[ ] The black video: "Making a playable copy…", then it plays (with sound,
+    "No sound", or "Can't play this video"?)
+[ ] After that it plays at once everywhere, also after a restart
+[ ] Turned / cropped / baked / deleted + undone: as any other video
+[ ] Pass, two short tags sharing files: across the tag card and back, no
+    black tile
+
+
+── 19. CROP, EXPORT, BAKE ──────────────────────────────────────────────
+[ ] Outside the crop box is dimmed; drag inside the box moves it
+[ ] Presets Free, Original, 4:3, 3:4, 9:16; Reset crop
+[ ] A video keeps playing while you crop; the tag pointer and K do nothing
+[ ] A cropped file shows cropped in Browse tiles and rows, hover zoom, file
+    view, Compare, Sweep, Pass, pending changes, folder pictures; the file
+    view flies the cropped picture to its tile
+[ ] Replace file clears crop and format along with the turn
+[ ] GIFs: no format chips; a crop on a JPEG notes quality
+[ ] Export button fills with progress; status row "Exporting … · 42% · 2
+    more queued"; a failed export stays until clicked
+[ ] Change the crop and export again: a new file ("clip 2.mp4")
+[ ] Exports grid newest first; ones on their way show a bar, × stops one;
+    blue dot on the sidebar while exporting
+[ ] Export viewer: Delete, ⌘Z brings it back; Q / E step, Esc back
+[ ] Drag an export to Finder works; onto a collection: refused
+[ ] Exports never appear in Browse, Sweep, Pass, Compare, search, filters
+    or counts
+[ ] Bake a lossy change: one warning first
+
+
+── 20. LARGE IMAGES ────────────────────────────────────────────────────
+[ ] Hover zoom: right shape from the first frame, also turned, cropped,
+    videos
+[ ] While a still loads: plain thumbnail, no blur, no dark flash; Compare,
+    file view, Pass, Sweep
+[ ] 6000px images: Compare, stepping with Q / E in the file view
+[ ] Pass and Sweep with many large images: smooth, all get sharp; sweeping
+    the mouse fast stays smooth
+[ ] Replace / bake / undo of a still: the old one stays until the new is in
