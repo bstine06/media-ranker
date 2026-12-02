@@ -57,4 +57,7 @@ export const INTERNAL_NAMES = new Set([
     "_media_index.db",
     "_media_index.db-shm",
     "_media_index.db-wal",
+    "_model_index.db",
+    "_model_index.db-shm",
+    "_model_index.db-wal",
 ]);

@@ -22,6 +22,7 @@ import { isTyping } from "./lib/keys";
 import { MediaScope } from "./media/MediaLayer";
 import ExportsView from "./components/ExportsView";
 import StatsView from "./components/StatsView";
+import ModelView from "./components/ModelView";
 import { useExports } from "./contexts/ExportsContext";
 
 export default function App(): JSX.Element {
@@ -64,6 +65,10 @@ export default function App(): JSX.Element {
     // A file opened from the pending-change dock shows in place of the view.
     const { docked, openFile, setOpenFile } = usePendingChange();
     const shown: View | null = openFile ? null : view;
+    // The Model's reading pauses while Sweep is open (it plays the most).
+    useEffect(() => {
+        void window.api.modelSweepOpen(shown === "sweep");
+    }, [shown]);
     // Esc closes it, back to the view (like ← Back). Not while typing or
     // with a confirm box up; an open tag picker keeps Esc for itself.
     const fileOpen = !!openFile;
@@ -304,6 +309,15 @@ export default function App(): JSX.Element {
                         }
                     >
                         <StatsView active={shown === "stats"} />
+                    </div>
+                    <div
+                        className={
+                            shown === "model"
+                                ? "flex flex-1 flex-col overflow-hidden"
+                                : "hidden"
+                        }
+                    >
+                        {shown === "model" && <ModelView />}
                     </div>
                     {openFile && (
                         <div className="flex flex-1 flex-col overflow-hidden">

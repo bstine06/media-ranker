@@ -8,7 +8,8 @@ export default defineConfig({
     build: {
       rollupOptions: {
         input: {
-          index: 'src/main/index.ts'
+          index: 'src/main/index.ts',
+          modelWorker: 'src/main/modelWorker.ts'
         }
       }
     }

@@ -191,6 +191,7 @@ import {
 } from "./config";
 
 import { getCollectionRanks, getSettleStats, onScoresRefitted, picksChanged } from "./scores";
+import { initModel, modelLibraryChanged, modelOpenLibrary } from "./model";
 
 let rootPath: string | null = null;
 
@@ -251,6 +252,7 @@ function openLibraryDb(root: string): void {
     if (hasHeldFiles(root)) void flushHolding(root);
     onScoresRefitted(() => ranksChanged(undefined));
     picksChanged();
+    modelOpenLibrary(root);
 }
 
 export const pendingAppRenames = new Set<string>();
@@ -352,6 +354,8 @@ function registerIpcHandlers(): void {
         }
 
         if (win) watchFolder(folderPath, win);
+        // New or changed files since last time: the Model reads them.
+        modelLibraryChanged();
 
         return result;
     });
@@ -1992,6 +1996,7 @@ app.whenReady().then(() => {
     });
 
     registerIpcHandlers();
+    initModel();
     setAppMenu();
     createWindow();
 

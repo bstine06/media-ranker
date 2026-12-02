@@ -1,0 +1,601 @@
+// main/model.ts
+// The Model view's work: downloading SigLIP 2 (an opt-in, one download of
+// both halves) and indexing the open library in the background, a
+// fingerprint per image and per sampled video frame (the reading itself is
+// in main/modelWorker.ts, its own process).
+//
+// Fingerprints live in the library folder, in their own file
+// (_model_index.db), not the main index: they're large and rebuildable, and
+// the main index's backups shouldn't carry them. Only fingerprints and frame
+// times are kept, never the frames.
+//
+// Polite by default: one file at a time, at low priority, and it pauses
+// while Sweep is open and while the Mac is on battery. "Go faster" reads
+// several files at once at normal priority.
+
+import { app, BrowserWindow, ipcMain, powerMonitor, utilityProcess, type UtilityProcess } from "electron";
+import Database from "better-sqlite3";
+import { createHash } from "crypto";
+import { createWriteStream, existsSync, readFileSync, writeFileSync } from "fs";
+import { mkdir, rename, rm, unlink } from "fs/promises";
+import { setPriority } from "os";
+import path from "path";
+import { Readable } from "stream";
+import { getDb } from "./db";
+
+// ── The model files (pinned: a fixed revision, checked after download) ──
+
+const MODEL_ID = "siglip2-base-patch16-224";
+const REVISION = "ba1f3b0843f24bc5417d38e19c37b287d719b2f4";
+const BASE = `https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/resolve/${REVISION}`;
+const FILES = [
+    {
+        name: "vision_model.onnx",
+        url: `${BASE}/onnx/vision_model.onnx`,
+        size: 371807752,
+        sha256: "c0573e3f4140c3a7c4e9cc5912bd6b26a033b46a6a8e8af26cbea262b163bcad",
+    },
+    {
+        name: "text_model.onnx",
+        url: `${BASE}/onnx/text_model.onnx`,
+        size: 1129469657,
+        sha256: "baf12d941beabafafb14f7b4adb38dc15be18681b964a84410ec53d9d65e6293",
+    },
+    {
+        name: "tokenizer.json",
+        url: `${BASE}/tokenizer.json`,
+        size: 34363039,
+        sha256: "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322",
+    },
+];
+const TOTAL_BYTES = FILES.reduce((s, f) => s + f.size, 0);
+
+export const MODEL_INDEX_NAME = "_model_index.db";
+
+const modelsDir = () => path.join(app.getPath("userData"), "models");
+const modelDir = () => path.join(modelsDir(), MODEL_ID);
+const installedMark = () => path.join(modelDir(), "installed.json");
+const settingsPath = () => path.join(modelsDir(), "settings.json");
+
+export interface ModelStatus {
+    installed: boolean;
+    sizeBytes: number;
+    /** While downloading: bytes so far, of all three files. */
+    download: { received: number; total: number } | null;
+    downloadError: string | null;
+    /** A library is open (counts are for it). */
+    library: boolean;
+    total: number;
+    done: number;
+    failed: number;
+    pending: number;
+    /** Up to 50 files that couldn't be read. */
+    failedFiles: { name: string; error: string }[];
+    running: boolean;
+    /** Why it isn't running while there's work (null: it is, or none left). */
+    pausedBy: "user" | "sweep" | "battery" | "error" | null;
+    paused: boolean;
+    fast: boolean;
+    secondsLeft: number | null;
+    error: string | null;
+}
+
+// ── Settings (app-wide, not per library) ──
+
+let settings = { paused: false, fast: false };
+function loadModelSettings(): void {
+    try {
+        settings = { ...settings, ...JSON.parse(readFileSync(settingsPath(), "utf-8")) };
+    } catch {
+        /* defaults */
+    }
+}
+async function saveModelSettings(): Promise<void> {
+    await mkdir(modelsDir(), { recursive: true });
+    writeFileSync(settingsPath(), JSON.stringify(settings));
+}
+
+const isInstalled = (): boolean => {
+    try {
+        const m = JSON.parse(readFileSync(installedMark(), "utf-8"));
+        return m.revision === REVISION && FILES.every((f) => existsSync(path.join(modelDir(), f.name)));
+    } catch {
+        return false;
+    }
+};
+
+// ── State ──
+
+let root: string | null = null;
+let index: Database.Database | null = null;
+let installed = false;
+let download: { received: number; abort: AbortController } | null = null;
+let downloadError: string | null = null;
+let sweepOpen = false;
+let onBattery = false;
+let workerError: string | null = null;
+
+let worker: UtilityProcess | null = null;
+let workerReady = false;
+let workerFast = false;
+/** Files sent to the worker: id → the edits key it was sent with. */
+const inFlight = new Map<number, { key: string; name: string }>();
+let queue: Job[] = [];
+let queueStale = true;
+/** Wall-clock seconds between finished files, smoothed (for time left). */
+let perFile: number | null = null;
+let lastDoneAt = 0;
+
+interface Job {
+    id: number;
+    rel: string;
+    name: string;
+    kind: "photo" | "gif" | "video";
+    rotation: number;
+    crop: string | null;
+    key: string;
+}
+
+const keyOf = (f: { content_hash: string; rotation: number; crop: string | null }) =>
+    `${f.content_hash}|${f.rotation}|${f.crop ?? ""}`;
+
+// ── The library's fingerprint file ──
+
+function openIndex(r: string): void {
+    closeIndex();
+    try {
+        const db = new Database(path.join(r, MODEL_INDEX_NAME));
+        db.pragma("journal_mode = WAL");
+        db.exec(`
+            CREATE TABLE IF NOT EXISTS items (
+                file_id INTEGER PRIMARY KEY,
+                key     TEXT    NOT NULL,
+                model   TEXT    NOT NULL,
+                frames  INTEGER NOT NULL,
+                error   TEXT
+            );
+            CREATE TABLE IF NOT EXISTS frames (
+                file_id INTEGER NOT NULL,
+                t       REAL    NOT NULL,
+                vec     BLOB    NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS frames_file ON frames(file_id);
+        `);
+        index = db;
+    } catch (err) {
+        console.error("Model index:", err);
+        index = null;
+    }
+}
+
+function closeIndex(): void {
+    try {
+        index?.close();
+    } catch {
+        /* already closed */
+    }
+    index = null;
+}
+
+/** Fingerprints of files no longer in the library. Only at a library's
+ *  opening: before that, undo could still bring a deleted file back. */
+function dropOrphans(): void {
+    if (!index) return;
+    const ids = new Set((getDb().prepare(`SELECT id FROM files`).all() as { id: number }[]).map((r) => r.id));
+    const gone = (index.prepare(`SELECT file_id FROM items`).all() as { file_id: number }[])
+        .map((r) => r.file_id)
+        .filter((id) => !ids.has(id));
+    if (gone.length === 0) return;
+    const del = index.transaction((list: number[]) => {
+        for (const id of list) {
+            index!.prepare(`DELETE FROM frames WHERE file_id = ?`).run(id);
+            index!.prepare(`DELETE FROM items WHERE file_id = ?`).run(id);
+        }
+    });
+    del(gone);
+}
+
+/** The library's counts, and the files still to read (oldest first). */
+function scan(): { total: number; done: number; failed: number; jobs: Job[] } {
+    const files = getDb()
+        .prepare(
+            `SELECT id, path, filename, media_type, content_hash, rotation, crop FROM files WHERE status = 'active' ORDER BY id`,
+        )
+        .all() as {
+        id: number;
+        path: string;
+        filename: string;
+        media_type: "photo" | "gif" | "video";
+        content_hash: string;
+        rotation: number;
+        crop: string | null;
+    }[];
+    const have = new Map<number, { key: string; error: string | null }>();
+    if (index) {
+        for (const r of index.prepare(`SELECT file_id, key, error FROM items WHERE model = ?`).all(MODEL_ID) as {
+            file_id: number;
+            key: string;
+            error: string | null;
+        }[]) {
+            have.set(r.file_id, { key: r.key, error: r.error });
+        }
+    }
+    let done = 0;
+    let failed = 0;
+    const jobs: Job[] = [];
+    for (const f of files) {
+        const key = keyOf(f);
+        const h = have.get(f.id);
+        if (h && h.key === key) {
+            if (h.error) failed++;
+            else done++;
+        } else {
+            jobs.push({
+                id: f.id,
+                rel: f.path,
+                name: f.filename,
+                kind: f.media_type,
+                rotation: f.rotation ?? 0,
+                crop: f.crop,
+                key,
+            });
+        }
+    }
+    return { total: files.length, done, failed, jobs };
+}
+
+// ── Status ──
+
+let counts = { total: 0, done: 0, failed: 0 };
+
+function pausedBy(): ModelStatus["pausedBy"] {
+    if (settings.paused) return "user";
+    if (workerError) return "error";
+    if (sweepOpen) return "sweep";
+    if (onBattery) return "battery";
+    return null;
+}
+const canRun = () => installed && !!root && !!index && pausedBy() === null;
+
+export function getModelStatus(): ModelStatus {
+    const pending = queue.length + inFlight.size;
+    const failedFiles = index
+        ? ((index
+              .prepare(`SELECT file_id, error FROM items WHERE model = ? AND error IS NOT NULL LIMIT 50`)
+              .all(MODEL_ID) as { file_id: number; error: string }[]).map((r) => {
+              const f = getDb().prepare(`SELECT filename FROM files WHERE id = ?`).get(r.file_id) as
+                  | { filename: string }
+                  | undefined;
+              return { name: f?.filename ?? `File ${r.file_id}`, error: r.error };
+          }))
+        : [];
+    const running = canRun() && pending > 0;
+    return {
+        installed,
+        sizeBytes: TOTAL_BYTES,
+        download: download ? { received: download.received, total: TOTAL_BYTES } : null,
+        downloadError,
+        library: !!root && !!index,
+        ...counts,
+        pending,
+        failedFiles,
+        running,
+        pausedBy: pending > 0 ? pausedBy() : null,
+        paused: settings.paused,
+        fast: settings.fast,
+        secondsLeft: running && perFile ? Math.round(perFile * pending) : null,
+        error: workerError,
+    };
+}
+
+let sendTimer: NodeJS.Timeout | null = null;
+function sendStatus(now = false): void {
+    const go = () => {
+        sendTimer = null;
+        BrowserWindow.getAllWindows()[0]?.webContents.send("model:status", getModelStatus());
+    };
+    if (now) {
+        if (sendTimer) clearTimeout(sendTimer);
+        go();
+    } else if (!sendTimer) {
+        sendTimer = setTimeout(go, 400);
+    }
+}
+
+// ── The worker ──
+
+function startWorker(): void {
+    stopWorker();
+    workerReady = false;
+    workerFast = settings.fast;
+    const w = utilityProcess.fork(path.join(__dirname, "modelWorker.js"), [], {
+        serviceName: "Model indexer",
+        stdio: "inherit",
+    });
+    worker = w;
+    w.on("spawn", () => {
+        // Low priority unless going faster (can't be raised again later, so
+        // a switch starts a fresh worker).
+        if (!workerFast && w.pid) {
+            try {
+                setPriority(w.pid, 15);
+            } catch {
+                /* not allowed: runs at normal priority */
+            }
+        }
+        w.postMessage({
+            type: "init",
+            modelPath: path.join(modelDir(), "vision_model.onnx"),
+            threads: workerFast ? 0 : 2,
+        });
+    });
+    w.on("message", (msg: { type: string; id?: number; error?: string; times?: number[]; vecs?: Uint16Array }) => {
+        if (worker !== w) return;
+        if (msg.type === "ready") {
+            workerReady = true;
+            pump();
+        } else if (msg.type === "init-failed") {
+            workerError = `The model couldn't be loaded: ${msg.error}`;
+            console.error(workerError);
+            stopWorker();
+            sendStatus(true);
+        } else if (msg.type === "done" || msg.type === "failed") {
+            finished(msg.id!, msg.type === "done" ? { times: msg.times!, vecs: msg.vecs! } : null, msg.error);
+        }
+    });
+    w.on("exit", (code) => {
+        if (worker !== w) return;
+        worker = null;
+        workerReady = false;
+        // It stopped mid-file: those files are marked, so one bad file can't
+        // stop the whole library. Then it starts again.
+        if (code !== 0) console.error(`Model indexer stopped (code ${code})`);
+        for (const [id] of inFlight) finished(id, null, "The indexer stopped while reading this file");
+        setTimeout(pump, 2000);
+    });
+}
+
+function stopWorker(): void {
+    const w = worker;
+    worker = null;
+    workerReady = false;
+    if (w) {
+        try {
+            w.kill();
+        } catch {
+            /* gone */
+        }
+    }
+    // Whatever was being read goes back to the queue.
+    inFlight.clear();
+    queueStale = true;
+}
+
+function finished(id: number, result: { times: number[]; vecs: Uint16Array } | null, error?: string): void {
+    const sent = inFlight.get(id);
+    inFlight.delete(id);
+    if (!sent || !index) return pump();
+    // Changed while it was being read (a bake, a turn): read it again later.
+    const f = getDb().prepare(`SELECT content_hash, rotation, crop, status FROM files WHERE id = ?`).get(id) as
+        | { content_hash: string; rotation: number; crop: string | null; status: string }
+        | undefined;
+    if (f && f.status === "active" && keyOf(f) === sent.key) {
+        const write = index.transaction(() => {
+            index!.prepare(`DELETE FROM frames WHERE file_id = ?`).run(id);
+            if (result) {
+                const ins = index!.prepare(`INSERT INTO frames (file_id, t, vec) VALUES (?, ?, ?)`);
+                const vecs = Buffer.from(result.vecs.buffer, result.vecs.byteOffset, result.vecs.byteLength);
+                const each = 768 * 2;
+                result.times.forEach((t, k) => ins.run(id, t, vecs.subarray(k * each, (k + 1) * each)));
+            }
+            index!
+                .prepare(`INSERT OR REPLACE INTO items (file_id, key, model, frames, error) VALUES (?, ?, ?, ?, ?)`)
+                .run(id, sent.key, MODEL_ID, result ? result.times.length : 0, result ? null : (error ?? "Couldn't read"));
+        });
+        try {
+            write();
+            if (result) counts.done++;
+            else counts.failed++;
+        } catch (err) {
+            console.error("Model index write:", err);
+        }
+    }
+    const now = Date.now();
+    if (lastDoneAt) {
+        const s = (now - lastDoneAt) / 1000;
+        perFile = perFile == null ? s : perFile * 0.9 + s * 0.1;
+    }
+    lastDoneAt = now;
+    pump();
+}
+
+/** Keeps the worker fed while it may run; stops it when it may not. */
+function pump(): void {
+    // Counted even while paused, so the view and sidebar stay right.
+    if (queueStale && root && index) {
+        const s = scan();
+        counts = { total: s.total, done: s.done, failed: s.failed };
+        queue = s.jobs.filter((j) => !inFlight.has(j.id));
+        queueStale = false;
+    }
+    if (!canRun()) {
+        if (worker) stopWorker();
+        lastDoneAt = 0;
+        sendStatus();
+        return;
+    }
+    if (queue.length === 0 && inFlight.size === 0) {
+        if (worker) stopWorker();
+        queueStale = false;
+        sendStatus();
+        return;
+    }
+    if (!worker || workerFast !== settings.fast) {
+        startWorker();
+        sendStatus();
+        return;
+    }
+    if (!workerReady) return;
+    const width = settings.fast ? 3 : 1;
+    while (inFlight.size < width && queue.length > 0 && root) {
+        const j = queue.shift()!;
+        let crop = null;
+        try {
+            crop = j.crop ? JSON.parse(j.crop) : null;
+        } catch {
+            /* drawn uncropped */
+        }
+        inFlight.set(j.id, { key: j.key, name: j.name });
+        worker.postMessage({
+            type: "file",
+            id: j.id,
+            abs: path.join(root, j.rel),
+            kind: j.kind,
+            rotation: j.rotation,
+            crop,
+        });
+    }
+    sendStatus();
+}
+
+/** Something in the library may have changed: count again and carry on. */
+export function modelLibraryChanged(): void {
+    queueStale = true;
+    if (inFlight.size === 0) pump();
+}
+
+// ── Library open / close ──
+
+/** A library was opened (not a rescan of the same one). */
+export function modelOpenLibrary(r: string): void {
+    stopWorker();
+    root = r;
+    openIndex(r);
+    dropOrphans();
+    workerError = null;
+    queueStale = true;
+    counts = { total: 0, done: 0, failed: 0 };
+    queue = [];
+    perFile = null;
+    pump();
+    sendStatus(true);
+}
+
+// ── Download ──
+
+async function downloadModel(): Promise<void> {
+    if (download || installed) return;
+    const abort = new AbortController();
+    download = { received: 0, abort };
+    downloadError = null;
+    sendStatus(true);
+    try {
+        await mkdir(modelDir(), { recursive: true });
+        let before = 0;
+        for (const f of FILES) {
+            const dest = path.join(modelDir(), f.name);
+            const part = `${dest}.part`;
+            const res = await fetch(f.url, { signal: abort.signal });
+            if (!res.ok || !res.body) throw new Error(`Download failed (${res.status})`);
+            const hash = createHash("sha256");
+            const out = createWriteStream(part);
+            let got = 0;
+            await new Promise<void>((resolve, reject) => {
+                const body = Readable.fromWeb(res.body as never);
+                body.on("data", (chunk: Buffer) => {
+                    hash.update(chunk);
+                    got += chunk.length;
+                    if (download) download.received = before + got;
+                    sendStatus();
+                });
+                body.on("error", reject);
+                out.on("error", reject);
+                out.on("finish", () => resolve());
+                body.pipe(out);
+            });
+            if (hash.digest("hex") !== f.sha256) {
+                await unlink(part).catch(() => {});
+                throw new Error("The download was damaged. Try again.");
+            }
+            await rename(part, dest);
+            before += f.size;
+        }
+        writeFileSync(installedMark(), JSON.stringify({ model: MODEL_ID, revision: REVISION }));
+        installed = true;
+        download = null;
+        queueStale = true;
+        pump();
+    } catch (err) {
+        const cancelled = abort.signal.aborted;
+        download = null;
+        downloadError = cancelled ? null : String((err as Error)?.message ?? err);
+        // Half-written files go; finished ones stay checked and are kept.
+        for (const f of FILES) await unlink(path.join(modelDir(), `${f.name}.part`)).catch(() => {});
+    }
+    sendStatus(true);
+}
+
+async function removeModel(): Promise<void> {
+    download?.abort.abort();
+    stopWorker();
+    installed = false;
+    await rm(modelDir(), { recursive: true, force: true }).catch(() => {});
+    // This library's fingerprints too (others' go when they're next opened
+    // and indexed by a new download, or stay unused).
+    if (root) {
+        closeIndex();
+        for (const ext of ["", "-wal", "-shm"]) await unlink(path.join(root, MODEL_INDEX_NAME + ext)).catch(() => {});
+        openIndex(root);
+    }
+    queue = [];
+    queueStale = true;
+    counts = root && index ? { ...counts, done: 0, failed: 0 } : counts;
+    sendStatus(true);
+}
+
+// ── Setup ──
+
+export function initModel(): void {
+    loadModelSettings();
+    installed = isInstalled();
+    onBattery = powerMonitor.isOnBatteryPower();
+    powerMonitor.on("on-battery", () => {
+        onBattery = true;
+        pump();
+    });
+    powerMonitor.on("on-ac", () => {
+        onBattery = false;
+        pump();
+    });
+    // Rechecks now and then for new or changed files (cheap: one query).
+    setInterval(() => {
+        if (root && index && inFlight.size === 0) modelLibraryChanged();
+    }, 20_000);
+
+    ipcMain.handle("model:status", () => getModelStatus());
+    ipcMain.handle("model:download", () => void downloadModel());
+    ipcMain.handle("model:cancel-download", () => download?.abort.abort());
+    ipcMain.handle("model:remove", () => removeModel());
+    ipcMain.handle("model:set-paused", async (_e, paused: boolean) => {
+        settings.paused = paused;
+        workerError = null;
+        await saveModelSettings();
+        pump();
+        sendStatus(true);
+    });
+    ipcMain.handle("model:set-fast", async (_e, fast: boolean) => {
+        settings.fast = fast;
+        await saveModelSettings();
+        pump();
+        sendStatus(true);
+    });
+    ipcMain.handle("model:sweep-open", (_e, open: boolean) => {
+        if (sweepOpen === open) return;
+        sweepOpen = open;
+        pump();
+    });
+    app.on("will-quit", () => {
+        stopWorker();
+        closeIndex();
+    });
+}

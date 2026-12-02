@@ -17,6 +17,8 @@ import { useTags } from "@renderer/contexts/TagsContext";
 import { CompareIcon } from "./icons/CompareIcon";
 import { TagIcon } from "./icons/TagIcon";
 import { StatsIcon } from "./icons/StatsIcon";
+import { ModelIcon } from "./icons/ModelIcon";
+import { useModelStatus } from "@renderer/hooks/useModelStatus";
 import { filterKey } from "@renderer/lib/tagFilters";
 import FilterBuilder from "./FilterBuilder";
 import { useGuardedMove } from "@renderer/hooks/useGuardedMove";
@@ -300,8 +302,17 @@ function ExportsItem({ active, onSelect }: { active: boolean; onSelect: () => vo
 // The status row: the library's own message (scans and the like) and the
 // exports under way, each on its own line. A finished export says so for a
 // few seconds; a failed one stays until clicked away.
-function StatusRow({ status, resetStatus }: { status: string; resetStatus: () => void }): JSX.Element | null {
+function StatusRow({
+    status,
+    resetStatus,
+    openModel,
+}: {
+    status: string;
+    resetStatus: () => void;
+    openModel: () => void;
+}): JSX.Element | null {
     const { jobs, doneNote, clearDoneNote, cancelJob } = useExports();
+    const model = useModelStatus();
     const running = jobs.find((j) => j.state === "running");
     const queued = jobs.filter((j) => j.state === "queued").length;
     const failed = jobs.filter((j) => j.state === "failed");
@@ -354,6 +365,31 @@ function StatusRow({ status, resetStatus }: { status: string; resetStatus: () =>
                 Couldn't export {j.name}
                 {j.error ? `: ${j.error}` : ""}
             </p>,
+        );
+    }
+    // The Model: downloading, or reading the library (the view has the rest).
+    const modelLine = (text: string, value: number, note?: string) => (
+        <div key="model" className="min-w-0 cursor-pointer" onClick={openModel} title="Open Model">
+            <p className="truncate text-neutral-300">
+                {text}
+                {note && <span className="text-neutral-500"> · {note}</span>}
+            </p>
+            <div className="mt-1 h-0.5 overflow-hidden rounded bg-neutral-700">
+                <div className="h-full bg-neutral-300 transition-[width] duration-300" style={{ width: `${value * 100}%` }} />
+            </div>
+        </div>
+    );
+    if (model?.download) {
+        const { received, total } = model.download;
+        lines.push(modelLine("Downloading Model", received / total, `${Math.floor((received / total) * 100)}%`));
+    } else if (model?.installed && model.library && model.pending > 0) {
+        const read = model.done + model.failed;
+        lines.push(
+            modelLine(
+                `Indexing for Model · ${read.toLocaleString()} of ${model.total.toLocaleString()}`,
+                model.total ? read / model.total : 0,
+                model.running ? undefined : "paused",
+            ),
         );
     }
     if (lines.length === 0) return null;
@@ -1527,7 +1563,7 @@ export default function Sidebar({
             {/* The status: a row of its own just above the buttons, shown
                 only while something is happening. The collections list
                 gives up the room. */}
-            <StatusRow status={status} resetStatus={resetStatus} />
+            <StatusRow status={status} resetStatus={resetStatus} openModel={() => setView("model")} />
             <div className="flex gap-1 p-3 bg-neutral-950/40 rounded-2xl">
                 <NavItem
                     title={"Browse"}
@@ -1567,6 +1603,12 @@ export default function Sidebar({
                     icon={<StatsIcon className="w-5" />}
                     active={view === "stats"}
                     onClick={() => setView("stats")}
+                />
+                <NavItem
+                    title={"Model"}
+                    icon={<ModelIcon className="w-5" />}
+                    active={view === "model"}
+                    onClick={() => setView("model")}
                 />
                 <NavItem
                     title={"Settings"}

@@ -402,6 +402,16 @@ declare global {
             }>;
             onRanksChanged: (callback: () => void) => () => void;
 
+            // Model (main/model.ts)
+            modelStatus: () => Promise<import("./src/shared/types/types").ModelStatus>;
+            modelDownload: () => Promise<void>;
+            modelCancelDownload: () => Promise<void>;
+            modelRemove: () => Promise<void>;
+            modelSetPaused: (paused: boolean) => Promise<void>;
+            modelSetFast: (fast: boolean) => Promise<void>;
+            modelSweepOpen: (open: boolean) => Promise<void>;
+            onModelStatus: (callback: (s: import("./src/shared/types/types").ModelStatus) => void) => () => void;
+
             // Undo history (see main/undo.ts)
             historyList: () => Promise<HistoryItem[]>;
             historyUndo: () => Promise<HistoryApplied | null>;

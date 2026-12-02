@@ -8,6 +8,7 @@ import type { EditPlan } from "@main/edit";
 import type { DbExport } from "@main/db";
 import type { ExportJob, StartResult } from "@main/exports";
 import type { CollectionRank, SettleStats } from "@main/scores";
+import type { ModelStatus } from "@main/model";
 
 export interface FolderNode {
     name: string;
@@ -577,6 +578,18 @@ const api = {
         return listen("history:key", handler);
     },
 
+    // ── Model (main/model.ts) ──
+    modelStatus: (): Promise<ModelStatus> => ipcRenderer.invoke("model:status"),
+    modelDownload: (): Promise<void> => ipcRenderer.invoke("model:download"),
+    modelCancelDownload: (): Promise<void> => ipcRenderer.invoke("model:cancel-download"),
+    modelRemove: (): Promise<void> => ipcRenderer.invoke("model:remove"),
+    modelSetPaused: (paused: boolean): Promise<void> => ipcRenderer.invoke("model:set-paused", paused),
+    modelSetFast: (fast: boolean): Promise<void> => ipcRenderer.invoke("model:set-fast", fast),
+    modelSweepOpen: (open: boolean): Promise<void> => ipcRenderer.invoke("model:sweep-open", open),
+    onModelStatus: (callback: (s: ModelStatus) => void) => {
+        const handler = (_: unknown, s: ModelStatus) => callback(s);
+        return listen("model:status", handler);
+    },
     onRanksChanged: (callback: () => void) => {
         const handler = () => callback();
         return listen("ranks:changed", handler);

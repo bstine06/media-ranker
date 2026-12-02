@@ -1,4 +1,4 @@
-export type View = "browse" | "compare" | "file" | "sweep" | "pass" | "tag-manager" | "exports" | "stats";
+export type View = "browse" | "compare" | "file" | "sweep" | "pass" | "tag-manager" | "exports" | "stats" | "model";
 
 export interface DbFile {
     id: number;
@@ -381,4 +381,24 @@ export interface CollectionRank {
     averageScore: number | null;
     /** Of its ranked files (best = 1). */
     medianRank: number | null;
+}
+
+/** The Model view's state (main/model.ts getModelStatus). */
+export interface ModelStatus {
+    installed: boolean;
+    sizeBytes: number;
+    download: { received: number; total: number } | null;
+    downloadError: string | null;
+    library: boolean;
+    total: number;
+    done: number;
+    failed: number;
+    pending: number;
+    failedFiles: { name: string; error: string }[];
+    running: boolean;
+    pausedBy: "user" | "sweep" | "battery" | "error" | null;
+    paused: boolean;
+    fast: boolean;
+    secondsLeft: number | null;
+    error: string | null;
 }
