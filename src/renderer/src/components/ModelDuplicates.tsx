@@ -5,6 +5,7 @@ import { turnedAspect } from "@renderer/lib/turn";
 import { INSPECT_MS, INSPECT_OUT_MS } from "@renderer/lib/inspect";
 import { useFolders } from "@renderer/contexts/FolderContext";
 import { usePin } from "@renderer/contexts/PinContext";
+import { useHistoryVersion } from "@renderer/hooks/useHistoryVersion";
 import type { TileShape } from "@renderer/media/MediaLayer";
 import { PeekFile, PeekThumb } from "./FolderPeek";
 import ConfirmDialog from "./ConfirmDialog";
@@ -57,9 +58,22 @@ export default function ModelDuplicates({ setView }: { setView: (view: View) => 
             ),
         [],
     );
+    // Groups set aside with Ignore (every pair in them); ⌘Z brings one back.
+    const [ignored, setIgnored] = useState<Set<string>>(new Set());
+    const historyVersion = useHistoryVersion();
+    const loadIgnored = useCallback(() => {
+        void window.api.getDuplicateIgnores().then((list) => setIgnored(new Set(list)));
+    }, []);
+    useEffect(loadIgnored, [loadIgnored, historyVersion]);
+    const allIgnored = (g: DbFile[]) => {
+        const ids = g.map((f) => f.id).sort((x, y) => x - y);
+        for (let i = 0; i < ids.length; i++)
+            for (let j = i + 1; j < ids.length; j++) if (!ignored.has(`${ids[i]}:${ids[j]}`)) return false;
+        return true;
+    };
     const groups = (state?.groups ?? [])
         .map((g) => g.map((id) => files.get(id)).filter((f): f is DbFile => !!f && f.status === "active"))
-        .filter((g) => g.length > 1);
+        .filter((g) => g.length > 1 && !allIgnored(g));
 
     const [deleting, setDeleting] = useState<DbFile | null>(null);
     const toCollection = (f: DbFile) => {
@@ -153,6 +167,17 @@ export default function ModelDuplicates({ setView }: { setView: (view: View) => 
                 <div ref={listRef} className="space-y-3">
                     {groups.map((g) => (
                         <div key={g[0].id} className="flex flex-wrap gap-3 rounded-md border border-neutral-800 p-3">
+                            <div className="flex w-full justify-end">
+                                <button
+                                    className="text-[11px] text-neutral-400 hover:text-neutral-200"
+                                    title="Don't show this group again"
+                                    onClick={() =>
+                                        void window.api.ignoreDuplicates(g.map((f) => f.id)).then(loadIgnored)
+                                    }
+                                >
+                                    Ignore
+                                </button>
+                            </div>
                             {g.map((f) => (
                                 <div key={f.id} className="flex w-44 flex-col gap-1">
                                     <div className="cursor-pointer" onClick={() => openFile(f)}>

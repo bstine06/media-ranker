@@ -487,6 +487,8 @@ interface DupMsg {
     indexPath: string;
     model: string;
     files: DupFile[];
+    /** Pairs set aside ("a:b", a < b): never joined. */
+    ignored: string[];
 }
 /** Embeddings this alike (averaged over the file) are worth a closer look. */
 const DUP_LOOK = 0.9;
@@ -581,8 +583,10 @@ async function duplicates(msg: DupMsg): Promise<void> {
         if (ra !== rb) parent.set(ra, rb);
     };
     let done = 0;
-    for (const [a, b, s] of pairs) {
-        port.postMessage({ type: "dup-progress", done: done++, total: pairs.length });
+    const ignored = new Set(msg.ignored);
+    const toCheck = pairs.filter(([a, b]) => !ignored.has(`${a}:${b}`));
+    for (const [a, b, s] of toCheck) {
+        port.postMessage({ type: "dup-progress", done: done++, total: toCheck.length });
         const fa = byId.get(a)!;
         const fb = byId.get(b)!;
         let same = false;

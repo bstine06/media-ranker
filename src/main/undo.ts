@@ -49,6 +49,7 @@ const TRACKED_TABLES = [
     "tag_checks",
     "feeds",
     "exports",
+    "duplicate_ignores",
 ];
 
 /** What the renderer needs to react to an entry being undone or redone. */

@@ -679,6 +679,8 @@ const api = {
 
     reorderTags: (categoryId: number | null, tagIds: number[]): Promise<void> =>
         ipcRenderer.invoke("reorder-tags", categoryId, tagIds),
+    ignoreDuplicates: (fileIds: number[]): Promise<void> => ipcRenderer.invoke("ignore-duplicates", fileIds),
+    getDuplicateIgnores: (): Promise<string[]> => ipcRenderer.invoke("get-duplicate-ignores"),
     setTagDescription: (tagId: number, text: string): Promise<void> =>
         ipcRenderer.invoke("set-tag-description", tagId, text),
     setTagSweep: (tagId: number, on: boolean): Promise<void> =>

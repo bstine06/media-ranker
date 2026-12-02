@@ -835,6 +835,16 @@ function runMigrations(db: Database.Database): void {
         CREATE INDEX IF NOT EXISTS idx_exports_source ON exports(source_id, edits_key);
     `);
 
+    // Migration 14: duplicate groups set aside (the Model's "Ignore"), as
+    // pairs of files (a < b).
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS duplicate_ignores (
+            a INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+            b INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+            PRIMARY KEY (a, b)
+        )
+    `);
+
     // Migration 13: a tag's description, for the Model.
     if (!(db.prepare(`PRAGMA table_info(tags)`).all() as { name: string }[]).some((c) => c.name === "description")) {
         db.exec(`ALTER TABLE tags ADD COLUMN description TEXT`);
@@ -2979,6 +2989,22 @@ export function getTagCoverage(
             conflicts: conflictBy.get(tagId) ?? 0,
         })),
     };
+}
+
+/** The Model's duplicates: every pair in these files is set aside. */
+export function ignoreDuplicates(fileIds: number[]): void {
+    const ids = [...new Set(fileIds)].sort((x, y) => x - y);
+    const add = getDb().prepare(`INSERT OR IGNORE INTO duplicate_ignores (a, b) VALUES (?, ?)`);
+    getDb().transaction(() => {
+        for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) add.run(ids[i], ids[j]);
+    })();
+}
+
+/** Pairs set aside, as "a:b" (a < b). */
+export function getDuplicateIgnores(): string[] {
+    return (getDb().prepare(`SELECT a, b FROM duplicate_ignores`).all() as { a: number; b: number }[]).map(
+        (r) => `${r.a}:${r.b}`,
+    );
 }
 
 /** A tag's description for the Model (empty: none). */

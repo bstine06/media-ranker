@@ -22,7 +22,7 @@ import { mkdir, rename, rm, unlink } from "fs/promises";
 import { setPriority } from "os";
 import path from "path";
 import { Readable } from "stream";
-import { getDb, getTagAnswers, getTagMoments, setTagMoment } from "./db";
+import { getDb, getDuplicateIgnores, getTagAnswers, getTagMoments, setTagMoment } from "./db";
 import type { TagSkill } from "./modelLearner";
 export type { TagSkill } from "./modelLearner";
 
@@ -815,7 +815,13 @@ function findDuplicates(): DuplicateState {
         } catch {
             /* fine at normal priority */
         }
-        p.postMessage({ type: "duplicates", indexPath: path.join(lib, MODEL_INDEX_NAME), model: MODEL_ID, files });
+        p.postMessage({
+            type: "duplicates",
+            indexPath: path.join(lib, MODEL_INDEX_NAME),
+            model: MODEL_ID,
+            files,
+            ignored: getDuplicateIgnores(),
+        });
     });
     p.on("message", (msg: { type: string; done?: number; total?: number; groups?: number[][]; lengths?: Record<number, number>; error?: string }) => {
         if (msg.type === "dup-progress") {

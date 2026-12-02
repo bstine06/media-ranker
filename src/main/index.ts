@@ -91,6 +91,8 @@ import {
     reorderTags,
     setTagSweep,
     setTagDescription,
+    ignoreDuplicates,
+    getDuplicateIgnores,
     setCategoryTagsSweep,
     previewTagImplication,
     addTagImplication,
@@ -1620,6 +1622,10 @@ function registerIpcHandlers(): void {
         const row = getDb().prepare(`SELECT name FROM tag_categories WHERE id = ?`).get(id) as { name: string } | undefined;
         return row?.name ?? "a category";
     };
+    ipcMain.handle("ignore-duplicates", (_event, fileIds: number[]) =>
+        record(`Ignored ${fileIds.length} duplicates`, () => ignoreDuplicates(fileIds)),
+    );
+    ipcMain.handle("get-duplicate-ignores", () => getDuplicateIgnores());
     ipcMain.handle("set-tag-description", (_event, tagId: number, text: string) =>
         record(`Described ${tagLabel(tagId)}`, () => setTagDescription(tagId, text)),
     );

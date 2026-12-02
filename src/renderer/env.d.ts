@@ -482,6 +482,8 @@ declare global {
             createTagCategory: (name: string, color: string, icon: string) => Promise<DbTagCategory>;
             updateTagCategory: (id: number, updates: { name?: string; color?: string | null; icon?: string | null, order_index?: number, sweep?: number }) => Promise<void>;
             reorderTags: (categoryId: number | null, tagIds: number[]) => Promise<void>;
+            ignoreDuplicates: (fileIds: number[]) => Promise<void>;
+            getDuplicateIgnores: () => Promise<string[]>;
             setTagDescription: (tagId: number, text: string) => Promise<void>;
             setTagSweep: (tagId: number, on: boolean) => Promise<void>;
             setCategoryTagsSweep: (categoryId: number, on: boolean) => Promise<void>;
