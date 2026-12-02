@@ -17,7 +17,7 @@
 import { app, BrowserWindow, ipcMain, powerMonitor, utilityProcess, type UtilityProcess } from "electron";
 import Database from "better-sqlite3";
 import { createHash } from "crypto";
-import { createWriteStream, existsSync, readFileSync, writeFileSync } from "fs";
+import { createWriteStream, existsSync, readFileSync, statSync, writeFileSync } from "fs";
 import { mkdir, rename, rm, unlink } from "fs/promises";
 import { setPriority } from "os";
 import path from "path";
@@ -529,6 +529,14 @@ async function downloadModel(): Promise<void> {
         for (const f of FILES) {
             const dest = path.join(modelDir(), f.name);
             const part = `${dest}.part`;
+            // Finished on an earlier try: it only got its name after passing
+            // the check, so keep it rather than fetch it again.
+            if (existsSync(dest) && statSync(dest).size === f.size) {
+                before += f.size;
+                if (download) download.received = before;
+                sendStatus();
+                continue;
+            }
             const res = await fetch(f.url, { signal: abort.signal });
             if (!res.ok || !res.body) throw new Error(`Download failed (${res.status})`);
             const hash = createHash("sha256");
