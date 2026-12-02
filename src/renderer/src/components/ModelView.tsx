@@ -51,7 +51,13 @@ export default function ModelView({ setView }: { setView: (view: View) => void }
                 </span>
             </div>
             <div className="min-h-0 flex-1 overflow-y-auto p-6">
-                <div className="max-w-xl">{!s ? null : s.installed ? <Indexing s={s} /> : <Setup s={s} />}</div>
+                {!s ? null : s.installed ? (
+                    <Indexing s={s} />
+                ) : (
+                    <div className="max-w-xl">
+                        <Setup s={s} />
+                    </div>
+                )}
                 {s?.installed && s.library && !s.indexError && (
                     <div className="mt-6 max-w-3xl border-t border-neutral-800 pt-4">
                         <ModelDuplicates setView={setView} />
@@ -112,6 +118,7 @@ function Indexing({ s }: { s: ModelStatus }): JSX.Element {
     const read = s.done + s.failed;
     if (s.library && s.indexError) {
         return (
+            <div className="max-w-xl">
             <Problem
                 title="Couldn't open the Model's embeddings for this library"
                 detail={s.indexError}
@@ -119,10 +126,12 @@ function Indexing({ s }: { s: ModelStatus }): JSX.Element {
                 action="Start over"
                 onAction={() => void window.api.modelRebuildIndex()}
             />
+            </div>
         );
     }
     if (s.pausedBy === "error") {
         return (
+            <div className="max-w-xl">
             <Problem
                 title="The model couldn't be loaded"
                 detail={s.error ?? ""}
@@ -130,6 +139,7 @@ function Indexing({ s }: { s: ModelStatus }): JSX.Element {
                 action="Download again"
                 onAction={() => void window.api.modelRedownload()}
             />
+            </div>
         );
     }
     const state = !s.library
@@ -144,7 +154,7 @@ function Indexing({ s }: { s: ModelStatus }): JSX.Element {
                     ? `Reading · about ${duration(s.secondsLeft)} left`
                     : "Reading…";
     return (
-        <div className="space-y-6 text-sm">
+        <div className="space-y-6 text-sm [&>*]:max-w-xl">
             {s.library && (
                 <div className="space-y-2">
                     <p className="text-neutral-300">
@@ -205,7 +215,11 @@ function Indexing({ s }: { s: ModelStatus }): JSX.Element {
                 </div>
             )}
 
-            {s.library && <Skills allRead={s.pending === 0} read={s.done} />}
+            {s.library && (
+                <div className="!max-w-none">
+                    <Skills allRead={s.pending === 0} read={s.done} />
+                </div>
+            )}
 
             <div className="border-t border-neutral-800 pt-4">
                 {confirmRemove ? (
@@ -272,7 +286,7 @@ function Skills({ allRead, read }: { allRead: boolean; read: number }): JSX.Elem
         <div className="space-y-3">
             <div>
                 <h3 className="text-sm font-semibold text-neutral-200">What it can see</h3>
-                <p className="text-xs text-neutral-500">
+                <p className="max-w-2xl text-xs text-neutral-500">
                     Learned from each tag's answers (tags and noes), then tested on answers it wasn't learning from.
                     A description helps a tag with few answers: model rounds on it go by the words until it has 3
                     yes and 3 no.
@@ -298,7 +312,7 @@ function Skills({ allRead, read }: { allRead: boolean; read: number }): JSX.Elem
                             <tr key={k.id} className="border-b border-neutral-800/60">
                                 <td className="py-2 pr-4 text-neutral-200">
                                     <div>{name(k.id)}</div>
-                                    <div className="mt-1 max-w-[16rem]">
+                                    <div className="mt-1">
                                         <TagDescription tagId={k.id} compact />
                                     </div>
                                 </td>
