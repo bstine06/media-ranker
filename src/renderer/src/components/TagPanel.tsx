@@ -14,7 +14,6 @@ import { useExports } from "@renderer/contexts/ExportsContext";
 import { formatLabel, hasEdits, ownExt } from "@renderer/lib/edits";
 import ConfirmDialog from "./ConfirmDialog";
 import { useFileTags } from "@renderer/hooks/useFileTags";
-import { TagInput } from "./TagInput";
 import { groupTagsByCategory } from "@renderer/lib/tagGroups";
 
 // The "Not" section stays open or closed across files (this session).
@@ -181,12 +180,7 @@ export function TagPanel({
                 ))}
             </div>
 
-            <TagInput
-                exclude={tags}
-                onPick={addTag}
-                onCreate={addTag}
-                className="px-3 pb-1"
-            />
+            {/* (No tag box here: tags are added with the tag pointer, T.) */}
             {note && (
                 <p className="px-4 pb-1 text-[11px] text-red-300/90">
                     <RichText text={note} />

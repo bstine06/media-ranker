@@ -384,3 +384,10 @@ Tick each box as you go. Note anything odd next to the item.
     can't be undone."; Cancel keeps them; Clear empties Refined and the
     Refined button on the current search goes
 [ ] Another library: its own history and refinements
+
+
+── 25. FILE VIEW: NO TAG BOX ───────────────────────────────────────────
+[ ] The file view's right panel has no "Add a tag…" box; tags with ×, the
+    Not section and suggestions still there
+[ ] Tags still go on with the tag pointer (T, type, pick; Space), new tags too
+[ ] Folder panel, Pass lobby and Tag Manager boxes unchanged
