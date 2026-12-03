@@ -22,7 +22,15 @@ import { mkdir, rename, rm, unlink } from "fs/promises";
 import { setPriority } from "os";
 import path from "path";
 import { Readable } from "stream";
-import { getDb, getDuplicateIgnores, getTagAnswers, getTagMoments } from "./db";
+import {
+    clearSearchMarks,
+    getDb,
+    getDuplicateIgnores,
+    getSearchMarks,
+    getTagAnswers,
+    getTagMoments,
+    setSearchMark,
+} from "./db";
 import type { TagSkill } from "./modelLearner";
 export type { TagSkill } from "./modelLearner";
 
@@ -490,6 +498,7 @@ export function modelLibraryChanged(): void {
 /** A library was opened (not a rescan of the same one). */
 export function modelOpenLibrary(r: string): void {
     stopWorker();
+    stopSearch();
     learner?.kill();
     skillCache = new Map();
     skills = { list: [], done: true, checking: null };
@@ -581,6 +590,7 @@ async function downloadModel(): Promise<void> {
 
 async function removeModel(): Promise<void> {
     download?.abort.abort();
+    stopSearch();
     learner?.kill();
     skillCache = new Map();
     skills = { list: [], done: true, checking: null };
@@ -810,11 +820,83 @@ function keepTextVec(text: string, vec: number[], onDisk: boolean): void {
 
 /** Search: these files, best match for the words first, each video's
  *  best-matching moment. */
-function searchFiles(text: string, candidates: number[]): Promise<ModelRanking> {
+function searchFiles(text: string, candidates: number[]): Promise<SearchRanking> {
     const words = text.trim().replace(/\s+/g, " ").slice(0, 300);
-    if (!installed || !root || !index) return Promise.resolve({ order: candidates, moments: {}, error: "The model isn't ready" });
-    if (!words) return Promise.resolve({ order: candidates, moments: {} });
-    return runRank([], [], {}, candidates, words, false);
+    const none = { order: candidates, moments: {}, sure: 0, hidden: [] as number[] };
+    if (!installed || !root || !index) return Promise.resolve({ ...none, error: "The model isn't ready" });
+    if (!words) return Promise.resolve(none);
+    const marks = getSearchMarks(words);
+    const yes = marks.filter((m) => m.kind === "yes").map((m) => m.fileId);
+    const no = marks.filter((m) => m.kind === "no").map((m) => m.fileId);
+    const id = ++searchSeq;
+    const p = searchProcess();
+    return new Promise((resolve) => {
+        searchWaiting.set(id, (r) => {
+            if (r.textVec) keepTextVec(words, r.textVec, false);
+            resolve({ order: r.order, moments: r.moments, sure: r.sure, hidden: no, error: r.error });
+        });
+        p.postMessage({
+            type: "search",
+            id,
+            indexPath: path.join(root!, MODEL_INDEX_NAME),
+            model: MODEL_ID,
+            text: words,
+            textVec: textVecFor(words),
+            textModel: path.join(modelDir(), "text_model.onnx"),
+            tokenizer: path.join(modelDir(), "tokenizer.json"),
+            yes,
+            no,
+            candidates,
+        });
+    });
+}
+
+/** A search's ranking: `sure` = how many at the top are likely matches;
+ *  `hidden` = files marked "not this" (left out). */
+export interface SearchRanking extends ModelRanking {
+    sure: number;
+    hidden: number[];
+}
+
+// One search process, kept open while searching (embeddings and the text
+// encoder stay loaded, so a new mark re-sorts at once); closed after a few
+// idle minutes, or when the library or the model changes.
+const SEARCH_IDLE_MS = 3 * 60 * 1000;
+let searchProc: UtilityProcess | null = null;
+let searchSeq = 0;
+let searchIdle: ReturnType<typeof setTimeout> | null = null;
+type Searched = { id: number; order: number[]; moments: Record<number, number>; sure: number; textVec?: number[]; error?: string };
+const searchWaiting = new Map<number, (r: Searched) => void>();
+
+function searchProcess(): UtilityProcess {
+    if (searchIdle) clearTimeout(searchIdle);
+    searchIdle = setTimeout(stopSearch, SEARCH_IDLE_MS);
+    if (searchProc) return searchProc;
+    const p = utilityProcess.fork(path.join(__dirname, "modelLearner.js"), [], {
+        serviceName: "Model search",
+        stdio: "inherit",
+    });
+    searchProc = p;
+    p.on("message", (msg: { type: string } & Searched) => {
+        if (msg.type !== "searched") return;
+        const done = searchWaiting.get(msg.id);
+        searchWaiting.delete(msg.id);
+        done?.(msg);
+    });
+    p.on("exit", () => {
+        if (searchProc === p) searchProc = null;
+        // Anything still waiting: answered with the files as given.
+        for (const [id, done] of searchWaiting) done({ id, order: [], moments: {}, sure: 0, error: "The search stopped" });
+        searchWaiting.clear();
+    });
+    return p;
+}
+
+function stopSearch(): void {
+    if (searchIdle) clearTimeout(searchIdle);
+    searchIdle = null;
+    searchProc?.kill();
+    searchProc = null;
 }
 
 function runRank(
@@ -981,6 +1063,7 @@ function stopDuplicates(): void {
 async function rebuildIndex(): Promise<void> {
     if (!root) return;
     stopWorker();
+    stopSearch();
     learner?.kill();
     skillCache = new Map();
     skills = { list: [], done: true, checking: null };
@@ -996,6 +1079,7 @@ async function rebuildIndex(): Promise<void> {
 /** The model wouldn't load (a damaged file): delete it and download again. */
 async function redownload(): Promise<void> {
     stopWorker();
+    stopSearch();
     installed = false;
     workerError = null;
     await rm(modelDir(), { recursive: true, force: true }).catch(() => {});
@@ -1025,6 +1109,11 @@ export function initModel(): void {
     ipcMain.handle("model:status", () => getModelStatus());
     ipcMain.handle("model:learn", () => learnTags());
     ipcMain.handle("model:search", (_e, text: string, candidates: number[]) => searchFiles(text, candidates));
+    ipcMain.handle("model:search-marks", (_e, text: string) => getSearchMarks(text));
+    ipcMain.handle("model:search-mark", (_e, text: string, fileId: number, kind: "yes" | "no" | null) =>
+        setSearchMark(text, fileId, kind),
+    );
+    ipcMain.handle("model:search-clear", (_e, text: string) => clearSearchMarks(text));
     ipcMain.handle("model:similar", (_e, fileId: number, candidates: number[] | null) =>
         similarFiles(fileId, candidates),
     );
@@ -1056,6 +1145,7 @@ export function initModel(): void {
     });
     app.on("will-quit", () => {
         learner?.kill();
+        stopSearch();
         stopWorker();
         closeIndex();
     });

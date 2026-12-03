@@ -8,7 +8,7 @@ import type { EditPlan } from "@main/edit";
 import type { DbExport } from "@main/db";
 import type { ExportJob, StartResult } from "@main/exports";
 import type { CollectionRank, SettleStats } from "@main/scores";
-import type { DuplicateState, ModelRanking, ModelStatus, SkillsState } from "@main/model";
+import type { DuplicateState, ModelRanking, ModelStatus, SearchRanking, SkillsState } from "@main/model";
 
 export interface FolderNode {
     name: string;
@@ -597,8 +597,13 @@ const api = {
         const handler = (_: unknown, s: DuplicateState) => callback(s);
         return listen("model:duplicates", handler);
     },
-    modelSearch: (text: string, candidates: number[]): Promise<ModelRanking> =>
+    modelSearch: (text: string, candidates: number[]): Promise<SearchRanking> =>
         ipcRenderer.invoke("model:search", text, candidates),
+    modelSearchMarks: (text: string): Promise<{ fileId: number; kind: "yes" | "no" }[]> =>
+        ipcRenderer.invoke("model:search-marks", text),
+    modelSearchMark: (text: string, fileId: number, kind: "yes" | "no" | null): Promise<void> =>
+        ipcRenderer.invoke("model:search-mark", text, fileId, kind),
+    modelSearchClear: (text: string): Promise<void> => ipcRenderer.invoke("model:search-clear", text),
     modelLearn: (): Promise<SkillsState> => ipcRenderer.invoke("model:learn"),
     onModelSkills: (callback: (s: SkillsState) => void) => {
         const handler = (_: unknown, s: SkillsState) => callback(s);

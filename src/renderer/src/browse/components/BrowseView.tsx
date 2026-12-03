@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDataVersion, useHistoryVersion } from "@renderer/hooks/useHistoryVersion";
 import type {
     DbFile,
@@ -32,6 +32,7 @@ import { KEYS, isTyping } from "@renderer/lib/keys";
 import ConfirmDialog from "@renderer/components/ConfirmDialog";
 import { usePin } from "@renderer/contexts/PinContext";
 import { useSimilarRequest } from "@renderer/contexts/SimilarRequestContext";
+import ThumbnailImage from "@renderer/shared/components/ThumbnailImage";
 import { useModelStatus } from "@renderer/hooks/useModelStatus";
 
 // ─── BrowseView ───────────────────────────────────────────────────────────────
@@ -682,8 +683,51 @@ export default function BrowseView({
         order: number[];
         moments: Record<number, number>;
         error?: string;
+        /** How many at the top are likely matches (the rest: guesses). */
+        sure: number;
+        /** Marked "not this": left out of the results. */
+        hidden: number[];
     } | null>(null);
     const [searching, setSearching] = useState(false);
+    // Refinements: "not this" / "more like this" marks on results, kept per
+    // search words (main/db.ts). A change searches again.
+    const [marksVersion, setMarksVersion] = useState(0);
+    const [marks, setMarks] = useState<{ fileId: number; kind: "yes" | "no" }[]>([]);
+    const [marksOpen, setMarksOpen] = useState(false);
+    const [markedFiles, setMarkedFiles] = useState<Map<number, DbFile>>(new Map());
+    useEffect(() => {
+        const text = searchText.trim();
+        if (!text || !canSearch) {
+            setMarks([]);
+            return;
+        }
+        let stale = false;
+        void window.api.modelSearchMarks(text).then((m) => {
+            if (stale) return;
+            setMarks(m);
+            void window.api.getFilesByIds(m.map((x) => x.fileId)).then((fs) => {
+                if (!stale) setMarkedFiles(new Map(fs.map((f) => [f.id, f])));
+            });
+        });
+        return () => {
+            stale = true;
+        };
+    }, [searchText, canSearch, marksVersion]);
+    useEffect(() => setMarksOpen(false), [searchText]);
+    const markSearch = (file: DbFile, kind: "yes" | "no" | null) => {
+        const text = searchText.trim();
+        if (!text) return;
+        // "Not this" leaves at once; the new order follows.
+        if (kind === "no") setSearch((s) => (s ? { ...s, hidden: [...s.hidden, file.id] } : s));
+        void window.api.modelSearchMark(text, file.id, kind).then(() => setMarksVersion((v) => v + 1));
+    };
+    const clearMarks = () => {
+        const text = searchText.trim();
+        if (!text) return;
+        setMarksOpen(false);
+        void window.api.modelSearchClear(text).then(() => setMarksVersion((v) => v + 1));
+    };
+    const searchMarkOf = (fileId: number) => marks.find((m) => m.fileId === fileId)?.kind ?? null;
     useEffect(() => {
         const text = searchText.trim();
         if (!text || !canSearch) {
@@ -704,7 +748,7 @@ export default function BrowseView({
             stale = true;
             clearTimeout(timer);
         };
-    }, [searchText, files, canSearch]);
+    }, [searchText, files, canSearch, marksVersion]);
 
     // ── Find similar: a file's lookalikes first, here or in the whole library ──
     const [similar, setSimilar] = useState<{
@@ -823,9 +867,18 @@ export default function BrowseView({
         const plain = sortFiles(files, sortMode, sortDirection);
         if (!ranking || ranking.error) return plain;
         // Best match first; files it hasn't read yet after, in the usual order.
+        // A search leaves out the files marked "not this".
+        const hidden = new Set(!similar && search ? search.hidden : []);
         const at = new Map(ranking.order.map((id, i) => [id, i]));
-        return [...plain].sort((a, b) => (at.get(a.id) ?? Infinity) - (at.get(b.id) ?? Infinity));
-    }, [files, sortMode, sortDirection, ranking]);
+        return plain
+            .filter((f) => !hidden.has(f.id))
+            .sort((a, b) => (at.get(a.id) ?? Infinity) - (at.get(b.id) ?? Infinity));
+    }, [files, sortMode, sortDirection, ranking, similar, search]);
+    // A search: where the likely matches end (a line there); null: no line.
+    const sureEnd =
+        !similar && search && !search.error && sortedFiles.length > 0 && search.sure < sortedFiles.length
+            ? search.sure
+            : null;
     const sortedFilesRef = useRef(sortedFiles);
     sortedFilesRef.current = sortedFiles;
 
@@ -1127,6 +1180,11 @@ export default function BrowseView({
                         : undefined
                 }
                 onPin={pinAndCompare}
+                searchRefine={
+                    !similar && search && !search.error
+                        ? { words: search.text, markOf: searchMarkOf, mark: markSearch }
+                        : undefined
+                }
                 progress={{
                     index: browseScrollIndex + 1,
                     total: sortedFiles.length,
@@ -1398,6 +1456,63 @@ export default function BrowseView({
                     <span className="shrink-0 text-[11px] text-neutral-600">{unread} not read yet (at the end)</span>
                 ) : null;
             })()}
+            {!similar && marks.length > 0 && (
+                <div className="relative shrink-0">
+                    <button
+                        onClick={() => setMarksOpen((v) => !v)}
+                        title="What's been marked for these words"
+                        className={`rounded px-1.5 py-0.5 text-[11px] ${
+                            marksOpen ? "bg-neutral-700 text-neutral-100" : "text-sky-300 hover:bg-neutral-800"
+                        }`}
+                    >
+                        Refined
+                        <span className="text-neutral-400">
+                            {(() => {
+                                const no = marks.filter((m) => m.kind === "no").length;
+                                const yes = marks.length - no;
+                                return [no && ` · ${no} not this`, yes && ` · ${yes} more like this`]
+                                    .filter(Boolean)
+                                    .join("");
+                            })()}
+                        </span>
+                    </button>
+                    {marksOpen && (
+                        <div className="absolute right-0 top-full z-40 mt-1 w-72 rounded-md border border-neutral-700 bg-neutral-900 p-2 text-xs shadow-xl">
+                            <div className="mb-1.5 flex items-center justify-between">
+                                <span className="text-neutral-400">Marked for "{searchText.trim()}"</span>
+                                <button onClick={clearMarks} className="text-neutral-400 hover:text-neutral-100">
+                                    Clear all
+                                </button>
+                            </div>
+                            <div className="max-h-72 space-y-1 overflow-y-auto">
+                                {marks.map((m) => {
+                                    const f = markedFiles.get(m.fileId);
+                                    return (
+                                        <div key={m.fileId} className="flex items-center gap-2">
+                                            <div className="h-9 w-9 shrink-0 overflow-hidden rounded bg-neutral-800">
+                                                {f && <ThumbnailImage contentHash={f.content_hash} className="h-full w-full" />}
+                                            </div>
+                                            <span className="min-w-0 flex-1 truncate text-neutral-300" title={f?.path}>
+                                                {f?.filename ?? "…"}
+                                            </span>
+                                            <span className={m.kind === "no" ? "text-red-300" : "text-emerald-300"}>
+                                                {m.kind === "no" ? "not this" : "more like this"}
+                                            </span>
+                                            <button
+                                                onClick={() => f && markSearch(f, null)}
+                                                title="Take this mark off"
+                                                className="px-1 text-neutral-500 hover:text-neutral-100"
+                                            >
+                                                ✕
+                                            </button>
+                                        </div>
+                                    );
+                                })}
+                            </div>
+                        </div>
+                    )}
+                </div>
+            )}
             {(searchText || similar) && (
                 <button
                     onClick={() => (similar ? endSimilar() : setSearchText(""))}
@@ -1465,6 +1580,16 @@ export default function BrowseView({
                         className="flex-1 overflow-y-auto overflow-x-hidden select-none"
                         style={{ scrollbarGutter: "stable" }}
                     >
+                        {(sureEnd == null
+                            ? [[0, sortedFiles.length]]
+                            : [
+                                  [0, sureEnd],
+                                  [sureEnd, sortedFiles.length],
+                              ]
+                        ).map(([from, to], part) => (
+                            <Fragment key={part}>
+                            {sureEnd != null && part === 1 && <SureLine sure={sureEnd} />}
+                            {to > from && (
                         <div
                             className="grid-media p-4"
                             style={
@@ -1473,7 +1598,9 @@ export default function BrowseView({
                                 } as React.CSSProperties
                             }
                         >
-                            {sortedFiles.map((file, i) => (
+                            {sortedFiles.slice(from, to).map((file, k) => {
+                                const i = from + k;
+                                return (
                                 <div
                                     key={file.id}
                                     data-browse-index={i}
@@ -1511,9 +1638,21 @@ export default function BrowseView({
                                             </svg>
                                         </div>
                                     )}
+                                    {!similar && search && searchMarkOf(file.id) === "yes" && (
+                                        <div
+                                            className="pointer-events-none absolute bottom-1.5 left-1.5 rounded-full bg-emerald-600/90 px-1.5 text-[10px] text-white"
+                                            title="Marked: more like this"
+                                        >
+                                            +
+                                        </div>
+                                    )}
                                 </div>
-                            ))}
+                                );
+                            })}
                         </div>
+                            )}
+                            </Fragment>
+                        ))}
                     </div>
                 ) : (
                     <div
@@ -1522,7 +1661,9 @@ export default function BrowseView({
                         className="overflow-y-auto flex-1 select-none"
                     >
                         {sortedFiles.map((file, index) => (
-                            <div key={file.id} data-browse-index={index} onContextMenu={(e) => openFileMenu(e, file)}>
+                            <Fragment key={file.id}>
+                            {sureEnd != null && index === sureEnd && <SureLine sure={sureEnd} />}
+                            <div data-browse-index={index} onContextMenu={(e) => openFileMenu(e, file)}>
                             <BrowseRow
                                 file={file}
                                 rank={sortMode === "rank" ? index + 1 : null}
@@ -1535,6 +1676,7 @@ export default function BrowseView({
                                 }
                             />
                             </div>
+                            </Fragment>
                         ))}
                     </div>
                 )}
@@ -1593,7 +1735,7 @@ export default function BrowseView({
             {fileMenu && (
                 <div
                     className="fixed z-50 flex min-w-[12rem] flex-col rounded-md border border-neutral-700 bg-neutral-900 py-1 text-xs shadow-xl"
-                    style={{ left: Math.min(fileMenu.x, window.innerWidth - 200), top: Math.min(fileMenu.y, window.innerHeight - 90) }}
+                    style={{ left: Math.min(fileMenu.x, window.innerWidth - 200), top: Math.min(fileMenu.y, window.innerHeight - 170) }}
                     onMouseDown={(e) => e.stopPropagation()}
                 >
                     {(["here", "library"] as const).map((scope) => (
@@ -1611,6 +1753,28 @@ export default function BrowseView({
                             {scope === "here" ? "Similar here" : "Similar in whole library"}
                         </button>
                     ))}
+                    {!similar && search && !search.error && (
+                        <>
+                            <div className="my-1 border-t border-neutral-800" />
+                            {(["no", "yes"] as const).map((kind) => {
+                                const on = searchMarkOf(fileMenu.file.id) === kind;
+                                return (
+                                    <button
+                                        key={kind}
+                                        onClick={() => {
+                                            const f = fileMenu.file;
+                                            setFileMenu(null);
+                                            markSearch(f, on ? null : kind);
+                                        }}
+                                        className="px-3 py-1.5 text-left text-neutral-200 hover:bg-neutral-800"
+                                    >
+                                        {on ? "✓ " : ""}
+                                        {kind === "no" ? `Not this, for "${search.text}"` : "More like this"}
+                                    </button>
+                                );
+                            })}
+                        </>
+                    )}
                 </div>
             )}
             {deleting && (
@@ -1693,5 +1857,21 @@ function FolderDeleteEffects({
                 </p>
             )}
         </>
+    );
+}
+
+/** In a search's results: where the likely matches end and the guesses
+ *  begin (at the top: no clear matches, all guesses). */
+function SureLine({ sure }: { sure: number }): JSX.Element {
+    return (
+        <div className="flex items-center gap-3 px-5 py-2 text-[11px] text-neutral-500">
+            <span className="h-px flex-1 bg-neutral-700" />
+            <span className="shrink-0">
+                {sure === 0
+                    ? "No clear matches · these are guesses, best first"
+                    : `${sure} likely match${sure === 1 ? "" : "es"} above · guesses below`}
+            </span>
+            <span className="h-px flex-1 bg-neutral-700" />
+        </div>
     );
 }

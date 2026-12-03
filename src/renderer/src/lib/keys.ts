@@ -25,6 +25,10 @@ export const KEYS = {
     fullscreen: "KeyF",
     lensLeft: "KeyQ",
     lensRight: "KeyE",
+    /** A search result in the file view: "not this" / "more like this"
+     *  (pressed twice: once asks, again does it). */
+    searchNo: "KeyN",
+    searchYes: "KeyY",
 } as const;
 /** The same on the arrows and P, for the other hand. */
 export const isScrubBack = (code: string): boolean => code === KEYS.scrubBack || code === "ArrowLeft";

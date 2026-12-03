@@ -415,7 +415,18 @@ declare global {
             modelSearch: (
                 text: string,
                 candidates: number[],
-            ) => Promise<{ order: number[]; moments: Record<number, number>; error?: string }>;
+            ) => Promise<{
+                order: number[];
+                moments: Record<number, number>;
+                error?: string;
+                /** How many at the top are likely matches. */
+                sure: number;
+                /** Files marked "not this": left out. */
+                hidden: number[];
+            }>;
+            modelSearchMarks: (text: string) => Promise<{ fileId: number; kind: "yes" | "no" }[]>;
+            modelSearchMark: (text: string, fileId: number, kind: "yes" | "no" | null) => Promise<void>;
+            modelSearchClear: (text: string) => Promise<void>;
             modelSimilar: (
                 fileId: number,
                 candidates: number[] | null,

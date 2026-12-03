@@ -59,11 +59,19 @@ export default function ScrollView({
     moments,
     onSimilar,
     similarHereLabel = "Similar here",
+    searchRefine,
 }: {
     /** Find similar (with the Model): this file's lookalikes. */
     onSimilar?: (file: DbFile, scope: "here" | "library") => void;
     /** The "here" choice's words (outside Browse: the file's collection). */
     similarHereLabel?: string;
+    /** Opened from search results (Browse): N / Y mark the file "not this" /
+     *  "more like this" for the words, each asking first. */
+    searchRefine?: {
+        words: string;
+        markOf: (fileId: number) => "yes" | "no" | null;
+        mark: (file: DbFile, kind: "yes" | "no" | null) => void;
+    };
     /** Search: where in each video the words match best (seconds); the
      *  video starts a moment before, with a mark there. */
     moments?: Record<number, number>;
@@ -279,6 +287,36 @@ export default function ScrollView({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [jumpTo?.n]);
 
+    // A search result: N / Y open a box asking "not this" / "more like
+    // this"; the same key again does it, the other switches, Esc cancels.
+    // Taken before the views' own keys (Esc would close the file view).
+    const [refine, setRefine] = useState<"no" | "yes" | null>(null);
+    useEffect(() => setRefine(null), [currentFile?.id, searchRefine?.words]);
+    const refineRef = useRef({ refine, searchRefine, currentFile });
+    refineRef.current = { refine, searchRefine, currentFile };
+    useEffect(() => {
+        if (!active || !searchRefine || editing) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || isTyping()) return;
+            if (document.querySelector("[data-modal]")) return;
+            const { refine: open, searchRefine: sr, currentFile: file } = refineRef.current;
+            if (!sr || !file) return;
+            const kind = e.code === KEYS.searchNo ? "no" : e.code === KEYS.searchYes ? "yes" : null;
+            if (kind) {
+                if (open === kind) {
+                    // Again: done. Already marked so: the mark comes off.
+                    sr.mark(file, sr.markOf(file.id) === kind ? null : kind);
+                    setRefine(null);
+                } else setRefine(kind);
+            } else if (e.code === "Escape" && open) setRefine(null);
+            else return;
+            e.preventDefault();
+            e.stopImmediatePropagation();
+        };
+        window.addEventListener("keydown", onKey, true);
+        return () => window.removeEventListener("keydown", onKey, true);
+    }, [active, searchRefine, editing]);
+
     // R: rotate the file on screen left. K: pin it in Compare.
     // (The rest of the keys: lib/keys.ts.)
     useEffect(() => {
@@ -375,6 +413,36 @@ export default function ScrollView({
                 >
                     {editing && pic && <CropOverlay pic={pic} session={edit} />}
                     <MediaFlash flash={pointer.flash} />
+                    {refine && searchRefine && currentFile && (() => {
+                        const already = searchRefine.markOf(currentFile.id) === refine;
+                        const no = refine === "no";
+                        return (
+                            <div className="pointer-events-none absolute inset-x-0 top-6 z-30 flex justify-center px-4">
+                                <div
+                                    className={`max-w-md rounded-lg border bg-neutral-900/95 px-5 py-3 text-center shadow-xl ${
+                                        no ? "border-red-800" : "border-emerald-800"
+                                    }`}
+                                >
+                                    <p className="text-sm text-neutral-100">
+                                        {already
+                                            ? no
+                                                ? `Already marked "not this" for "${searchRefine.words}"`
+                                                : `Already marked "more like this" for "${searchRefine.words}"`
+                                            : no
+                                              ? `Not a result for "${searchRefine.words}"?`
+                                              : `More like this, for "${searchRefine.words}"?`}
+                                    </p>
+                                    <p className="mt-1 text-xs text-neutral-400">
+                                        {already
+                                            ? `${no ? "N" : "Y"} again: take the mark off · ${no ? "Y: more like this" : "N: not this"} instead · Esc: cancel`
+                                            : no
+                                              ? "N again: take it out of these results · Y: more like this instead · Esc: cancel"
+                                              : "Y again: mark it · N: not this instead · Esc: cancel"}
+                                    </p>
+                                </div>
+                            </div>
+                        );
+                    })()}
                     {([0, 1] as const).map((slot) => (
                         <div
                             key={slot}

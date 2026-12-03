@@ -104,8 +104,9 @@ interface RankMsg {
 const PRIOR = 1.5;
 
 const port = process.parentPort;
-port.on("message", (e: { data: LearnMsg | RankMsg | SimilarMsg | DupMsg }) => {
-    if (e.data.type === "learn") void learnAll(e.data);
+port.on("message", (e: { data: LearnMsg | RankMsg | SimilarMsg | DupMsg | SearchMsg }) => {
+    if (e.data.type === "search") void search(e.data);
+    else if (e.data.type === "learn") void learnAll(e.data);
     else if (e.data.type === "rank") rank(e.data);
     else if (e.data.type === "similar") similar(e.data);
     else if (e.data.type === "duplicates") void duplicates(e.data);
@@ -450,12 +451,28 @@ function fromHalf(buf: Buffer): Float32Array {
     return out;
 }
 
+/** The text encoder, kept by a search process between searches. */
+let encoder: { key: string; tok: ReturnType<typeof loadTokenizer>; session: ort.InferenceSession } | null = null;
+
 /** Descriptions' embeddings from the text encoder (loaded once for all),
- *  as SigLIP 2 was trained to read them (lower case, in a sentence). */
-async function embedTexts(texts: string[], textModel?: string, tokenizer?: string): Promise<Float32Array[]> {
+ *  as SigLIP 2 was trained to read them (lower case, in a sentence).
+ *  `keep`: hold the encoder for the next call (a search process). */
+async function embedTexts(
+    texts: string[],
+    textModel?: string,
+    tokenizer?: string,
+    keep = false,
+): Promise<Float32Array[]> {
     if (!textModel || !tokenizer) throw new Error("No text encoder");
-    const tok = loadTokenizer(tokenizer);
-    const session = await ort.InferenceSession.create(textModel, { executionProviders: ["cpu"] });
+    const key = `${textModel}|${tokenizer}`;
+    let tok: ReturnType<typeof loadTokenizer>;
+    let session: ort.InferenceSession;
+    if (encoder?.key === key) ({ tok, session } = encoder);
+    else {
+        tok = loadTokenizer(tokenizer);
+        session = await ort.InferenceSession.create(textModel, { executionProviders: ["cpu"] });
+        if (keep) encoder = { key, tok, session };
+    }
     const out: Float32Array[] = [];
     for (const text of texts) {
         const ids = tok.encode(`this is a photo of ${text.toLowerCase()}.`);
@@ -739,4 +756,135 @@ async function fingerprints(f: DupFile): Promise<bigint[]> {
     const out: bigint[] = [];
     for (let o = 0; o + 216 <= raw.length; o += 216) out.push(hash(raw, o));
     return out;
+}
+
+// ── Search (a process kept open: embeddings and the text encoder stay
+// loaded between searches and marks) ──
+// In:  { type: "search", id, indexPath, model, text, textVec?, textModel,
+//        tokenizer, yes, no, candidates }
+// Out: { type: "searched", id, order, moments, sure, textVec?, error? }:
+//      read candidates best first (files marked "not this" left out), each
+//      video's best-matching moment; `sure`: how many at the top stand
+//      clearly apart from the rest (likely matches; the rest are guesses).
+//
+// The score: how well the words match (best frame), plus how much a file
+// looks like the "more like this" files, minus how much it looks like the
+// "not this" ones (each closest one, by its frame that best matched the
+// words). Each part is put on the same scale (z-scores over the files
+// searched) before they're added, as text and pictures match on very
+// different scales.
+
+interface SearchMsg {
+    type: "search";
+    id: number;
+    indexPath: string;
+    model: string;
+    text: string;
+    textVec?: number[];
+    textModel?: string;
+    tokenizer?: string;
+    yes: number[];
+    no: number[];
+    candidates: number[];
+}
+
+/** How much a mark counts, against the words (1). */
+const MARK_WEIGHT = 0.75;
+/** Likely matches: this far above the bulk of the files searched (in
+ *  robust standard deviations: median and MAD). */
+const SURE_Z = 3;
+
+let searchIx: { key: string; ix: ReturnType<typeof openIndex> } | null = null;
+
+async function search(msg: SearchMsg): Promise<void> {
+    const fail = (error: string) =>
+        port.postMessage({ type: "searched", id: msg.id, order: msg.candidates, moments: {}, sure: 0, error });
+    try {
+        const key = `${msg.indexPath}|${msg.model}`;
+        if (searchIx?.key !== key) {
+            searchIx?.ix.db.close();
+            searchIx = { key, ix: openIndex(msg.indexPath, msg.model) };
+        }
+        const ix = searchIx.ix;
+        // Files read since it opened count too.
+        const ok = new Set(
+            (ix.db.prepare(`SELECT file_id FROM items WHERE model = ? AND error IS NULL AND frames > 0`).all(msg.model) as {
+                file_id: number;
+            }[]).map((r) => r.file_id),
+        );
+        const text = msg.textVec
+            ? Float32Array.from(msg.textVec)
+            : (await embedTexts([msg.text], msg.textModel, msg.tokenizer, true))[0];
+        const bestFrame = (id: number) => {
+            const bag = ix.bagOf(id);
+            let top = -Infinity;
+            let at = bag.frames[0];
+            for (const f of bag.frames) {
+                const d = dot(text, f);
+                if (d > top) {
+                    top = d;
+                    at = f;
+                }
+            }
+            return at;
+        };
+        const yesReps = msg.yes.filter((id) => ok.has(id)).map(bestFrame);
+        const noReps = msg.no.filter((id) => ok.has(id)).map(bestFrame);
+        const hidden = new Set(msg.no);
+        const rows: { id: number; t: number; y: number; n: number; at: number }[] = [];
+        for (const id of msg.candidates) {
+            if (!ok.has(id) || hidden.has(id)) continue;
+            const bag = ix.bagOf(id);
+            let t = -Infinity;
+            let at = 0;
+            let y = -Infinity;
+            let n = -Infinity;
+            bag.frames.forEach((f, k) => {
+                const d = dot(text, f);
+                if (d > t) {
+                    t = d;
+                    at = bag.times[k];
+                }
+                for (const r of yesReps) y = Math.max(y, dot(r, f));
+                for (const r of noReps) n = Math.max(n, dot(r, f));
+            });
+            rows.push({ id, t, y, n, at });
+        }
+        const z = (vals: number[]) => {
+            const mean = vals.reduce((a, x) => a + x, 0) / (vals.length || 1);
+            const sd = Math.sqrt(vals.reduce((a, x) => a + (x - mean) ** 2, 0) / (vals.length || 1)) || 1;
+            return vals.map((x) => (x - mean) / sd);
+        };
+        const zt = z(rows.map((r) => r.t));
+        const zy = yesReps.length ? z(rows.map((r) => r.y)) : null;
+        const zn = noReps.length ? z(rows.map((r) => r.n)) : null;
+        const scored = rows.map((r, i) => ({
+            id: r.id,
+            at: r.at,
+            s: zt[i] + (zy ? MARK_WEIGHT * zy[i] : 0) - (zn ? MARK_WEIGHT * zn[i] : 0),
+        }));
+        scored.sort((a, b) => b.s - a.s);
+        // Likely matches: well clear of the bulk (median, MAD).
+        let sure = 0;
+        if (scored.length >= 8) {
+            const sorted = scored.map((x) => x.s).sort((a, b) => a - b);
+            const med = sorted[Math.floor(sorted.length / 2)];
+            const dev = sorted.map((x) => Math.abs(x - med)).sort((a, b) => a - b);
+            const mad = 1.4826 * dev[Math.floor(dev.length / 2)] || 1;
+            while (sure < scored.length && (scored[sure].s - med) / mad >= SURE_Z) sure++;
+        }
+        const unread = msg.candidates.filter((id) => !ok.has(id) && !hidden.has(id));
+        const moments: Record<number, number> = {};
+        for (const x of scored) moments[x.id] = x.at;
+        port.postMessage({
+            type: "searched",
+            id: msg.id,
+            order: [...scored.map((x) => x.id), ...unread],
+            moments,
+            sure,
+            textVec: msg.textVec ? undefined : Array.from(text),
+        });
+    } catch (err) {
+        fail(String(err));
+    }
 }

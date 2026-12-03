@@ -845,6 +845,19 @@ function runMigrations(db: Database.Database): void {
         )
     `);
 
+    // Migration 14: search refinements ("not this" / "more like this"), per
+    // search words (lower case, spaces evened). Not undo-tracked: the
+    // search's Refined list is where they're taken back.
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS search_marks (
+            query   TEXT    NOT NULL,
+            file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+            kind    TEXT    NOT NULL CHECK (kind IN ('yes', 'no')),
+            at      INTEGER NOT NULL,
+            PRIMARY KEY (query, file_id)
+        );
+    `);
+
     // Migration 13: a tag's description, for the Model.
     if (!(db.prepare(`PRAGMA table_info(tags)`).all() as { name: string }[]).some((c) => c.name === "description")) {
         db.exec(`ALTER TABLE tags ADD COLUMN description TEXT`);
@@ -3005,6 +3018,36 @@ export function getDuplicateIgnores(): string[] {
     return (getDb().prepare(`SELECT a, b FROM duplicate_ignores`).all() as { a: number; b: number }[]).map(
         (r) => `${r.a}:${r.b}`,
     );
+}
+
+// ── Search refinements ──
+
+/** Search words as marks are kept by: lower case, spaces evened. */
+export const searchKey = (text: string): string => text.trim().replace(/\s+/g, " ").toLowerCase();
+
+/** A search's marks, newest first; files gone from the library left out. */
+export function getSearchMarks(text: string): { fileId: number; kind: "yes" | "no" }[] {
+    return (getDb()
+        .prepare(
+            `SELECT m.file_id AS fileId, m.kind FROM search_marks m JOIN files f ON f.id = m.file_id
+             WHERE m.query = ? AND f.status = 'active' ORDER BY m.at DESC`,
+        )
+        .all(searchKey(text)) as { fileId: number; kind: "yes" | "no" }[]);
+}
+
+/** Marks a file for a search (null: takes the mark off). */
+export function setSearchMark(text: string, fileId: number, kind: "yes" | "no" | null): void {
+    const db = getDb();
+    if (kind) {
+        db.prepare(
+            `INSERT INTO search_marks (query, file_id, kind, at) VALUES (?, ?, ?, ?)
+             ON CONFLICT (query, file_id) DO UPDATE SET kind = excluded.kind, at = excluded.at`,
+        ).run(searchKey(text), fileId, kind, Date.now());
+    } else db.prepare(`DELETE FROM search_marks WHERE query = ? AND file_id = ?`).run(searchKey(text), fileId);
+}
+
+export function clearSearchMarks(text: string): void {
+    getDb().prepare(`DELETE FROM search_marks WHERE query = ?`).run(searchKey(text));
 }
 
 /** A tag's description for the Model (empty: none). */
