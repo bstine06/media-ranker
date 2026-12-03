@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, useCallback, useEffect } from "react";
+import { createContext, useContext, useState, useEffect, useMemo } from "react";
 import type { SortMode, ViewMode } from "@renderer/browse/types/browserTypes";
 import type { PassOrder } from "@renderer/lib/sorts";
 import { setAway } from "@renderer/lib/audioMix";
@@ -90,66 +90,7 @@ interface Settings {
     setPassDirection: (direction: SortDirection) => void;
 }
 
-const SettingsContext = createContext<Settings>({
-    hoverPreviewEnabled: true,
-    toggleHoverPreview: () => {},
-    volume: 100,
-    handleVolumeChange: (newVolume: number) => {},
-    tileSize: 200,
-    handleTileSizeChange: (newTileSize: number) => {},
-    showTagCategoryNames: true,
-    toggleShowTagCategoryNames: () => {},
-    pauseWhenUnfocused: true,
-    togglePauseWhenUnfocused: () => {},
-    alwaysShowUnsorted: false,
-    toggleAlwaysShowUnsorted: () => {},
-    showHistory: false,
-    toggleShowHistory: () => {},
-    showLibraryRank: true,
-    toggleShowLibraryRank: () => {},
-    compareBothAudio: false,
-    compareUnsettled: false,
-    toggleCompareUnsettled: () => {},
-    sweepAllAudio: false,
-    toggleSweepAllAudio: () => {},
-    sweepSkipAnswered: true,
-    toggleSweepSkipAnswered: () => {},
-    passFfFactor: 2,
-    compareTransition: 800,
-    toggleCompareTransition: () => {},
-    compareInfo: true,
-    compareCount: 2,
-    setCompareCount: () => {},
-    toggleCompareInfo: () => {},
-    setPassFfFactor: () => {},
-    toggleCompareBothAudio: () => {},
-    browseSortMode: "alphabetical",
-    setBrowseSortMode: () => {},
-    browseSortDirection: "down",
-    setBrowseSortDirection: () => {},
-    browseViewMode: "grid",
-    setBrowseViewMode: () => {},
-    sweepTagId: null,
-    setSweepTagId: () => {},
-    sweepSpeed: 90,
-    setSweepSpeed: () => {},
-    sweepVarispeed: false,
-    toggleSweepVarispeed: () => {},
-    sweepScrubHold: false,
-    toggleSweepScrubHold: () => {},
-    sweepAllLanes: false,
-    toggleSweepAllLanes: () => {},
-    coverageScope: "library",
-    setCoverageScope: () => {},
-    passOrder: "alphabetical",
-    setPassOrder: () => {},
-    passDirection: "down",
-    sidebarWidth: 208,
-    setSidebarWidth: () => {},
-    tagPanelWidth: 288,
-    setTagPanelWidth: () => {},
-    setPassDirection: () => {},
-});
+const SettingsContext = createContext<Settings | null>(null);
 
 // Saved settings (config.json), read once at startup. Anything missing or
 // malformed falls back to the default.
@@ -171,112 +112,99 @@ const savedOneOf = <T extends string>(key: string, allowed: readonly T[], fallba
     return allowed.includes(v as T) ? (v as T) : fallback;
 };
 
-export function SettingsProvider({ children }: { children: React.ReactNode }) {
-
-    const [hoverPreviewEnabled, setHoverPreviewEnabled] = useState(() => savedBool("hoverPreviewEnabled", true));
-    const toggleHoverPreview = useCallback(
-        () => setHoverPreviewEnabled((p) => !p),
-        [],
-    );
-
-    const [volume, setVolume] = useState(() => savedNum("volume", 100, 0, 100));
-    const handleVolumeChange = useCallback((newVolume: number) => {
-        if (newVolume < 0 || newVolume > 100) {
-            throw new RangeError(
-                `Volume must be between 0 and 100, got ${newVolume}`,
-            );
-        }
-        setVolume(newVolume);
-    }, []);
-
-    const [tileSize, setTileSize] = useState(() => savedNum("tileSize", 200, 100, 300));
-    const handleTileSizeChange = useCallback((newTileSize: number) => {
-        if (newTileSize < 100 || newTileSize > 300) {
-            throw new RangeError(
-                `tileSize must be between 100 and 300, got ${newTileSize}`
-            )
-        } 
-        setTileSize(newTileSize);
-    }, [])
-
-    const [showTagCategoryNames, setShowTagCategoryNames] = useState<boolean>(() => savedBool("showTagCategoryNames", true));
-    const toggleShowTagCategoryNames = useCallback(() => {
-        setShowTagCategoryNames((tgn) => !tgn)
-    }, []);
-
-    const [showLibraryRank, setShowLibraryRank] = useState(() => savedBool("showLibraryRank", true));
-    const toggleShowLibraryRank = useCallback(() => setShowLibraryRank((s) => !s), []);
-    const [alwaysShowUnsorted, setAlwaysShowUnsorted] = useState(() => savedBool("alwaysShowUnsorted", false));
-    const toggleAlwaysShowUnsorted = useCallback(() => {
-        setAlwaysShowUnsorted((a) => !a);
-    }, []);
-
-    const [showHistory, setShowHistory] = useState(() => savedBool("showHistory", false));
-    const toggleShowHistory = useCallback(() => setShowHistory((s) => !s), []);
-
-    const [compareBothAudio, setCompareBothAudio] = useState(() => savedBool("compareBothAudio", false));
-    const [compareUnsettled, setCompareUnsettled] = useState(() => savedBool("compareUnsettled", false));
-    const toggleCompareUnsettled = useCallback(() => setCompareUnsettled((u) => !u), []);
-    const [sweepAllAudio, setSweepAllAudio] = useState(() => savedBool("sweepAllAudio", false));
-    const toggleSweepAllAudio = useCallback(() => setSweepAllAudio((a) => !a), []);
-    const [sweepSkipAnswered, setSweepSkipAnswered] = useState(() => savedBool("sweepSkipAnswered", true));
-    const toggleSweepSkipAnswered = useCallback(() => setSweepSkipAnswered((a) => !a), []);
+/** Every saved setting: its starting value (saved, else the default). Each
+ *  key here is saved to config.json under the same name. A new setting is a
+ *  line here, a field in Settings, and its setter below. */
+const initial = () => ({
+    hoverPreviewEnabled: savedBool("hoverPreviewEnabled", true),
+    volume: savedNum("volume", 100, 0, 100),
+    tileSize: savedNum("tileSize", 200, 100, 300),
+    showTagCategoryNames: savedBool("showTagCategoryNames", true),
+    pauseWhenUnfocused: savedBool("pauseWhenUnfocused", true),
+    alwaysShowUnsorted: savedBool("alwaysShowUnsorted", false),
+    showHistory: savedBool("showHistory", false),
+    showLibraryRank: savedBool("showLibraryRank", true),
+    compareBothAudio: savedBool("compareBothAudio", false),
+    compareUnsettled: savedBool("compareUnsettled", false),
+    sweepAllAudio: savedBool("sweepAllAudio", false),
+    sweepSkipAnswered: savedBool("sweepSkipAnswered", true),
+    passFfFactor: savedNum("passFfFactor", 2, 2, 10),
     // (Any time saved by the slider it used to be counts as on.)
-    const [compareTransition, setCompareTransition] = useState(() =>
-        savedNum("compareTransition", 800, 0, 1000) > 0 ? 800 : 0,
-    );
-    const toggleCompareTransition = useCallback(() => setCompareTransition((ms) => (ms > 0 ? 0 : 800)), []);
-    const [compareCount, setCompareCount] = useState(() => {
-        const n = savedNum("compareCount", 2, 2, 8);
-        return n > 2 ? 3 : 2;
-    });
-    const [compareInfo, setCompareInfo] = useState(() => savedBool("compareInfo", true));
-    const toggleCompareInfo = useCallback(() => setCompareInfo((i) => !i), []);
-    const [passFfFactor, setPassFfFactor] = useState(() => savedNum("passFfFactor", 2, 2, 10));
-    const toggleCompareBothAudio = useCallback(() => {
-        setCompareBothAudio((b) => !b);
-    }, []);
+    compareTransition: savedNum("compareTransition", 800, 0, 1000) > 0 ? 800 : 0,
+    compareInfo: savedBool("compareInfo", true),
+    compareCount: savedNum("compareCount", 2, 2, 8) > 2 ? 3 : 2,
+    browseSortMode: savedOneOf<SortMode>(
+        "browseSortMode",
+        ["alphabetical", "rank", "fileSize", "added", "compared"],
+        "alphabetical",
+    ),
+    browseSortDirection: savedOneOf<SortDirection>("browseSortDirection", ["up", "down"], "down"),
+    browseViewMode: savedOneOf<ViewMode>("browseViewMode", ["grid", "rows"], "grid"),
+    sweepTagId: typeof saved.sweepTagId === "number" ? (saved.sweepTagId as number) : (null as number | null),
+    sweepSpeed: savedNum("sweepSpeed", 90, 20, 1000),
+    sweepVarispeed: savedBool("sweepVarispeed", false),
+    sweepScrubHold: savedBool("sweepScrubHold", false),
+    sweepAllLanes: savedBool("sweepAllLanes", false),
+    coverageScope: savedOneOf<"library" | "selection">("coverageScope", ["library", "selection"], "library"),
+    passOrder: savedOneOf<PassOrder>(
+        "passOrder",
+        ["alphabetical", "rank", "fileSize", "added", "compared", "shuffled"],
+        "alphabetical",
+    ),
+    passDirection: savedOneOf<SortDirection>("passDirection", ["up", "down"], "down"),
+    sidebarWidth: savedNum("sidebarWidth", 208, 208, 400),
+    tagPanelWidth: savedNum("tagPanelWidth", 288, 200, 600),
+});
+type Values = ReturnType<typeof initial>;
+type BoolKey = { [K in keyof Values]: Values[K] extends boolean ? K : never }[keyof Values];
 
-    const [browseSortMode, setBrowseSortMode] = useState<SortMode>(() =>
-        savedOneOf("browseSortMode", ["alphabetical", "rank", "fileSize", "added", "compared"], "alphabetical"),
-    );
-    const [browseSortDirection, setBrowseSortDirection] = useState<SortDirection>(() =>
-        savedOneOf("browseSortDirection", ["up", "down"], "down"),
-    );
-    const [browseViewMode, setBrowseViewMode] = useState<ViewMode>(() =>
-        savedOneOf("browseViewMode", ["grid", "rows"], "grid"),
-    );
+function inRange(what: string, n: number, min: number, max: number): number {
+    if (n < min || n > max) throw new RangeError(`${what} must be between ${min} and ${max}, got ${n}`);
+    return n;
+}
 
-    const [sweepTagId, setSweepTagId] = useState<number | null>(() =>
-        typeof saved.sweepTagId === "number" ? saved.sweepTagId : null,
-    );
-    const [sweepSpeed, setSweepSpeed] = useState(() => savedNum("sweepSpeed", 90, 20, 1000));
-    const [sweepVarispeed, setSweepVarispeed] = useState(() => savedBool("sweepVarispeed", false));
-    const toggleSweepVarispeed = useCallback(() => setSweepVarispeed((v) => !v), []);
-    const [sweepScrubHold, setSweepScrubHold] = useState(() => savedBool("sweepScrubHold", false));
-    const toggleSweepScrubHold = useCallback(() => setSweepScrubHold((v) => !v), []);
-    const [sweepAllLanes, setSweepAllLanes] = useState(() => savedBool("sweepAllLanes", false));
-    const toggleSweepAllLanes = useCallback(() => setSweepAllLanes((v) => !v), []);
-    // Max 30: getTagCoverage groups Sweep time up to 30 s.
-    const [coverageScope, setCoverageScope] = useState<"library" | "selection">(() =>
-        savedOneOf("coverageScope", ["library", "selection"], "library"),
-    );
-    const [passOrder, setPassOrder] = useState<PassOrder>(() =>
-        savedOneOf(
-            "passOrder",
-            ["alphabetical", "rank", "fileSize", "added", "compared", "shuffled"],
-            "alphabetical",
-        ),
-    );
-    const [passDirection, setPassDirection] = useState<SortDirection>(() =>
-        savedOneOf("passDirection", ["up", "down"], "down"),
-    );
-    const [sidebarWidth, setSidebarWidth] = useState(() => savedNum("sidebarWidth", 208, 208, 400));
-    const [tagPanelWidth, setTagPanelWidth] = useState(() => savedNum("tagPanelWidth", 288, 200, 600));
+export function SettingsProvider({ children }: { children: React.ReactNode }) {
+    const [values, setValues] = useState<Values>(initial);
 
-    const [pauseWhenUnfocused, setPauseWhenUnfocused] = useState(() => savedBool("pauseWhenUnfocused", true));
-    const togglePauseWhenUnfocused = useCallback(() => {
-        setPauseWhenUnfocused((p) => !p);
+    // Setters: made once, so they never change between renders.
+    const setters = useMemo(() => {
+        const set =
+            <K extends keyof Values>(key: K) =>
+            (value: Values[K]) =>
+                setValues((v) => ({ ...v, [key]: value }));
+        const toggle = (key: BoolKey) => () => setValues((v) => ({ ...v, [key]: !v[key] }));
+        return {
+            toggleHoverPreview: toggle("hoverPreviewEnabled"),
+            handleVolumeChange: (n: number) => set("volume")(inRange("Volume", n, 0, 100)),
+            handleTileSizeChange: (n: number) => set("tileSize")(inRange("tileSize", n, 100, 300)),
+            toggleShowTagCategoryNames: toggle("showTagCategoryNames"),
+            togglePauseWhenUnfocused: toggle("pauseWhenUnfocused"),
+            toggleAlwaysShowUnsorted: toggle("alwaysShowUnsorted"),
+            toggleShowHistory: toggle("showHistory"),
+            toggleShowLibraryRank: toggle("showLibraryRank"),
+            toggleCompareBothAudio: toggle("compareBothAudio"),
+            toggleCompareUnsettled: toggle("compareUnsettled"),
+            toggleSweepAllAudio: toggle("sweepAllAudio"),
+            toggleSweepSkipAnswered: toggle("sweepSkipAnswered"),
+            setPassFfFactor: set("passFfFactor"),
+            toggleCompareTransition: () =>
+                setValues((v) => ({ ...v, compareTransition: v.compareTransition > 0 ? 0 : 800 })),
+            toggleCompareInfo: toggle("compareInfo"),
+            setCompareCount: set("compareCount"),
+            setBrowseSortMode: set("browseSortMode"),
+            setBrowseSortDirection: set("browseSortDirection"),
+            setBrowseViewMode: set("browseViewMode"),
+            setSweepTagId: set("sweepTagId"),
+            setSweepSpeed: set("sweepSpeed"),
+            toggleSweepVarispeed: toggle("sweepVarispeed"),
+            toggleSweepScrubHold: toggle("sweepScrubHold"),
+            toggleSweepAllLanes: toggle("sweepAllLanes"),
+            setCoverageScope: set("coverageScope"),
+            setPassOrder: set("passOrder"),
+            setPassDirection: set("passDirection"),
+            setSidebarWidth: set("sidebarWidth"),
+            setTagPanelWidth: set("tagPanelWidth"),
+        };
     }, []);
 
     // When the app loses focus (switching apps, dragging a file out into
@@ -284,6 +212,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     // only the ones we paused. Videos the user paused stay paused. Every
     // view the same, lanes included (the setting means what it says). The
     // mixer goes quiet meanwhile too, so nothing is heard in between.
+    const { pauseWhenUnfocused } = values;
     useEffect(() => {
         if (!pauseWhenUnfocused) return;
         const pausedByBlur = new Set<HTMLVideoElement>();
@@ -316,139 +245,17 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     // Persist (debounced so dragging a slider doesn't write on every step).
     useEffect(() => {
         const t = setTimeout(() => {
-            window.api
-                .saveSettings({
-                    hoverPreviewEnabled,
-                    volume,
-                    tileSize,
-                    showTagCategoryNames,
-                    pauseWhenUnfocused,
-                    alwaysShowUnsorted,
-                    showHistory,
-                    showLibraryRank,
-                    compareBothAudio,
-                    compareUnsettled,
-                    sweepAllAudio,
-                    sweepSkipAnswered,
-                    passFfFactor,
-                    compareTransition,
-                    compareInfo,
-                    compareCount,
-                    browseSortMode,
-                    browseSortDirection,
-                    browseViewMode,
-                    sweepTagId,
-                    sweepSpeed,
-                    sweepVarispeed,
-                    sweepScrubHold,
-                    sweepAllLanes,
-                    coverageScope,
-                    passOrder,
-                    passDirection,
-                    sidebarWidth,
-                    tagPanelWidth,
-                })
-                .catch(() => {});
+            window.api.saveSettings(values).catch(() => {});
         }, 300);
         return () => clearTimeout(t);
-    }, [
-        hoverPreviewEnabled,
-        volume,
-        tileSize,
-        showTagCategoryNames,
-        pauseWhenUnfocused,
-        alwaysShowUnsorted,
-        showHistory,
-        showLibraryRank,
-        compareBothAudio,
-        compareUnsettled,
-        sweepAllAudio,
-        sweepSkipAnswered,
-        passFfFactor,
-        compareTransition,
-        compareInfo,
-        compareCount,
-        browseSortMode,
-        browseSortDirection,
-        browseViewMode,
-        sweepTagId,
-        sweepSpeed,
-        sweepVarispeed,
-        sweepScrubHold,
-        sweepAllLanes,
-        coverageScope,
-        passOrder,
-        passDirection,
-        sidebarWidth,
-        tagPanelWidth,
-    ]);
+    }, [values]);
 
-    return (
-        <SettingsContext.Provider
-            value={{
-                hoverPreviewEnabled,
-                toggleHoverPreview,
-                volume,
-                handleVolumeChange,
-                tileSize,
-                handleTileSizeChange,
-                showTagCategoryNames,
-                toggleShowTagCategoryNames,
-                pauseWhenUnfocused,
-                togglePauseWhenUnfocused,
-                alwaysShowUnsorted,
-                toggleAlwaysShowUnsorted,
-                showHistory,
-                toggleShowHistory,
-                showLibraryRank,
-                toggleShowLibraryRank,
-                compareBothAudio,
-                compareUnsettled,
-                toggleCompareUnsettled,
-                sweepAllAudio,
-                toggleSweepAllAudio,
-                sweepSkipAnswered,
-                toggleSweepSkipAnswered,
-                compareTransition,
-                toggleCompareTransition,
-                compareInfo,
-                compareCount,
-                setCompareCount,
-                toggleCompareInfo,
-                passFfFactor,
-                setPassFfFactor,
-                toggleCompareBothAudio,
-                browseSortMode,
-                setBrowseSortMode,
-                browseSortDirection,
-                setBrowseSortDirection,
-                browseViewMode,
-                setBrowseViewMode,
-                sweepTagId,
-                setSweepTagId,
-                sweepSpeed,
-                setSweepSpeed,
-                sweepVarispeed,
-                toggleSweepVarispeed,
-                sweepScrubHold,
-                toggleSweepScrubHold,
-                sweepAllLanes,
-                toggleSweepAllLanes,
-                coverageScope,
-                setCoverageScope,
-                passOrder,
-                setPassOrder,
-                passDirection,
-                setPassDirection,
-                sidebarWidth,
-                setSidebarWidth,
-                tagPanelWidth,
-                setTagPanelWidth,
-            }}
-        >
-            {children}
-        </SettingsContext.Provider>
-    );
+    const value = useMemo(() => ({ ...values, ...setters }), [values, setters]);
+    return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>;
 }
 
-export const useSettings = () => useContext(SettingsContext);
+export const useSettings = (): Settings => {
+    const settings = useContext(SettingsContext);
+    if (!settings) throw new Error("useSettings is used outside SettingsProvider");
+    return settings;
+};

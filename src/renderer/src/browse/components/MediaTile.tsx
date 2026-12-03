@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import type { DbFile } from "../../shared/types/types";
-import { toMediaUrl, toThumbnailUrl } from "../../lib/media";
-import HoverPreview from "./HoverPreview";
+import { toThumbnailUrl } from "../../lib/media";
 import { useHoverPreview } from "../hooks/useHoverPreview";
 import { TurnedImg } from "@renderer/lib/turn";
 import { FolderIcon } from "@renderer/components/icons/FolderIcon";
@@ -27,17 +26,9 @@ export default function MediaTile({
 }): JSX.Element {
     const [thumbUrl, setThumbUrl] = useState<string | null>(null);
 
-    const {
-        elementRef,
-        layout,
-        preview,
-        handleMouseEnter,
-        handleMouseLeave,
-        handleNaturalSize,
-    } = useHoverPreview(200, previewOff, file);
+    const { elementRef, handleMouseEnter, handleMouseLeave, zoom } = useHoverPreview(200, previewOff, file);
 
     const isVideo = file.media_type === "video";
-    const fullUrl = toMediaUrl(rootPath, file.path, file.content_hash);
 
     useEffect(() => {
         window.api.getThumbnailPath(file.content_hash).then((absPath) => {
@@ -133,17 +124,7 @@ export default function MediaTile({
                 )}
             </div>
 
-            {preview && layout && !previewOff && (
-                <HoverPreview
-                    file={file}
-                    fullUrl={fullUrl}
-                    x={layout.x}
-                    y={layout.y}
-                    width={layout.width}
-                    height={layout.height}
-                    onNaturalSize={handleNaturalSize}
-                />
-            )}
+            {zoom}
         </>
     );
 }

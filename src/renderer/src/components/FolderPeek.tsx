@@ -1,7 +1,7 @@
 import { isVideoKey } from "@renderer/lib/keys";
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DbFile, DbTag, FolderNoPreview, FolderTagPreview, View } from "@renderer/shared/types/types";
-import { toMediaUrl, toThumbnailUrl } from "@renderer/lib/media";
+import { toThumbnailUrl } from "@renderer/lib/media";
 import { plural } from "@renderer/lib/pending";
 import { TurnedImg, turnedAspect } from "@renderer/lib/turn";
 import { INSPECT_MS, INSPECT_OUT_MS } from "@renderer/lib/inspect";
@@ -9,7 +9,6 @@ import { showInFolder } from "@renderer/lib/filesystem";
 import { useFolders } from "@renderer/contexts/FolderContext";
 import type { SlotResolver } from "@renderer/hooks/useScrollSlots";
 import type { TileShape } from "@renderer/media/MediaLayer";
-import HoverPreview from "@renderer/browse/components/HoverPreview";
 import { useHoverPreview } from "@renderer/browse/hooks/useHoverPreview";
 import { usePreloadNext } from "@renderer/hooks/usePreloadNext";
 import ScrollView, { type InspectProps } from "./ScrollView";
@@ -355,7 +354,7 @@ export function PeekThumb({
     // The picture's own shape, once its thumbnail is in.
     const [natural, setNatural] = useState(file.media_type === "video" ? 16 / 9 : 1);
     const aspect = turnedAspect(file, natural);
-    const { elementRef, layout, preview, handleMouseEnter, handleMouseLeave, handleNaturalSize } = useHoverPreview(
+    const { elementRef, handleMouseEnter, handleMouseLeave, zoom } = useHoverPreview(
         200,
         previewOff,
         file,
@@ -386,17 +385,7 @@ export function PeekThumb({
                 )}
                 {losing && <div className="pointer-events-none absolute inset-0 border-2 border-red-500" />}
             </div>
-            {preview && layout && !previewOff && (
-                <HoverPreview
-                    file={file}
-                    fullUrl={toMediaUrl(rootPath, file.path, file.content_hash)}
-                    x={layout.x}
-                    y={layout.y}
-                    width={layout.width}
-                    height={layout.height}
-                    onNaturalSize={handleNaturalSize}
-                />
-            )}
+            {zoom}
         </>
     );
 }

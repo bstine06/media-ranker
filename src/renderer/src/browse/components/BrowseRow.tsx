@@ -1,12 +1,10 @@
 // ─── BrowseRow ────────────────────────────────────────────────────────────────
 
-import HoverPreview from "./HoverPreview";
 import { useEffect, useState } from "react";
 import { useHoverPreview } from "../hooks/useHoverPreview";
-import { toMediaUrl, toThumbnailUrl } from "@renderer/lib/media";
+import { toThumbnailUrl } from "@renderer/lib/media";
 import { TurnedImg } from "@renderer/lib/turn";
 import { DbFile } from "@renderer/shared/types/types";
-import { useFolders } from "@renderer/contexts/FolderContext";
 
 export default function BrowseRow({
     file,
@@ -27,16 +25,8 @@ export default function BrowseRow({
     isSelected?: boolean;
 }): JSX.Element {
     const [thumbUrl, setThumbUrl] = useState<string | null>(null);
-    const fullUrl = toMediaUrl(rootPath!, file.path, file.content_hash);
 
-    const {
-        elementRef,
-        layout,
-        preview,
-        handleMouseEnter,
-        handleMouseLeave,
-        handleNaturalSize,
-    } = useHoverPreview(200, previewOff, file);
+    const { elementRef, handleMouseEnter, handleMouseLeave, zoom } = useHoverPreview(200, previewOff, file);
 
     useEffect(() => {
         window.api.getThumbnailPath(file.content_hash).then((absPath) => {
@@ -132,17 +122,7 @@ export default function BrowseRow({
                 )}
             </div>
 
-            {preview && layout && !previewOff && (
-                <HoverPreview
-                    file={file}
-                    fullUrl={fullUrl}
-                    x={layout.x}
-                    y={layout.y}
-                    width={layout.width}
-                    height={layout.height}
-                    onNaturalSize={handleNaturalSize}
-                />
-            )}
+            {zoom}
         </>
     );
 }

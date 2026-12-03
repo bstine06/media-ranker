@@ -5,6 +5,7 @@ import { dropPreload, isImageReady, preloadImage } from "@renderer/lib/imageCach
 import { toMediaUrl } from "@renderer/lib/media";
 import { useFolders } from "@renderer/contexts/FolderContext";
 import { useSettings } from "../../contexts/SettingsContext";
+import HoverPreview from "../components/HoverPreview";
 
 export interface PreviewState {
     anchorY: number;
@@ -189,12 +190,19 @@ export function useHoverPreview(delayMs = 200, off = false, file: DbFile | null 
 
     const layout = preview ? computeLayout(preview) : null;
 
-    return {
-        elementRef,
-        preview,
-        layout,
-        handleMouseEnter,
-        handleMouseLeave,
-        handleNaturalSize,
-    };
+    // The zoom itself, for the caller to put next to its thumbnail.
+    const zoom =
+        preview && layout && !off && file && rootPath ? (
+            <HoverPreview
+                file={file}
+                fullUrl={toMediaUrl(rootPath, file.path, file.content_hash)}
+                x={layout.x}
+                y={layout.y}
+                width={layout.width}
+                height={layout.height}
+                onNaturalSize={handleNaturalSize}
+            />
+        ) : null;
+
+    return { elementRef, handleMouseEnter, handleMouseLeave, zoom };
 }

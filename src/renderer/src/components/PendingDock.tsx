@@ -8,10 +8,8 @@ import {
     KeepBox,
     usePendingChange,
 } from "@renderer/contexts/PendingChangeContext";
-import { useFolders } from "@renderer/contexts/FolderContext";
-import { toMediaUrl, toThumbnailUrl } from "@renderer/lib/media";
+import { toThumbnailUrl } from "@renderer/lib/media";
 import { TurnedImg } from "@renderer/lib/turn";
-import HoverPreview from "@renderer/browse/components/HoverPreview";
 import { useHoverPreview } from "@renderer/browse/hooks/useHoverPreview";
 
 /** A file's collection: its top-level folder, or Unsorted. */
@@ -334,11 +332,9 @@ function DockRow({
     /** Stays as it is (the box is checked). */
     kept?: boolean;
 }): JSX.Element {
-    const { rootPath } = useFolders();
     const { file } = row;
     const [thumb, setThumb] = useState<string | null>(null);
-    const { elementRef, preview, layout, handleMouseEnter, handleMouseLeave, handleNaturalSize } =
-        useHoverPreview(200, false, file);
+    const { elementRef, handleMouseEnter, handleMouseLeave, zoom } = useHoverPreview(200, false, file);
 
     useEffect(() => {
         if (!file) return;
@@ -380,17 +376,7 @@ function DockRow({
                     )}
                 </div>
             </button>
-            {preview && layout && file && rootPath && (
-                <HoverPreview
-                    file={file}
-                    fullUrl={toMediaUrl(rootPath, file.path, file.content_hash)}
-                    x={layout.x}
-                    y={layout.y}
-                    width={layout.width}
-                    height={layout.height}
-                    onNaturalSize={handleNaturalSize}
-                />
-            )}
+            {zoom}
         </>
     );
 }
