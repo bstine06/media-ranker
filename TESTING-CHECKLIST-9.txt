@@ -350,3 +350,17 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] Q / E across the line: "Guesses from here: past the 12 likely matches";
     back across: "Back in the likely matches"; it fades after ~2 s
 [ ] No clear matches: every file "· guess", no note. Outside search: no tag
+
+
+── 23. WHAT IT CAN SEE: FAST, SAVED, CHECKED AGAIN ONLY WHEN WORTH IT ───
+[ ] Full library (60 tags, 2250 files), first check: well under a minute
+    (was 15+); results look about the same as before (same tags "Can see")
+[ ] Quit and reopen, open Model: no checking at all, rows there at once
+[ ] Tag a few files in Pass, open Model: those rows say "N new answers
+    since checked", nothing re-checks
+[ ] 10+ new answers on a tag (or a fifth more): that tag alone is checked
+    on opening
+[ ] "Check again" (shown when any row has new answers): re-checks those
+[ ] Edit a description: that tag re-checks straight away
+[ ] A tag with too few answers ("Needs 1 more yes"): one more yes re-checks it
+[ ] Another library: its own saved results

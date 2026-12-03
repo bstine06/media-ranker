@@ -296,7 +296,8 @@ function Skills({ allRead, read }: { allRead: boolean; read: number }): JSX.Elem
                 <h3 className="text-sm font-semibold text-neutral-200">What it can see</h3>
                 <p className="max-w-2xl text-xs text-neutral-500">
                     Only an assessment: nothing waits for it. Learned from each tag's answers (tags and noes), then
-                    tested on answers it wasn't learning from. Tags with full coverage off are left out.
+                    tested on answers it wasn't learning from. Tags with full coverage off are left out. Results are
+                    kept; a tag is checked again after 10 new answers (or a fifth more), or a new description.
                     A description gives a tag a head start: with few answers the Model leans on the words, and less
                     as answers come in.
                     {!allRead && " Files not read yet aren't counted."}
@@ -346,6 +347,11 @@ function Skills({ allRead, read }: { allRead: boolean; read: number }): JSX.Elem
                                             <span className="text-neutral-500"> · {needs(k)}</span>
                                         </span>
                                     )}
+                                    {!k.updating && k.newSince != null && (
+                                        <div className="text-[11px] text-neutral-500">
+                                            {k.newSince} new answer{k.newSince === 1 ? "" : "s"} since checked
+                                        </div>
+                                    )}
                                 </td>
                                 <td className="py-2 text-right tabular-nums text-neutral-400" title={RIGHT_HINT}>
                                     {k.auc == null ? "" : pct(k.auc)}
@@ -354,6 +360,19 @@ function Skills({ allRead, read }: { allRead: boolean; read: number }): JSX.Elem
                         ))}
                     </tbody>
                 </table>
+            )}
+            {skills.done && list.some((k) => k.newSince != null) && (
+                <button
+                    onClick={() =>
+                        void window.api
+                            .modelLearn(true)
+                            .then((r) => setSkills({ ...r, list: [...r.list] }))
+                            .catch(() => {})
+                    }
+                    className="rounded border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-800"
+                >
+                    Check again
+                </button>
             )}
             {skills.checking && (
                 <p className="text-xs tabular-nums text-neutral-500">

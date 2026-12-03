@@ -604,7 +604,7 @@ const api = {
     modelSearchMark: (text: string, fileId: number, kind: "yes" | "no" | null): Promise<void> =>
         ipcRenderer.invoke("model:search-mark", text, fileId, kind),
     modelSearchClear: (text: string): Promise<void> => ipcRenderer.invoke("model:search-clear", text),
-    modelLearn: (): Promise<SkillsState> => ipcRenderer.invoke("model:learn"),
+    modelLearn: (force?: boolean): Promise<SkillsState> => ipcRenderer.invoke("model:learn", force),
     onModelSkills: (callback: (s: SkillsState) => void) => {
         const handler = (_: unknown, s: SkillsState) => callback(s);
         return listen("model:skills", handler);

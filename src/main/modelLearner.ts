@@ -60,6 +60,8 @@ export interface TagSkill {
     auc: number | null;
     /** An older result, being checked again (main/model.ts). */
     updating?: boolean;
+    /** Answers changed since this result (not enough to check again yet). */
+    newSince?: number;
 }
 
 /** A file's frames (in time order) and their times; a yes's moment. */
@@ -307,7 +309,7 @@ const best = (m: Learned, frames: Float32Array[]): number => {
 };
 
 /** Yes files lend their most tag-like frame (near their moment, if they
- *  have one); no files all of theirs. With a description (`prior`, its
+ *  have one); no files theirs too. With a description (`prior`, its
  *  text embedding), learning is pulled toward it, less as answers grow. */
 function learn(yes: Bag[], no: Float32Array[][], prior?: Float32Array): Learned {
     const negs = no.flat();
@@ -325,7 +327,18 @@ function learn(yes: Bag[], no: Float32Array[][], prior?: Float32Array): Learned 
     }
     const pull = prior ? priorPull(prior, yes, negs, Math.min(yes.length, no.length)) : undefined;
     let m: Learned = { w, b: 0 };
-    const top = (fs: Float32Array[]) => fs.reduce((a, f) => (dot(m.w, f) > dot(m.w, a) ? f : a), fs[0]);
+    const top = (fs: Float32Array[]) => {
+        let best = fs[0];
+        let s = -Infinity;
+        for (const f of fs) {
+            const d = dot(m.w, f);
+            if (d > s) {
+                s = d;
+                best = f;
+            }
+        }
+        return best;
+    };
     for (let round = 0; round < 3; round++) {
         const first = round === 0;
         const picks = yes.map((bag) => {
@@ -338,7 +351,11 @@ function learn(yes: Bag[], no: Float32Array[][], prior?: Float32Array): Learned 
             if (!first && dot(m.w, here) + m.b < 0 && dot(m.w, best) + m.b > 0) return best;
             return here;
         });
-        m = logistic(picks, negs, pull);
+        // Each no file lends its most tag-like frame (the close call that
+        // teaches something), as yes files do: a file counts as a yes by its
+        // best frame, so a no file must keep even its best frame below the
+        // line. (All 30 frames each made checking ~30x slower for little.)
+        m = logistic(picks, no.map(top), pull);
     }
     return m;
 }

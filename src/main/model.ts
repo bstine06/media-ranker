@@ -179,6 +179,15 @@ function openIndex(r: string): void {
                 vec     BLOB    NOT NULL
             );
             CREATE INDEX IF NOT EXISTS frames_file ON frames(file_id);
+            CREATE TABLE IF NOT EXISTS skills (
+                tag_id      INTEGER PRIMARY KEY,
+                model       TEXT    NOT NULL,
+                key         TEXT    NOT NULL,
+                description TEXT,
+                yes         INTEGER NOT NULL,
+                no          INTEGER NOT NULL,
+                result      TEXT    NOT NULL
+            );
         `);
         index = db;
     } catch (err) {
@@ -501,6 +510,7 @@ export function modelOpenLibrary(r: string): void {
     stopSearch();
     learner?.kill();
     skillCache = new Map();
+    skillRoot = null;
     skills = { list: [], done: true, checking: null };
     // Another library's duplicates aren't this one's.
     const d = dupProcess;
@@ -593,6 +603,7 @@ async function removeModel(): Promise<void> {
     stopSearch();
     learner?.kill();
     skillCache = new Map();
+    skillRoot = null;
     skills = { list: [], done: true, checking: null };
     stopWorker();
     installed = false;
@@ -614,10 +625,18 @@ async function removeModel(): Promise<void> {
 
 // ── Learning: what each tag looks like, and whether the model can see it ──
 //
-// Only an assessment (the Model's features never wait for it). Kept per tag,
-// keyed by that tag's own read answers, moments and description: a change
-// re-checks just the tags it touches; their old rows stay, marked updating.
-// Tags with full coverage off (on the tag or its category) are left out.
+// Only an assessment (the Model's features never wait for it). Kept per tag
+// in the library's embeddings file (a restart costs nothing). A tag is
+// checked again only after a real change: its description, or enough new
+// answers (RECHECK_MIN, or RECHECK_SHARE more); until then its row says how
+// many are new. "Check again" re-checks every tag with any change. A row
+// being re-checked stays, marked updating. Tags with full coverage off (on
+// the tag or its category) are left out.
+
+const RECHECK_MIN = 10;
+const RECHECK_SHARE = 0.2;
+
+type SkillEntry = { key: string; description: string | null; yes: number; no: number; result: TagSkill };
 
 export interface SkillsState {
     list: TagSkill[];
@@ -626,7 +645,7 @@ export interface SkillsState {
     checking: { done: number; total: number; tagId: number | null } | null;
 }
 
-let skillCache = new Map<number, { key: string; result: TagSkill }>();
+let skillCache = new Map<number, SkillEntry>();
 let skillRoot: string | null = null;
 let skills: SkillsState = { list: [], done: true, checking: null };
 let learner: UtilityProcess | null = null;
@@ -635,12 +654,32 @@ let learning: Map<number, string> | null = null;
 
 const sendSkills = () => BrowserWindow.getAllWindows()[0]?.webContents.send("model:skills", skills);
 
-function learnTags(): SkillsState {
+function learnTags(force = false): SkillsState {
     if (!installed || !root || !index) return { list: [], done: true, checking: null };
     if (skillRoot !== root) {
         learner?.kill();
         skillCache = new Map();
         skillRoot = root;
+        try {
+            for (const r of index.prepare(`SELECT * FROM skills WHERE model = ?`).all(MODEL_ID) as {
+                tag_id: number;
+                key: string;
+                description: string | null;
+                yes: number;
+                no: number;
+                result: string;
+            }[]) {
+                skillCache.set(r.tag_id, {
+                    key: r.key,
+                    description: r.description,
+                    yes: r.yes,
+                    no: r.no,
+                    result: JSON.parse(r.result),
+                });
+            }
+        } catch (err) {
+            console.error("Model: saved results:", err);
+        }
     }
     const read = new Set(
         (index.prepare(`SELECT file_id FROM items WHERE model = ? AND error IS NULL AND frames > 0`).all(MODEL_ID) as {
@@ -664,18 +703,34 @@ function learnTags(): SkillsState {
             const no = t.no.filter((id) => read.has(id));
             const moments = getTagMoments(t.tagId);
             const description = tagInfo.get(t.tagId)?.description ?? undefined;
-            const key = createHash("sha1")
-                .update(JSON.stringify([yes, no, moments, description ? textKey(description) : null]))
-                .digest("hex");
-            return { id: t.tagId, yes, no, moments, description, key };
+            const descKey = description ? textKey(description) : null;
+            const key = createHash("sha1").update(JSON.stringify([yes, no, moments, descKey])).digest("hex");
+            return { id: t.tagId, yes, no, moments, description, descKey, key };
         });
-    const stale = tags.filter((t) => skillCache.get(t.id)?.key !== t.key);
-    // Rows: fresh results, old ones marked updating, nothing for new tags yet.
+    // How many answers changed since a tag's last check (by count).
+    const changed = (t: (typeof tags)[number], c: SkillEntry) =>
+        Math.abs(t.yes.length - c.yes) + Math.abs(t.no.length - c.no);
+    const needsCheck = (t: (typeof tags)[number]) => {
+        const c = skillCache.get(t.id);
+        if (!c) return true;
+        if (c.key === t.key) return false;
+        if (force || c.description !== t.descKey) return true;
+        const n = changed(t, c);
+        // Too few answers last time: any change might settle it.
+        if (c.result.auc == null) return n > 0;
+        return n >= Math.max(RECHECK_MIN, RECHECK_SHARE * (c.yes + c.no));
+    };
+    const stale = tags.filter(needsCheck);
+    const staleIds = new Set(stale.map((t) => t.id));
+    // Rows: results (with new answers since, if any), old ones being checked
+    // marked updating, nothing for new tags yet.
     const list = (): TagSkill[] =>
         tags.flatMap((t) => {
             const c = skillCache.get(t.id);
             if (!c) return [];
-            return [c.key === t.key ? c.result : { ...c.result, updating: true }];
+            if (c.key === t.key) return [c.result];
+            if (staleIds.has(t.id) && learning?.has(t.id)) return [{ ...c.result, updating: true }];
+            return [{ ...c.result, newSince: changed(t, c) || undefined }];
         });
     // Already checking exactly these: carry on.
     if (
@@ -695,6 +750,7 @@ function learnTags(): SkillsState {
         return skills;
     }
     const mine = new Map(stale.map((t) => [t.id, t.key]));
+    const byId = new Map(stale.map((t) => [t.id, t]));
     learning = mine;
     skills = { list: list(), done: false, checking: { done: 0, total: stale.length, tagId: stale[0].id } };
     const p = utilityProcess.fork(path.join(__dirname, "modelLearner.js"), [], {
@@ -735,7 +791,21 @@ function learnTags(): SkillsState {
             sendSkills();
         } else if (msg.type === "tag" && msg.result) {
             const key = mine.get(msg.result.id);
-            if (key) skillCache.set(msg.result.id, { key, result: msg.result });
+            const t = byId.get(msg.result.id);
+            if (key && t) {
+                const entry = { key, description: t.descKey, yes: t.yes.length, no: t.no.length, result: msg.result };
+                skillCache.set(msg.result.id, entry);
+                try {
+                    index
+                        ?.prepare(
+                            `INSERT OR REPLACE INTO skills (tag_id, model, key, description, yes, no, result)
+                             VALUES (?, ?, ?, ?, ?, ?, ?)`,
+                        )
+                        .run(t.id, MODEL_ID, key, t.descKey, entry.yes, entry.no, JSON.stringify(msg.result));
+                } catch {
+                    /* kept for the session */
+                }
+            }
             checked++;
             skills = { ...skills, list: list(), checking: { done: checked, total: stale.length, tagId: null } };
             sendSkills();
@@ -1066,6 +1136,7 @@ async function rebuildIndex(): Promise<void> {
     stopSearch();
     learner?.kill();
     skillCache = new Map();
+    skillRoot = null;
     skills = { list: [], done: true, checking: null };
     closeIndex();
     for (const ext of ["", "-wal", "-shm"]) await unlink(path.join(root, MODEL_INDEX_NAME + ext)).catch(() => {});
@@ -1107,7 +1178,7 @@ export function initModel(): void {
     }, 20_000);
 
     ipcMain.handle("model:status", () => getModelStatus());
-    ipcMain.handle("model:learn", () => learnTags());
+    ipcMain.handle("model:learn", (_e, force?: boolean) => learnTags(!!force));
     ipcMain.handle("model:search", (_e, text: string, candidates: number[]) => searchFiles(text, candidates));
     ipcMain.handle("model:search-marks", (_e, text: string) => getSearchMarks(text));
     ipcMain.handle("model:search-mark", (_e, text: string, fileId: number, kind: "yes" | "no" | null) =>

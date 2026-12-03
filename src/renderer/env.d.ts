@@ -435,7 +435,7 @@ declare global {
             modelFindDuplicates: () => Promise<import("./src/shared/types/types").DuplicateState>;
             modelStopDuplicates: () => Promise<void>;
             onModelDuplicates: (callback: (s: import("./src/shared/types/types").DuplicateState) => void) => () => void;
-            modelLearn: () => Promise<import("./src/shared/types/types").SkillsState>;
+            modelLearn: (force?: boolean) => Promise<import("./src/shared/types/types").SkillsState>;
             onModelSkills: (
                 callback: (s: import("./src/shared/types/types").SkillsState) => void,
             ) => () => void;

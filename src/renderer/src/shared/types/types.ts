@@ -418,6 +418,8 @@ export interface TagSkill {
     auc: number | null;
     /** An older result, being checked again. */
     updating?: boolean;
+    /** Answers changed since this result (not enough to check again yet). */
+    newSince?: number;
 }
 
 /** "What it can see": rows, and progress while checking. */
