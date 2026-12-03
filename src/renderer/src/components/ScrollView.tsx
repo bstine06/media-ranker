@@ -86,7 +86,9 @@ export default function ScrollView({
     onFolderClick: (folderName: string | null) => void;
     onFileClick: (file: DbFile) => void;
     onClose?: () => void;
-    progress?: { index: number; total: number };
+    /** Place in the list. `sure`: in search results, how many at the top
+     *  are likely matches (the rest are guesses). */
+    progress?: { index: number; total: number; sure?: number };
     onFileChange?: (file: DbFile) => void;
     /** Pin the current file in Compare. */
     onPin?: (file: DbFile) => void;
@@ -317,6 +319,31 @@ export default function ScrollView({
         return () => window.removeEventListener("keydown", onKey, true);
     }, [active, searchRefine, editing]);
 
+    // Search results: a note on crossing the line between likely matches
+    // and guesses (stepping with Q / E).
+    const zone = progress?.sure == null ? null : progress.index <= progress.sure ? "sure" : "guess";
+    const lastZone = useRef<{ zone: string | null; sure?: number }>({ zone: null });
+    const [zoneNote, setZoneNote] = useState<{ text: string; n: number } | null>(null);
+    useEffect(() => {
+        const last = lastZone.current;
+        lastZone.current = { zone, sure: progress?.sure };
+        if (!zone || !last.zone || last.zone === zone || last.sure !== progress?.sure) return;
+        const n = progress!.sure!;
+        setZoneNote((m) => ({
+            text:
+                zone === "guess"
+                    ? `Guesses from here: past the ${n} likely match${n === 1 ? "" : "es"}`
+                    : "Back in the likely matches",
+            n: (m?.n ?? 0) + 1,
+        }));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [zone]);
+    useEffect(() => {
+        if (!zoneNote) return;
+        const t = setTimeout(() => setZoneNote(null), 2500);
+        return () => clearTimeout(t);
+    }, [zoneNote]);
+
     // R: rotate the file on screen left. K: pin it in Compare.
     // (The rest of the keys: lib/keys.ts.)
     useEffect(() => {
@@ -396,6 +423,19 @@ export default function ScrollView({
                     style={{ right: `${sidebarWidth}px` }}
                 >
                     {progress.index} / {progress.total}
+                    {zone && (
+                        <span className={zone === "sure" ? "text-emerald-300" : "text-amber-300"}>
+                            {zone === "sure" ? " · likely match" : " · guess"}
+                        </span>
+                    )}
+                </div>
+            )}
+            {zoneNote && (
+                <div
+                    key={zoneNote.n}
+                    className="pointer-events-none absolute left-1/2 top-12 -translate-x-1/2 rounded-full border border-neutral-700 bg-neutral-900/95 px-4 py-1 text-xs text-neutral-200 shadow-lg"
+                >
+                    {zoneNote.text}
                 </div>
             )}
         </div>

@@ -1188,6 +1188,10 @@ export default function BrowseView({
                 progress={{
                     index: browseScrollIndex + 1,
                     total: sortedFiles.length,
+                    sure:
+                        !similar && search && !search.error
+                            ? Math.min(search.sure, sortedFiles.length)
+                            : undefined,
                 }}
             />
         );

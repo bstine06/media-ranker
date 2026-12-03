@@ -344,3 +344,9 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] First search: a pause (encoder); marks after that re-sort in well
     under a second, no fans
 [ ] Idle 3+ minutes, search again: one pause again (process closed)
+   Likely matches in the file view
+[ ] Opened from search results: the counter reads "13 / 200 · likely match"
+    (green) or "· guess" (amber)
+[ ] Q / E across the line: "Guesses from here: past the 12 likely matches";
+    back across: "Back in the likely matches"; it fades after ~2 s
+[ ] No clear matches: every file "· guess", no note. Outside search: no tag
