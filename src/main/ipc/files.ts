@@ -31,6 +31,7 @@ import { beginStep, holdingPath, record } from "../undo";
 import { getFilesByIds } from "../pass";
 import { picksChanged } from "../scores";
 import { filesLabel, library, plural } from "./context";
+import { findSidecars, moveSidecars } from "../sidecars";
 
 // Files: reading, thumbnails, playable copies, turning, cropping,
 // baking, replacing, deleting, missing files, dragging out.
@@ -211,11 +212,16 @@ export function registerFilesHandlers(): void {
         const root = library.rootPath;
         const step = beginStep(`Deleted ${filesLabel(fileIds)}`);
         const failed: string[] = [];
+        const leaving = new Set(
+            fileIds.map((id) => getFileById(id)).flatMap((f) => (f ? [path.join(root, f.path)] : [])),
+        );
         for (const fileId of fileIds) {
             const file = getFileById(fileId);
             if (!file) continue;
             try {
                 const absolutePath = path.join(root, file.path);
+                // Its sidecars go too (into the holding folder, back on undo).
+                const cars = await findSidecars(absolutePath, leaving);
                 const held = await holdingPath(file.filename);
                 ignoredPaths.add(absolutePath);
                 try {
@@ -224,6 +230,7 @@ export function registerFilesHandlers(): void {
                     setTimeout(() => ignoredPaths.delete(absolutePath), 1500);
                 }
                 step.disk({ kind: "move", from: absolutePath, to: held, fileId });
+                await moveSidecars(cars, (car) => holdingPath(path.basename(car.path)), step);
                 step.db(() => markFileMissingById(fileId));
                 win?.webContents.send("media:removed", { relativePath: file.path });
             } catch (error) {

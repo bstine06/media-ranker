@@ -87,6 +87,9 @@ type MoveOp = {
     /** A whole collection folder: renamed (fromRel → toRel), or deleted
      *  (into the holding folder; `fileIds` are files that went with it). */
     folder?: { fromRel: string; toRel: string; mode: "rename" | "delete"; fileIds: number[] };
+    /** A sidecar following its file (see sidecars.ts): moved back and forth
+     *  quietly, nothing to index or tell the views. */
+    sidecar?: boolean;
 };
 /** A file's content replaced (bake, replace): `held` is the other version. */
 type SwapOp = { kind: "swap"; fileId: number; held: string };
@@ -624,6 +627,11 @@ async function runDisk(op: DiskOp, direction: "undo" | "redo"): Promise<() => vo
         throw new UndoBlocked(`The folder ${name} was in no longer exists.`);
     }
 
+    if (op.sidecar) {
+        ignore([src, dest]);
+        await fs.rename(src, dest);
+        return () => {};
+    }
     const srcIn = insideLibrary(src);
     const destIn = insideLibrary(dest);
     // A file from outside the library (dropped in): the watcher indexes or

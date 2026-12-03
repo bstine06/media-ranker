@@ -30,6 +30,7 @@ import { existsSync } from "fs";
 import { ignoredPaths } from "../watcher";
 import fs from "fs/promises";
 import { type Step, beginStep, holdingPath, record } from "../undo";
+import { findSidecars, moveSidecars, sidecarDest } from "../sidecars";
 import {
     fileLabel,
     folderLabel,
@@ -229,6 +230,7 @@ export function registerFoldersHandlers(): void {
             };
 
             const exportsDir = path.join(root, EXPORTS_DIR) + path.sep;
+            const leaving = new Set(absPaths);
             for (const src of absPaths) {
                 // Exports stay apart from the library (dragged out of the
                 // app only).
@@ -238,6 +240,8 @@ export function registerFoldersHandlers(): void {
                 }
                 try {
                     if (path.dirname(src) === targetDir) continue; // already there
+                    // Its sidecars, found before it moves (they follow it).
+                    const cars = await findSidecars(src, leaving);
 
                     const rel = path.relative(root, src);
                     const insideLibrary =
@@ -263,14 +267,14 @@ export function registerFoldersHandlers(): void {
                             throw err;
                         }
                         // Undoable only within one volume (a plain rename back).
-                        if (insideLibrary) s.disk({ kind: "move", from: src, to: dest });
-                        else {
-                            const sameVolume = await fs.stat(path.dirname(src)).then(
+                        const undoable =
+                            insideLibrary ||
+                            (await fs.stat(path.dirname(src)).then(
                                 async (a) => a.dev === (await fs.stat(targetDir)).dev,
                                 () => false,
-                            );
-                            if (sameVolume) s.disk({ kind: "move", from: src, to: dest });
-                        }
+                            ));
+                        if (undoable) s.disk({ kind: "move", from: src, to: dest });
+                        await moveSidecars(cars, (car) => sidecarDest(car, dest), s, moveAcrossVolumes, undoable);
                         moved++;
                         continue;
                     }
@@ -293,6 +297,7 @@ export function registerFoldersHandlers(): void {
                         ? upsertFolder(targetFolder, path.basename(targetFolder))
                         : null;
                     s.disk({ kind: "move", from: src, to: dest, fileId: record.id });
+                    await moveSidecars(cars, (car) => sidecarDest(car, dest), s);
                     s.db(() =>
                         moveFileRecord(record.id, newRel, filename, folder?.id ?? null, enforceNoes),
                     );
