@@ -5,12 +5,14 @@
   "main": "out/main/index.js",
   "scripts": {
     "dev": "electron-vite dev",
+    "prebuild": "npm test",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
-    "typecheck": "tsc --noEmit -p tsconfig.main.json && tsc --noEmit -p tsconfig.renderer.json",
+    "typecheck": "tsc --noEmit -p tsconfig.main.json && tsc --noEmit -p tsconfig.renderer.json && tsc --noEmit -p tsconfig.test.json",
     "dist": "electron-builder",
     "postinstall": "electron-builder install-app-deps",
-    "rebuild": "electron-builder install-app-deps"
+    "rebuild": "electron-builder install-app-deps",
+    "test": "node scripts/test.mjs"
   },
   "dependencies": {
     "better-sqlite3": "^9.4.3",
@@ -39,7 +41,8 @@
     "react-dom": "^18.3.1",
     "tailwindcss": "^3.4.3",
     "typescript": "^5.4.5",
-    "vite": "^5.2.10"
+    "vite": "^5.2.10",
+    "vitest": "^3.2.7"
   },
   "build": {
     "appId": "com.yourname.media-ranker",
