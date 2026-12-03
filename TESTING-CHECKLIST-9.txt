@@ -310,3 +310,37 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] Start / end cards and the strip show no model wording
 [ ] Browse search still works, videos start at the match (amber mark)
 [ ] Model view's green line no longer mentions model rounds
+
+
+── 22. SEARCH: REFINE + LIKELY MATCHES ─────────────────────────────────
+   Likely matches
+[ ] A search with clear hits ("a dog"): a line after them, "N likely
+    matches above · guesses below"; grid and rows both
+[ ] Nonsense words: line at the top, "No clear matches · these are
+    guesses, best first"
+[ ] Tile size changes, selecting, clicking around the line: indexes right
+   Marks
+[ ] Right-click a result: "Not this, for "…"" and "More like this";
+    a marked one shows ✓ and clicking takes it off
+[ ] Not this: the file leaves the results at once; the rest re-sort
+[ ] More like this: green "+" on the tile; similar files move up
+[ ] "Refined · 2 not this · 1 more like this" at the end of the row; click:
+    list with thumbnails, ✕ takes one off (a "not this" file comes back),
+    Clear all
+[ ] Change the words: no Refined (new words); back to the old words: the
+    marks are back. "Red" and "red " share marks
+[ ] Quit and reopen, same words: marks still there; another library: its own
+[ ] A marked file deleted: its mark is gone from the list
+   File view (opened from search results)
+[ ] N: red box "Not a result for "…"?"; N again: the file leaves, the view
+    moves to the next result
+[ ] Y: green box; Y again: marked, stays on screen
+[ ] N's box then Y switches to Y's (and back); Esc cancels, the file view
+    stays open
+[ ] Y on a file already marked: "Already marked…", Y again takes it off
+[ ] N / Y do nothing outside search results, while typing in the tag
+    pointer, or in Edit mode
+   Speed
+[ ] First search: a pause (encoder); marks after that re-sort in well
+    under a second, no fans
+[ ] Idle 3+ minutes, search again: one pause again (process closed)
