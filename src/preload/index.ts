@@ -311,6 +311,12 @@ const api = {
         return listen("folder:renamed", handler);
     },
 
+    subfolderReports: (): Promise<unknown[]> => ipcRenderer.invoke("subfolders:reports"),
+    keepSubfolders: (folder: string, keep: boolean): Promise<void> =>
+        ipcRenderer.invoke("subfolders:keep", folder, keep),
+    flattenCollection: (folder: string, tags: Record<string, string | null>): Promise<unknown> =>
+        ipcRenderer.invoke("subfolders:flatten", folder, tags),
+
     folderDeletePreview: (
         folderRelPath: string,
     ): Promise<{

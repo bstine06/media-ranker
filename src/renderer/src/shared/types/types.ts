@@ -424,3 +424,25 @@ export interface DuplicateState {
     lengths: Record<number, number>;
     error?: string;
 }
+
+/** A collection with files in subfolders, and what flattening it would do
+ *  (main/flatten.ts). */
+export interface SubfolderReport {
+    folder: string;
+    files: number;
+    /** Subfolder names (the same name anywhere is one row): the tag each
+     *  would make (`key`), as written on disk, files in it, and whether it's
+     *  a name that says nothing (unticked to start with). */
+    names: { key: string; name: string; files: number; vague: boolean }[];
+    /** Files that would get a new name moving up. */
+    renames: number;
+    /** Its subfolders were kept when asked (not asked again). */
+    kept: boolean;
+}
+
+export interface FlattenResult {
+    moved: number;
+    renamed: number;
+    tagged: number;
+    errors: string[];
+}

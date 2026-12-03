@@ -628,6 +628,15 @@ export default function ScrollView({
                             {unsorted ? "Unsorted" : currentFile.path.split("/")[0]}
                         </span>
                     </div>
+                    {currentFile.path.split("/").length > 2 && (
+                        // In a subfolder on disk (collections are flat here).
+                        <span
+                            className="truncate px-3 text-[11px] text-neutral-500"
+                            title={currentFile.path}
+                        >
+                            in {currentFile.path.split("/").slice(0, -1).join("/")}
+                        </span>
+                    )}
                     <span
                         className="cursor-pointer text-neutral-200 font-medium break-all"
                         title={currentFile.filename}

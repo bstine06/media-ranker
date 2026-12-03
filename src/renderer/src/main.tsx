@@ -15,12 +15,14 @@ import { PassProvider } from "./contexts/PassContext";
 import { PendingChangeProvider } from "./contexts/PendingChangeContext";
 import { MediaLayerProvider } from "./media/MediaLayer";
 import { ExportsProvider } from "./contexts/ExportsContext";
+import { SubfolderProvider } from "./contexts/SubfolderContext";
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
         <FolderProvider>
             <TagsProvider>
                 <SettingsProvider>
+                <SubfolderProvider>
                     <StatusProvider>
                         <DragProvider>
                                 <PinProvider>
@@ -42,6 +44,7 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
                                 </PinProvider>
                         </DragProvider>
                     </StatusProvider>
+                </SubfolderProvider>
                 </SettingsProvider>
             </TagsProvider>
         </FolderProvider>

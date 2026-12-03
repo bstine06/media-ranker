@@ -704,4 +704,13 @@ function runMigrations(db: Database.Database): void {
             `);
         })();
     }
+
+    // Migration 16: a collection whose subfolders were kept when the app
+    // offered to flatten them (it doesn't ask again; see flatten.ts).
+    const folderCols = new Set(
+        (db.prepare(`PRAGMA table_info(folders)`).all() as { name: string }[]).map((c) => c.name),
+    );
+    if (!folderCols.has("keep_subfolders")) {
+        db.exec(`ALTER TABLE folders ADD COLUMN keep_subfolders INTEGER NOT NULL DEFAULT 0`);
+    }
 }

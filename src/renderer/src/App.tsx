@@ -1,3 +1,4 @@
+import { FlattenPrompt } from "./components/FlattenDialog";
 import { useEffect, useState, useCallback } from "react";
 import type { DbFile, FolderNode, View } from "./shared/types/types";
 import BrowseView from "./browse/components/BrowseView";
@@ -360,6 +361,7 @@ export default function App(): JSX.Element {
             <CursorPointer />
             <HeartStamps />
             <UndoToast />
+            <FlattenPrompt />
         </div>
     );
 }

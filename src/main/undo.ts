@@ -98,7 +98,9 @@ type SwapOp = { kind: "swap"; fileId: number; held: string };
 type ReformatOp = { kind: "reformat"; fileId: number; held: string; oldAbs: string; newAbs: string };
 /** A new, empty collection folder. */
 type MkdirOp = { kind: "mkdir"; path: string; relPath: string };
-type DiskOp = MoveOp | SwapOp | ReformatOp | MkdirOp;
+/** An emptied subfolder removed (flattening): undo makes it again. */
+type RmdirOp = { kind: "rmdir"; path: string };
+type DiskOp = MoveOp | SwapOp | ReformatOp | MkdirOp | RmdirOp;
 
 interface Entry {
     id: number;
@@ -524,6 +526,19 @@ async function listFiles(dir: string): Promise<string[]> {
 /** Moves one op's file(s) back (undo) or forward again (redo). Returns
  *  what to tell the renderer once the database matches. */
 async function runDisk(op: DiskOp, direction: "undo" | "redo"): Promise<() => void | Promise<void>> {
+    if (op.kind === "rmdir") {
+        if (direction === "undo") {
+            await fs.mkdir(op.path, { recursive: true });
+            return () => {};
+        }
+        // Again only while it's empty (bar Finder's .DS_Store).
+        const names = (await fs.readdir(op.path).catch(() => null)) ?? [];
+        if (names.every((n) => n === ".DS_Store")) {
+            await fs.rm(path.join(op.path, ".DS_Store"), { force: true });
+            await fs.rmdir(op.path).catch(() => {});
+        }
+        return () => {};
+    }
     if (op.kind === "mkdir") {
         if (direction === "undo") {
             // Only while it's still empty (bar Finder's .DS_Store).

@@ -1,4 +1,4 @@
-import { DbFile, DbTag, DbFolder, DbTagCategory, PickOptions, PoolFilter, FilterNode, Feed, FeedHistoryEntry, TagUsage, TagCoverageRaw, TagImplication, TagImplicationPreview, FileNo, FolderNoPreview, FolderTagPreview, BatchTagResult, FolderRuleResult, HistoryItem, HistoryApplied, DbExport, ExportJob } from "./src/shared/types/types";
+import { DbFile, DbTag, DbFolder, DbTagCategory, PickOptions, PoolFilter, FilterNode, Feed, FeedHistoryEntry, TagUsage, TagCoverageRaw, TagImplication, TagImplicationPreview, FileNo, FolderNoPreview, FolderTagPreview, BatchTagResult, FolderRuleResult, HistoryItem, HistoryApplied, DbExport, ExportJob, SubfolderReport, FlattenResult } from "./src/shared/types/types";
 
 export {};
 
@@ -23,6 +23,13 @@ declare global {
             onProcessMessageSent: (
                 callback: (data: { message: string, progress?: [number, number] }) => void,
             ) => () => void;
+            /** Collections with files in subfolders (main/flatten.ts). */
+            subfolderReports: () => Promise<SubfolderReport[]>;
+            /** Keep a collection's subfolders (not asked again), or forget that. */
+            keepSubfolders: (folder: string, keep: boolean) => Promise<void>;
+            /** Flatten a collection: files up into it, subfolder names to the
+             *  tags given (key → tag name; null: none). One undo step. */
+            flattenCollection: (folder: string, tags: Record<string, string | null>) => Promise<FlattenResult>;
             /** What deleting a folder would affect (for the confirm). */
             folderDeletePreview: (folderRelPath: string) => Promise<{
                 files: number;

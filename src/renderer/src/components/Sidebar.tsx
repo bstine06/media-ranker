@@ -1,3 +1,4 @@
+import { useSubfolders } from "@renderer/contexts/SubfolderContext";
 import { useEffect, useRef, useState } from "react";
 import { useHistoryVersion } from "@renderer/hooks/useHistoryVersion";
 import { createPortal } from "react-dom";
@@ -154,6 +155,9 @@ function FolderItem({
     onDropFiles: (absPaths: string[]) => void;
 }): JSX.Element {
     const { isDropTarget, dropHandlers } = useFileDropTarget(onDropFiles);
+    // Files in subfolders: a quiet marker that opens Flatten.
+    const { reports, openFor } = useSubfolders();
+    const subfolders = reports.get(node.relativePath);
 
     const [profileImageHash, setProfileImageHash] = useState<string | null>();
     const historyVersion = useHistoryVersion();
@@ -204,6 +208,18 @@ function FolderItem({
                 )}
                 <span className="truncate">{node.name}</span>
             </button>
+            {subfolders && (
+                <button
+                    onClick={() => openFor(node.relativePath)}
+                    title={`Has files in subfolders (${subfolders.files}) · Flatten…`}
+                    className="shrink-0 rounded p-0.5 text-neutral-600 hover:bg-neutral-700 hover:text-neutral-200"
+                >
+                    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.5} className="h-3.5 w-3.5">
+                        <path d="M3 6.5h4l1.5 1.5H17v7.5H3z" strokeLinejoin="round" />
+                        <path d="M6 11h8M8 13.5h6" strokeLinecap="round" />
+                    </svg>
+                </button>
+            )}
         </div>
     );
 }

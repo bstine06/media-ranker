@@ -1,5 +1,6 @@
 // ─── MetadataView ─────────────────────────────────────────────────────────────
 
+import { useSubfolders } from "@renderer/contexts/SubfolderContext";
 import { DbFile, DbTag } from "@renderer/shared/types/types";
 import { RichText } from "@renderer/components/InlineRefs";
 import { URL_RE } from "../types/browserTypes";
@@ -45,6 +46,9 @@ export default function MetadataView({
         newName: string,
     ) => void;
 }): JSX.Element {
+    // Files in subfolders: Flatten here too (as on the sidebar marker).
+    const { reports, openFor } = useSubfolders();
+    const subfolders = reports.get(folderName);
     const [draftFields, setDraftFields] = useState<FieldEntry[]>([]);
 
     useEffect(() => {
@@ -282,6 +286,15 @@ export default function MetadataView({
                                 >
                                     Edit
                                 </button>
+                                {subfolders && (
+                                    <button
+                                        onClick={() => openFor(folderName)}
+                                        title={`${subfolders.files} file${subfolders.files === 1 ? "" : "s"} in subfolders`}
+                                        className="text-xs bg-neutral-800 hover:bg-neutral-700 text-neutral-400 hover:text-neutral-200 rounded px-3 py-1 transition-colors"
+                                    >
+                                        Flatten…
+                                    </button>
+                                )}
                                 <button
                                     onClick={() => onDelete()}
                                     className="text-xs text-neutral-600 hover:text-red-300 hover:bg-red-950/40 rounded px-3 py-1 transition-colors"

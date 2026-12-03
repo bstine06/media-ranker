@@ -21,6 +21,7 @@ import { registerPassHandlers } from "./ipc/pass";
 import { registerFeedsHandlers } from "./ipc/feeds";
 import { registerSweepHandlers } from "./ipc/sweep";
 import { registerCompareHandlers } from "./ipc/compare";
+import { registerSubfoldersHandlers } from "./ipc/subfolders";
 
 function registerIpcHandlers(): void {
     initExports(() => library.rootPath);
@@ -36,6 +37,7 @@ function registerIpcHandlers(): void {
     registerFeedsHandlers();
     registerSweepHandlers();
     registerCompareHandlers();
+    registerSubfoldersHandlers();
 }
 
 
