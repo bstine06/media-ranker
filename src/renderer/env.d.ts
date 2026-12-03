@@ -20,7 +20,6 @@ export interface FolderNode {
 declare global {
     interface Window {
         api: {
-            ping: () => Promise<string>;
             onProcessMessageSent: (
                 callback: (data: { message: string, progress?: [number, number] }) => void,
             ) => () => void;
@@ -61,7 +60,6 @@ declare global {
                 ) => void,
             ) => () => void;
             getSubfolders: () => Promise<FolderNode[]>;
-            getAllFiles: () => Promise<import("./types").DbFile[]>;
             getAllActiveFiles: () => Promise<import("./types").DbFile[]>;
             getFilesInFolder: (
                 folderRelPath: string,
@@ -114,15 +112,11 @@ declare global {
             /** Its path; "missing": the file isn't there; null: can't be made. */
             makePlayableCopy: (hash: string, stage: "sound" | "silent") => Promise<string | null>;
             getThumbnailPath: (hash: string) => Promise<string | null>;
-            /** Rotation setting of the file with this content (0 if none). */
-            fileRotationByHash: (hash: string) => Promise<number>;
             getTags: (fileId: number) => Promise<DbTag[]>;
             addTag: (fileId: number, tag: string) => Promise<DbTag[]>;
             removeTag: (fileId: number, tag: string) => Promise<DbTag[]>;
             /** Tags often on the same files as this one, best first. */
             getRelatedTags: (tagId: number) => Promise<{ id: number; n: number }[]>;
-            /** Sweep: time each file was on screen with this tag up. */
-            addTagCheckSeconds: (tagId: number, entries: { fileId: number; seconds: number }[]) => Promise<void>;
             /** Sweep pass: the files a pass goes through for a tag
              *  (unordered). needs-firm leaves out yes, hard no, pass no; recheck
              *  leaves out what a rule decides. */
@@ -176,8 +170,6 @@ declare global {
             loadPassRun: () => Promise<string | null>;
             savePassRun: (state: string) => Promise<void>;
             clearPassRun: () => Promise<void>;
-            /** Active files in a scope. */
-            countScope: (folderPrefixes: string[] | null, filter: FilterNode | null) => Promise<number>;
             /** What per-tag coverage is worked out from (threshold applied
              *  in the renderer), over the library or a scope. */
             getTagCoverage: (
@@ -264,13 +256,6 @@ declare global {
                 filter: FilterNode | null,
                 folderPrefixes: string[] | null,
             ) => Promise<{ matches: number; total: number; inFolders: number | null }>;
-            getRandomFile: (
-                folderPrefixes: string[] | null,
-                filter: FilterNode | null,
-                excludeIds?: number[],
-                /** Only files without this tag (Sweep). */
-                withoutTagId?: number | null,
-            ) => Promise<import("./types").DbFile | null>;
             /** Sweep's next file: little-seen files first, settled ones
              *  rarely; `plain` (overlay hidden): any at random. */
             getSweepFile: (

@@ -5,9 +5,6 @@ import { statSync, existsSync } from "fs";
 import { BrowserWindow } from "electron";
 import {
     upsertFile,
-    getFileByPath,
-    getFileByHash,
-    deleteFileByPath,
     getFilesByPathPrefix,
     renameFolderPaths,
     markFileMissing,
@@ -572,14 +569,6 @@ export function watchFolder(rootPath: string, _win: BrowserWindow): void {
     watcher.on("error", (err) => console.error("Watcher error:", err));
 
     watchers.set(rootPath, watcher);
-}
-
-export async function unwatchFolder(rootPath: string): Promise<void> {
-    const w = watchers.get(rootPath);
-    if (w) {
-        await w.close();
-        watchers.delete(rootPath);
-    }
 }
 
 export async function unwatchAll(): Promise<void> {

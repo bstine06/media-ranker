@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync } from "fs";
-import { initDb, closeDb, getDb, addTagToFile, getTagsForFile } from "../src/main/db";
+import { initDb, closeDb, getDb, addTagToFile, getTagsForFile, upsertTagCategory } from "../src/main/db";
+import { recordPick } from "../src/main/elo";
 import { newLibrary, addFile, tag } from "./helpers";
 
 // Opening a library made by an older version upgrades it, backed up first,
@@ -8,6 +9,18 @@ import { newLibrary, addFile, tag } from "./helpers";
 
 const version = () => getDb().pragma("user_version", { simple: true }) as number;
 const backups = (dir: string) => readdirSync(dir).filter((n) => n.includes(".pre-migration."));
+
+/** Puts back the columns version 4 dropped, as an older library has them. */
+function addOldColumns() {
+    getDb().exec(`
+        ALTER TABLE tag_checks ADD COLUMN seconds REAL NOT NULL DEFAULT 0;
+        ALTER TABLE tag_categories ADD COLUMN quick_tags INTEGER NOT NULL DEFAULT 1;
+        ALTER TABLE comparisons ADD COLUMN domain_path TEXT NOT NULL DEFAULT '';
+        ALTER TABLE comparisons ADD COLUMN winner_score_before REAL;
+        ALTER TABLE comparisons ADD COLUMN loser_score_before REAL;
+    `);
+}
+const columns = (table: string) => (getDb().pragma(`table_info(${table})`) as { name: string }[]).map((c) => c.name);
 
 /** Pretends the library was last opened by an older version, and reopens it. */
 function reopenAs(dir: string, oldVersion: number) {
@@ -19,7 +32,7 @@ function reopenAs(dir: string, oldVersion: number) {
 describe("migrations", () => {
     it("a new library is at the current version", () => {
         newLibrary();
-        expect(version()).toBe(3);
+        expect(version()).toBe(4);
     });
 
     it("an up-to-date library opens without a new backup, data intact", () => {
@@ -37,6 +50,7 @@ describe("migrations", () => {
         const dir = newLibrary();
         const f = addFile("a.jpg");
         const [cat, dog, owl] = [tag("cat"), tag("dog"), tag("owl")];
+        addOldColumns();
         const ins = getDb().prepare(
             `INSERT INTO tag_checks (file_id, tag_id, seconds, rejected, passed) VALUES (?, ?, ?, ?, ?)`,
         );
@@ -46,13 +60,11 @@ describe("migrations", () => {
         const before = backups(dir).length;
         reopenAs(dir, 2);
         expect(backups(dir).length).toBe(before + 1);
-        expect(version()).toBe(3);
-        const left = getDb()
-            .prepare(`SELECT tag_id, seconds, rejected, passed FROM tag_checks ORDER BY tag_id`)
-            .all();
+        expect(version()).toBe(4);
+        const left = getDb().prepare(`SELECT tag_id, rejected, passed FROM tag_checks ORDER BY tag_id`).all();
         expect(left).toEqual([
-            { tag_id: dog, seconds: 0, rejected: 1, passed: 0 },
-            { tag_id: owl, seconds: 0, rejected: 0, passed: 1 },
+            { tag_id: dog, rejected: 1, passed: 0 },
+            { tag_id: owl, rejected: 0, passed: 1 },
         ]);
     });
 
@@ -79,5 +91,45 @@ describe("migrations", () => {
         closeDb();
         initDb(dir);
         expect(backups(dir).length).toBe(n);
+    });
+
+    it("v4: unused columns dropped, everything else kept, backup made", () => {
+        const dir = newLibrary();
+        const [a, b, c] = [addFile("a.jpg"), addFile("b.jpg"), addFile("c.jpg")];
+        const cat = tag("cat");
+        const cats = upsertTagCategory("Animals", "#fff", "paw").id;
+        recordPick([a.id, b.id]);
+        recordPick([c.id, a.id]);
+        addOldColumns();
+        const db = getDb();
+        db.prepare(`UPDATE comparisons SET domain_path = '/lib', winner_score_before = 1000, loser_score_before = 990`).run();
+        const ins = db.prepare(`INSERT INTO tag_checks (file_id, tag_id, seconds, rejected, passed) VALUES (?, ?, ?, ?, ?)`);
+        ins.run(a.id, cat, 3, 1, 0); // a hard no with old seconds: kept
+        ins.run(b.id, cat, 9, 0, 0); // only seconds: goes
+        const picks = db.prepare(`SELECT id, winner_id, loser_id, outside, weight, timestamp FROM comparisons ORDER BY id`).all();
+        const files = db.prepare(`SELECT * FROM files ORDER BY id`).all();
+        const before = backups(dir).length;
+        reopenAs(dir, 3);
+        expect(version()).toBe(4);
+        expect(backups(dir).length).toBe(before + 1);
+        expect(columns("tag_checks")).not.toContain("seconds");
+        expect(columns("tag_categories")).not.toContain("quick_tags");
+        for (const col of ["domain_path", "winner_score_before", "loser_score_before"]) {
+            expect(columns("comparisons")).not.toContain(col);
+        }
+        expect(getDb().prepare(`SELECT id, winner_id, loser_id, outside, weight, timestamp FROM comparisons ORDER BY id`).all()).toEqual(picks);
+        expect(getDb().prepare(`SELECT * FROM files ORDER BY id`).all()).toEqual(files);
+        expect(getDb().prepare(`SELECT file_id, tag_id, rejected, passed FROM tag_checks`).all()).toEqual([
+            { file_id: a.id, tag_id: cat, rejected: 1, passed: 0 },
+        ]);
+        expect(getDb().prepare(`SELECT name FROM tag_categories WHERE id = ?`).get(cats)).toEqual({ name: "Animals" });
+    });
+
+    it("v4 on a library that never had those columns is fine", () => {
+        const dir = newLibrary();
+        reopenAs(dir, 3);
+        expect(version()).toBe(4);
+        recordPick([addFile("a.jpg").id, addFile("b.jpg").id]);
+        expect(getDb().prepare(`SELECT COUNT(*) AS n FROM comparisons`).get()).toEqual({ n: 1 });
     });
 });

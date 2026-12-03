@@ -2,9 +2,7 @@
 //
 // "needs-firm": files without a firm answer for the tag — not tagged (own
 // or inherited), not taken off by hand (rejected), not stepped past in a
-// pass (passed). Files with only Sweep seconds ARE included: a pass firms
-// them up, so a finished pass can't be undone by moving the seconds
-// threshold later. "recheck": those plus files answered by hand (own tag,
+// pass (passed). "recheck": those plus files answered by hand (own tag,
 // own no, pass no): every file whose answer can be changed in a pass, so
 // it skips files a rule decides (the tag from the folder or another tag, a
 // folder no, a no carried through a link). "all" (full audit): every file
@@ -154,16 +152,6 @@ export function unansweredInFolder(folderPath: string, tagId: number): DbFile[] 
         .all(folderPath, tagId, tagId, tagId) as DbFile[];
 }
 
-/** Active files in a scope (the lobby shows it beside the scope). */
-export function countScope(folderPrefixes: string[] | null, filter: FilterNode | null): number {
-    const scope = scopeSql(folderPrefixes, filter);
-    return (
-        getDb().prepare(`SELECT COUNT(*) AS n FROM files f WHERE ${scope.sql}`).get(...scope.params) as {
-            n: number;
-        }
-    ).n;
-}
-
 /** 3 in a pass: stepped past the file untagged, a firm no. Skipped if the
  *  file has the tag after all (yes wins), its folder already rules the tag
  *  out (that no is the folder's), or it's gone. */
@@ -184,8 +172,8 @@ export function setPassNo(fileId: number, tagId: number): void {
         .run(fileId, tagId, fileId, tagId, fileId, tagId, fileId, tagId);
 }
 
-/** 2 in a pass (skip): no pass no for this file. A hard no (rejected) and
- *  Sweep seconds are left alone. */
+/** 2 in a pass (skip): no pass no for this file. A hard no (rejected) is
+ *  left alone. */
 export function clearPassNo(fileId: number, tagId: number): void {
     getDb()
         .prepare(

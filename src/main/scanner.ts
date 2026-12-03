@@ -12,12 +12,8 @@ import { execFile } from "child_process";
 import { promisify } from "util";
 import {
     upsertFile,
-    getFileByPath,
     getAllFiles,
-    deleteFileByPath,
-    getFileByHash,
     setFileStatus,
-    updateFilePath,
     markFileMissing,
     getFileByPathAny,
     getFileByHashAny,

@@ -30,13 +30,3 @@ export function useDrag() {
     return ctx;
 }
 
-export function useDragSource(file: DbFile) {
-    const { startDrag } = useDrag();
-
-    return {
-        dragHandlers: {
-            draggable: true as const,
-            onDragStart: (e: React.DragEvent) => startDrag(e, file),
-        },
-    };
-}

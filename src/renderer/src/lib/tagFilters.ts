@@ -30,8 +30,6 @@ export function pruneFilter(node: FilterNode | null): FilterNode | null {
     return items.length === 0 ? null : { ...node, items };
 }
 
-export const filterIsEmpty = (node: FilterNode | null): boolean => pruneFilter(node) === null;
-
 /** Whether one item refers to a tag or category that no longer exists. */
 export function nodeIsBroken(
     node: FilterNode,

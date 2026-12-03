@@ -23,13 +23,6 @@
 // Out: { type: "text", text, vec } per description it had to read (for main
 //      to keep), { type: "checking", id } and { type: "tag", result } per
 //      tag, then { type: "end" }
-// In:  { type: "rank", indexPath, model, yes, no, moments, candidates,
-//        description?, textVec?, textModel?, tokenizer? }
-// Out: { type: "ranked", order, moments, textVec?, error? }: candidates least
-//      sure first (read ones; the rest after, as given), each read video's
-//      best moment in seconds. With a description and no answers on one
-//      side: best matches for the words first (textVec: its embedding, for
-//      main to keep).
 
 import Database from "better-sqlite3";
 import * as ort from "onnxruntime-node";
@@ -88,28 +81,14 @@ interface LearnMsg {
     textModel?: string;
     tokenizer?: string;
 }
-interface RankMsg {
-    type: "rank";
-    indexPath: string;
-    model: string;
-    yes: number[];
-    no: number[];
-    moments: Record<number, number>;
-    candidates: number[];
-    description?: string;
-    textVec?: number[];
-    textModel?: string;
-    tokenizer?: string;
-}
 /** How hard a description pulls: divided by the answers on the scarcer
  *  side, so about even with the answers at 6 yes and 6 no, and fading. */
 const PRIOR = 1.5;
 
 const port = process.parentPort;
-port.on("message", (e: { data: LearnMsg | RankMsg | SimilarMsg | DupMsg | SearchMsg }) => {
+port.on("message", (e: { data: LearnMsg | SimilarMsg | DupMsg | SearchMsg }) => {
     if (e.data.type === "search") void search(e.data);
     else if (e.data.type === "learn") void learnAll(e.data);
-    else if (e.data.type === "rank") rank(e.data);
     else if (e.data.type === "similar") similar(e.data);
     else if (e.data.type === "duplicates") void duplicates(e.data);
 });
@@ -167,104 +146,6 @@ async function learnAll(msg: LearnMsg): Promise<void> {
     }
     ix.db.close();
     port.postMessage({ type: "end" });
-}
-
-async function rank(msg: RankMsg): Promise<void> {
-    let ix: ReturnType<typeof openIndex>;
-    try {
-        ix = openIndex(msg.indexPath, msg.model);
-    } catch (err) {
-        port.postMessage({ type: "ranked", order: msg.candidates, moments: {}, error: String(err) });
-        return;
-    }
-    const yes = msg.yes.filter((id) => ix.ok.has(id)).map((id) => ({ ...ix.bagOf(id), moment: msg.moments[id] }));
-    const no = msg.no.filter((id) => ix.ok.has(id)).map((id) => spread(ix.bagOf(id).frames, NO_FRAMES));
-    let text: Float32Array | undefined;
-    if (msg.description) {
-        try {
-            text = msg.textVec
-                ? Float32Array.from(msg.textVec)
-                : (await embedTexts([msg.description], msg.textModel, msg.tokenizer))[0];
-        } catch (err) {
-            ix.db.close();
-            port.postMessage({ type: "ranked", order: msg.candidates, moments: {}, error: `Description: ${String(err)}` });
-            return;
-        }
-    }
-    // No answers on one side yet: by the words alone, best matches first.
-    if (text && (yes.length === 0 || no.length === 0)) {
-        const scored: { id: number; s: number }[] = [];
-        const unread: number[] = [];
-        const moments: Record<number, number> = {};
-        for (const id of msg.candidates) {
-            if (!ix.ok.has(id)) {
-                unread.push(id);
-                continue;
-            }
-            const bag = ix.bagOf(id);
-            let top = -Infinity;
-            bag.frames.forEach((f, k) => {
-                const s = dot(text!, f);
-                if (s > top) {
-                    top = s;
-                    moments[id] = bag.times[k];
-                }
-            });
-            scored.push({ id, s: top });
-        }
-        ix.db.close();
-        scored.sort((a, b) => b.s - a.s);
-        port.postMessage({
-            type: "ranked",
-            order: [...scored.map((x) => x.id), ...unread],
-            moments,
-            textVec: Array.from(text),
-        });
-        return;
-    }
-    if (yes.length === 0 || no.length === 0) {
-        ix.db.close();
-        port.postMessage({
-            type: "ranked",
-            order: msg.candidates,
-            moments: {},
-            error: "Needs at least one yes and one no, or a description",
-        });
-        return;
-    }
-    const m = learn(yes, no, text);
-    const scored: { id: number; unsure: number }[] = [];
-    const unread: number[] = [];
-    const moments: Record<number, number> = {};
-    for (const id of msg.candidates) {
-        if (!ix.ok.has(id)) {
-            unread.push(id);
-            continue;
-        }
-        const bag = ix.bagOf(id);
-        let top = -Infinity;
-        let at = 0;
-        bag.frames.forEach((f, k) => {
-            const s = dot(m.w, f) + m.b;
-            if (s > top) {
-                top = s;
-                at = bag.times[k];
-            }
-        });
-        moments[id] = at;
-        // Closest to even odds first: those answers teach it the most. (By
-        // the raw score's distance from 0: the odds themselves round off
-        // to 0 or 1 for files it's sure about.)
-        scored.push({ id, unsure: Math.abs(top) });
-    }
-    ix.db.close();
-    scored.sort((a, b) => a.unsure - b.unsure);
-    port.postMessage({
-        type: "ranked",
-        order: [...scored.map((x) => x.id), ...unread],
-        moments,
-        textVec: text && !msg.textVec ? Array.from(text) : undefined,
-    });
 }
 
 /** Learns the tag on most answers, guesses the rest, five times over. */

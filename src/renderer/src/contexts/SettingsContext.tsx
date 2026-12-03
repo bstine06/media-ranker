@@ -57,14 +57,9 @@ interface Settings {
     setBrowseSortDirection: (direction: SortDirection) => void;
     browseViewMode: ViewMode;
     setBrowseViewMode: (mode: ViewMode) => void;
-    /** Sweep: the tag being swept, whether it's picked at random, and how
-     *  often a random one is rerolled (seconds). */
+    /** The tag pointer's tag (named for Sweep, which carried it first). */
     sweepTagId: number | null;
     setSweepTagId: (id: number | null) => void;
-    sweepRandom: boolean;
-    setSweepRandom: (on: boolean) => void;
-    sweepInterval: number;
-    setSweepInterval: (seconds: number) => void;
     /** Strip scroll speed, px per second. */
     sweepSpeed: number;
     setSweepSpeed: (speed: number) => void;
@@ -79,9 +74,6 @@ interface Settings {
      *  one under the cursor. */
     sweepAllLanes: boolean;
     toggleSweepAllLanes: () => void;
-    /** Tag coverage: seconds a file must be on screen in Sweep with a tag up
-     *  (and not tagged) to count as a no for that tag. */
-    coverageSeconds: number;
     /** Coverage tab: the whole library, or the current folders + filter. */
     coverageScope: "library" | "selection";
     setCoverageScope: (scope: "library" | "selection") => void;
@@ -96,7 +88,6 @@ interface Settings {
     tagPanelWidth: number;
     setTagPanelWidth: (px: number) => void;
     setPassDirection: (direction: SortDirection) => void;
-    setCoverageSeconds: (seconds: number) => void;
 }
 
 const SettingsContext = createContext<Settings>({
@@ -140,10 +131,6 @@ const SettingsContext = createContext<Settings>({
     setBrowseViewMode: () => {},
     sweepTagId: null,
     setSweepTagId: () => {},
-    sweepRandom: false,
-    setSweepRandom: () => {},
-    sweepInterval: 60,
-    setSweepInterval: () => {},
     sweepSpeed: 90,
     setSweepSpeed: () => {},
     sweepVarispeed: false,
@@ -152,7 +139,6 @@ const SettingsContext = createContext<Settings>({
     toggleSweepScrubHold: () => {},
     sweepAllLanes: false,
     toggleSweepAllLanes: () => {},
-    coverageSeconds: 6,
     coverageScope: "library",
     setCoverageScope: () => {},
     passOrder: "alphabetical",
@@ -163,7 +149,6 @@ const SettingsContext = createContext<Settings>({
     tagPanelWidth: 288,
     setTagPanelWidth: () => {},
     setPassDirection: () => {},
-    setCoverageSeconds: () => {},
 });
 
 // Saved settings (config.json), read once at startup. Anything missing or
@@ -265,8 +250,6 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     const [sweepTagId, setSweepTagId] = useState<number | null>(() =>
         typeof saved.sweepTagId === "number" ? saved.sweepTagId : null,
     );
-    const [sweepRandom, setSweepRandom] = useState(() => savedBool("sweepRandom", false));
-    const [sweepInterval, setSweepInterval] = useState(() => savedNum("sweepInterval", 60, 5, 3600));
     const [sweepSpeed, setSweepSpeed] = useState(() => savedNum("sweepSpeed", 90, 20, 1000));
     const [sweepVarispeed, setSweepVarispeed] = useState(() => savedBool("sweepVarispeed", false));
     const toggleSweepVarispeed = useCallback(() => setSweepVarispeed((v) => !v), []);
@@ -275,7 +258,6 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     const [sweepAllLanes, setSweepAllLanes] = useState(() => savedBool("sweepAllLanes", false));
     const toggleSweepAllLanes = useCallback(() => setSweepAllLanes((v) => !v), []);
     // Max 30: getTagCoverage groups Sweep time up to 30 s.
-    const [coverageSeconds, setCoverageSeconds] = useState(() => savedNum("coverageSeconds", 6, 1, 30));
     const [coverageScope, setCoverageScope] = useState<"library" | "selection">(() =>
         savedOneOf("coverageScope", ["library", "selection"], "library"),
     );
@@ -356,13 +338,10 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
                     browseSortDirection,
                     browseViewMode,
                     sweepTagId,
-                    sweepRandom,
-                    sweepInterval,
                     sweepSpeed,
                     sweepVarispeed,
                     sweepScrubHold,
                     sweepAllLanes,
-                    coverageSeconds,
                     coverageScope,
                     passOrder,
                     passDirection,
@@ -393,13 +372,10 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         browseSortDirection,
         browseViewMode,
         sweepTagId,
-        sweepRandom,
-        sweepInterval,
         sweepSpeed,
         sweepVarispeed,
         sweepScrubHold,
         sweepAllLanes,
-        coverageSeconds,
         coverageScope,
         passOrder,
         passDirection,
@@ -450,10 +426,6 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
                 setBrowseViewMode,
                 sweepTagId,
                 setSweepTagId,
-                sweepRandom,
-                setSweepRandom,
-                sweepInterval,
-                setSweepInterval,
                 sweepSpeed,
                 setSweepSpeed,
                 sweepVarispeed,
@@ -462,8 +434,6 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
                 toggleSweepScrubHold,
                 sweepAllLanes,
                 toggleSweepAllLanes,
-                coverageSeconds,
-                setCoverageSeconds,
                 coverageScope,
                 setCoverageScope,
                 passOrder,

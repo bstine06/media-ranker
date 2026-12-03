@@ -14,7 +14,7 @@ const weightOf = (n: number): number => Math.log2(n) / (n - 1);
  * scores (the others follow with the refit, see scores.ts). Returns them as
  * they are now, in that order.
  */
-export function recordPick(order: number[], domainPath: string): DbFile[] | null {
+export function recordPick(order: number[]): DbFile[] | null {
     const db = getDb();
     const byId = db.prepare("SELECT * FROM files WHERE id = ?");
     const now = (): DbFile[] => order.map((id) => byId.get(id) as DbFile);
@@ -24,7 +24,7 @@ export function recordPick(order: number[], domainPath: string): DbFile[] | null
         db.transaction(() => {
             for (const loser of order.slice(1)) {
                 const s = scorePick(order[0], loser, weight);
-                updateEloScores(order[0], loser, s.winner, s.loser, s.outside, weight, domainPath);
+                updateEloScores(order[0], loser, s.winner, s.loser, s.outside, weight);
             }
         })();
     } catch (err) {

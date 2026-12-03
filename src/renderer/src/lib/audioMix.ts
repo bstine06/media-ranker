@@ -153,8 +153,3 @@ export function setAway(on: boolean): void {
     applyMaster();
 }
 
-/** Whether a video's sound is in the mixer (so it's silenced, not paused,
- *  when the window goes to the background). */
-export function isMixed(el: HTMLMediaElement): boolean {
-    return sources.has(el);
-}

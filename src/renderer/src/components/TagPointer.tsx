@@ -7,7 +7,7 @@ import {
 import { useFileTags } from "@renderer/hooks/useFileTags";
 
 // The tag pointer's drawing: the pill with the tag, the picker's rolodex,
-// lists and search results, the countdown, and the triangle whose tip is
+// lists and search results, and the triangle whose tip is
 // the spot it points at. Sweep places it itself (lanes, a resting spot);
 // everywhere else the cursor overlay below carries it on the cursor.
 
@@ -99,7 +99,6 @@ export function PointerLabel({
     const {
         tag,
         rolling,
-        countdown,
         picking,
         closePicker,
         query,
@@ -116,29 +115,6 @@ export function PointerLabel({
         pickFill,
         resultsAbove,
     } = useTagPointer();
-
-    // The countdown bar's fill, sized from the deadline every frame.
-    const countdownFill = useRef<HTMLDivElement>(null);
-    const countdownNow = useRef(countdown);
-    countdownNow.current = countdown;
-    const hasCountdown = countdown != null;
-    useEffect(() => {
-        if (!hasCountdown) return;
-        let raf = 0;
-        const frame = () => {
-            const cd = countdownNow.current;
-            const fill = countdownFill.current;
-            if (cd && fill) {
-                const left = Math.max(0, cd.deadline - Date.now());
-                fill.style.width = `${(left / (cd.interval * 1000)) * 100}%`;
-                // The last 3 seconds pulse.
-                fill.dataset.ending = left < 3000 ? "1" : "0";
-            }
-            raf = requestAnimationFrame(frame);
-        };
-        raf = requestAnimationFrame(frame);
-        return () => cancelAnimationFrame(raf);
-    }, [hasCountdown]);
 
     return (
         <>
@@ -311,16 +287,6 @@ export function PointerLabel({
                             })()
                         )}
                     </div>
-                    {/* Time left until the next random tag (as wide as the label) */}
-                    {countdown && !rolling && !picking && (
-                        <div className="mx-2 mt-1 h-1.5 overflow-hidden rounded-full bg-black/60 shadow">
-                            <div
-                                ref={countdownFill}
-                                className="sweep-countdown-fill h-full rounded-full bg-neutral-200"
-                                style={{ width: "100%" }}
-                            />
-                        </div>
-                    )}
                 </div>
                 {/* Hidden in the hold (still taking its space, so nothing shifts). */}
                 <svg width="22" height="14" viewBox="0 0 22 14" className={`drop-shadow ${picking ? "invisible" : ""}`}>

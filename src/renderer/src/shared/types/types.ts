@@ -193,16 +193,6 @@ export type TagGroup = {
     orderIndex?: number;
 };
 
-export function isDbTag(value: any): value is DbTag {
-    return (
-        value &&
-        typeof value === 'object' &&
-        typeof value.id === 'number' &&
-        typeof value.name === 'string' &&
-        (typeof value.category_id === 'number' || value.category_id === null)
-    );
-}
-
 /** Where a tag-count item counts from: every tag, uncategorized ones, or a category id. */
 export type CountFrom = "all" | "uncategorized" | number;
 
@@ -283,16 +273,12 @@ export interface TagCoverageRaw {
         /** Untagged files with a firm no: the tag was taken off, or they
          *  were stepped past in a pass. */
         firmNo: number;
-        /** The other untagged files with Sweep time: [whole seconds, files],
-         *  seconds capped at the threshold's max (30). */
-        seen: [number, number][];
         /** Files where a no and a yes disagree (see getConflictFiles). */
         conflicts: number;
     }[];
 }
 
-/** How many files have been checked for each tag, at the current
- *  seconds threshold. no = firmNo + seen. */
+/** How many files have been checked for each tag (no = firmNo). */
 export interface TagCoverage {
     files: number;
     tags: {

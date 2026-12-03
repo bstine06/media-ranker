@@ -84,7 +84,7 @@ describe("undo", () => {
         const a = addFile("a.jpg");
         const b = addFile("b.jpg");
         const c = addFile("c.jpg");
-        await roundTrip("Picked", () => recordPick([a.id, b.id, c.id], ""));
+        await roundTrip("Picked", () => recordPick([a.id, b.id, c.id]));
     });
 
     it("steps undo one at a time, newest first", async () => {

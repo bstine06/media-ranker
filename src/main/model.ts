@@ -975,54 +975,6 @@ function stopSearch(): void {
     searchProc = null;
 }
 
-function runRank(
-    yes: number[],
-    no: number[],
-    moments: Record<number, number>,
-    candidates: number[],
-    description: string | undefined,
-    /** A tag's description (kept on disk), not a search. */
-    isDescription: boolean,
-): Promise<ModelRanking> {
-    if (!root) return Promise.resolve({ order: candidates, moments: {}, error: "No library" });
-    const a = { yes, no };
-    const indexPath = path.join(root, MODEL_INDEX_NAME);
-    return new Promise((resolve) => {
-        const p = utilityProcess.fork(path.join(__dirname, "modelLearner.js"), [], {
-            serviceName: "Model learner",
-            stdio: "inherit",
-        });
-        let settled = false;
-        const done = (r: ModelRanking) => {
-            if (settled) return;
-            settled = true;
-            p.kill();
-            resolve(r);
-        };
-        p.on("spawn", () =>
-            p.postMessage({
-                type: "rank",
-                indexPath,
-                model: MODEL_ID,
-                yes: a.yes,
-                no: a.no,
-                moments,
-                candidates,
-                description,
-                textVec: description ? textVecFor(description) : undefined,
-                textModel: path.join(modelDir(), "text_model.onnx"),
-                tokenizer: path.join(modelDir(), "tokenizer.json"),
-            }),
-        );
-        p.on("message", (msg: { type: string; textVec?: number[] } & ModelRanking) => {
-            if (msg.type !== "ranked") return;
-            if (description && msg.textVec) keepTextVec(description, msg.textVec, isDescription);
-            done({ order: msg.order, moments: msg.moments, error: msg.error });
-        });
-        p.on("exit", () => done({ order: candidates, moments: {}, error: "The learner stopped" }));
-    });
-}
-
 /** Find similar: these files (null: every file read), most like the file
  *  first, the file itself at the top. */
 function similarFiles(fileId: number, candidates: number[] | null): Promise<ModelRanking> {

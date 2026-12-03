@@ -6,9 +6,6 @@ export function getRandomFile(
     folderPrefixes: string[] | null,
     filter: FilterNode | null,
     excludeIds: number[] = [],
-    /** Sweep: only files without a firm answer for this tag: not tagged
-     *  (own or inherited), no hard no (taken off), no pass no. */
-    withoutTagId: number | null = null,
 ): DbFile | null {
     const db = getDb();
 
@@ -25,16 +22,6 @@ export function getRandomFile(
     if (inFolders) {
         conditions.push(inFolders.sql);
         params.push(...inFolders.params);
-    }
-
-    if (withoutTagId != null) {
-        conditions.push(
-            `f.id NOT IN (SELECT file_id FROM file_effective_tags WHERE tag_id = ?)`,
-            `f.id NOT IN (SELECT file_id FROM tag_checks
-                          WHERE tag_id = ? AND (rejected = 1 OR passed = 1))`,
-            `f.id NOT IN (SELECT file_id FROM file_derived_noes WHERE tag_id = ?)`,
-        );
-        params.push(withoutTagId, withoutTagId, withoutTagId);
     }
 
     const tagFilter = filterSql(filter);

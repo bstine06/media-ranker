@@ -484,3 +484,15 @@ Smaller Sweep hearts + tilt
     Sweep's stays at that tilt, the others float off at it
 [ ] Compare, file view, Pass, Browse: hearts about the size of a one-lane
     Sweep heart (small), the same in every view
+
+
+── 28. DEAD CODE CUT + DATABASE VERSION 4 ──────────────────────────────
+(Logic is covered by npm test; these are the on-screen checks.)
+[ ] First open of the library: a _media_index.pre-migration.*.db backup
+    appears in the library folder; everything opens as before
+[ ] Compare: picks work; ⌘Z undoes a pick (scores and counts back)
+[ ] Tag Manager coverage and the Pass lobby's coverage bars show the same
+    numbers as before
+[ ] Tag pointer: no countdown bar under the tag; ` still picks a random tag
+[ ] File view: × on a no removes it; ⌘Z brings it back
+[ ] Folder pictures still show turned/cropped right (edits-by-hash)

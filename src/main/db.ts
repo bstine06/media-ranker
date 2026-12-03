@@ -100,10 +100,7 @@ export interface DbComparison {
     id: number;
     winner_id: number;
     loser_id: number;
-    domain_path: string;
     timestamp: string;
-    winner_score_before: number | null;
-    loser_score_before: number | null;
 }
 
 export interface DbFolderMetadata {
@@ -249,20 +246,16 @@ export function initDb(rootPath: string): Database.Database {
             id          INTEGER PRIMARY KEY AUTOINCREMENT,
             winner_id   INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
             loser_id    INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
-            domain_path TEXT    NOT NULL,
             timestamp   TEXT    NOT NULL DEFAULT (datetime('now'))
         );
 
-        -- How much each file has been checked for each tag, for coverage.
-        -- seconds: time on screen in Sweep with that tag up (the threshold
-        -- for a "no" is applied when reading). rejected: the user removed
-        -- that tag from the file. passed: stepped past it untagged in a
-        -- Sweep pass. rejected and passed are firm noes; seconds are soft.
-        -- A yes isn't stored: it's having the tag.
+        -- Each file's own noes for each tag. rejected: the user removed
+        -- that tag from the file (a hard no). passed: stepped past it
+        -- untagged in a pass (a pass no). A yes isn't stored: it's having
+        -- the tag.
         CREATE TABLE IF NOT EXISTS tag_checks (
             file_id    INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
             tag_id     INTEGER NOT NULL REFERENCES tags(id)  ON DELETE CASCADE,
-            seconds    REAL    NOT NULL DEFAULT 0,
             rejected   INTEGER NOT NULL DEFAULT 0,
             passed     INTEGER NOT NULL DEFAULT 0,
             updated_at TEXT    NOT NULL DEFAULT (datetime('now')),
@@ -284,7 +277,7 @@ export function initDb(rootPath: string): Database.Database {
 
         -- Sweep: each file's time on screen without a heart, weighted by the
         -- share of the screen it took up (a skip). The feed shows files with
-        -- little of it first. Not undoable (like the old screen seconds).
+        -- little of it first. Not undoable.
         CREATE TABLE IF NOT EXISTS sweep_skips (
             file_id    INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
             weight     REAL    NOT NULL DEFAULT 0,
@@ -367,11 +360,17 @@ export function initDb(rootPath: string): Database.Database {
         if (version < 2) mergeCaseDuplicateTags(db);
         // Version 3: Sweep's per-tag screen seconds are gone (Sweep no
         // longer tags); real noes (rejected, passed) stay.
-        if (version < 3) {
-            db.exec(`
-                DELETE FROM tag_checks WHERE rejected = 0 AND passed = 0;
-                UPDATE tag_checks SET seconds = 0 WHERE seconds != 0;
-            `);
+        if (version < 3) db.exec(`DELETE FROM tag_checks WHERE rejected = 0 AND passed = 0`);
+        // Version 4: columns nothing reads any more are dropped: Sweep's
+        // tag seconds, Quick tags' switch, and what each pick used to keep
+        // for an older undo (its scores before, a domain path). Rows left
+        // with no no in them go too.
+        if (version < 4) {
+            for (const [table, column] of DROPPED_COLUMNS) {
+                const cols = (db.pragma(`table_info(${table})`) as { name: string }[]).map((c) => c.name);
+                if (cols.includes(column)) db.exec(`ALTER TABLE ${table} DROP COLUMN ${column}`);
+            }
+            db.exec(`DELETE FROM tag_checks WHERE rejected = 0 AND passed = 0`);
         }
         dropTagsCoveredByInheritance();
         if (version < SCHEMA_VERSION) db.pragma(`user_version = ${SCHEMA_VERSION}`);
@@ -382,7 +381,17 @@ export function initDb(rootPath: string): Database.Database {
 
 // Data migrations done so far (PRAGMA user_version). 1: inherited folder
 // tags. 2: merged case-duplicate tags. 3: Sweep's tag seconds cleared.
-const SCHEMA_VERSION = 3;
+// 4: unused columns dropped (DROPPED_COLUMNS).
+const SCHEMA_VERSION = 4;
+
+/** Columns version 4 drops (older libraries have them). */
+const DROPPED_COLUMNS: [string, string][] = [
+    ["tag_checks", "seconds"],
+    ["tag_categories", "quick_tags"],
+    ["comparisons", "domain_path"],
+    ["comparisons", "winner_score_before"],
+    ["comparisons", "loser_score_before"],
+];
 
 // Copies the database next to it, before a migration that deletes data.
 // Never overwrites an earlier backup. Returns false if it couldn't be made.
@@ -498,7 +507,7 @@ export function normalizeFolderIds(): void {
 // by another of its tags) is never also the file's own, so any own copy is
 // deleted. Likewise a folder doesn't keep a tag its other tags imply. Noes
 // follow it too: a file's own no (hard or pass) on a tag its folder rules
-// out is cleared (Sweep seconds kept), so it only has the folder's.
+// out is cleared, so it only has the folder's.
 // Pass a file or folder to only check that one (a folder: its files too).
 export function dropTagsCoveredByInheritance(
     scope: { fileId?: number; folderId?: number } = {},
@@ -755,13 +764,6 @@ function runMigrations(db: Database.Database): void {
             }[]
         ).map((c) => c.name),
     );
-    // quick_tags is no longer used (Quick tags was removed); the column stays
-    // so older libraries open unchanged.
-    if (!categoryCols3.has("quick_tags")) {
-        db.exec(
-            `ALTER TABLE tag_categories ADD COLUMN quick_tags INTEGER NOT NULL DEFAULT 1`,
-        );
-    }
     const tagCols2 = new Set(
         (
             db.prepare(`PRAGMA table_info(tags)`).all() as { name: string }[]
@@ -794,21 +796,9 @@ function runMigrations(db: Database.Database): void {
         db.exec(`ALTER TABLE tag_categories ADD COLUMN sweep INTEGER NOT NULL DEFAULT 1`);
     }
 
-    // Migration 7: remember each file's score before a comparison, so the
-    // comparison can be undone. Older rows leave these NULL (not undoable).
     const comparisonCols = new Set(
-        (
-            db.prepare(`PRAGMA table_info(comparisons)`).all() as {
-                name: string;
-            }[]
-        ).map((c) => c.name),
+        (db.prepare(`PRAGMA table_info(comparisons)`).all() as { name: string }[]).map((c) => c.name),
     );
-    if (!comparisonCols.has("winner_score_before")) {
-        db.exec(`ALTER TABLE comparisons ADD COLUMN winner_score_before REAL`);
-    }
-    if (!comparisonCols.has("loser_score_before")) {
-        db.exec(`ALTER TABLE comparisons ADD COLUMN loser_score_before REAL`);
-    }
 
     // Migration 7b: whether a pick was between files of different collections
     // when it was made (see OUTSIDE), so filing them elsewhere later doesn't
@@ -990,12 +980,6 @@ export function getFolderByPath(path: string): DbFolder | undefined {
         | undefined;
 }
 
-export function getAllFolders(): DbFolder[] {
-    return getDb()
-        .prepare(`SELECT * FROM folders ORDER BY path`)
-        .all() as DbFolder[];
-}
-
 export function setFolderProfileImage(
     folderId: number,
     hash: string | null,
@@ -1003,10 +987,6 @@ export function setFolderProfileImage(
     getDb()
         .prepare(`UPDATE folders SET profile_image_hash = ? WHERE id = ?`)
         .run(hash, folderId);
-}
-
-export function deleteFolderByPath(path: string): void {
-    getDb().prepare(`DELETE FROM folders WHERE path = ?`).run(path);
 }
 
 // A deleted folder's rows, and any left for its subfolders: its tags,
@@ -1140,7 +1120,7 @@ const GIVES_C_TAG = `(c.tag_id = ? OR EXISTS (
     SELECT 1 FROM tag_implied ti WHERE ti.tag_id = ? AND ti.implied_id = c.tag_id))`;
 
 // A new folder tag wins over its files' own noes: a hard no or pass no on
-// it (or a tag it implies) is cleared; any Sweep seconds stay. Only on a
+// it (or a tag it implies) is cleared. Only on a
 // deliberate act the user confirmed, so no conflict is left behind. Noes
 // under the folder's other tags are left alone.
 function clearNoesUnderFolderTag(folderId: number, tagId: number): void {
@@ -1469,7 +1449,7 @@ export function getMostUsedTags(folderId?: number): DbTag[] {
 // the watcher is told to ignore the filesystem events). It now inherits the
 // new folder's tags, and loses the old one's. `enforceNoes`: the user
 // confirmed the new folder's rules winning: own tags its noes rule out come
-// off, and own noes on tags it gives are cleared (Sweep seconds kept).
+// off, and own noes on tags it gives are cleared.
 // Otherwise they stay (and show as a conflict).
 export function moveFileRecord(
     fileId: number,
@@ -1746,11 +1726,10 @@ export function mergeTags(sourceId: number, targetId: number): MergeTagsResult {
         // Checks move too; where both have one, the larger counts (a merge
         // shouldn't add up to a "no" nobody made).
         db.prepare(
-            `INSERT INTO tag_checks (file_id, tag_id, seconds, rejected, passed, updated_at)
-             SELECT file_id, ?, seconds, rejected, passed, updated_at
+            `INSERT INTO tag_checks (file_id, tag_id, rejected, passed, updated_at)
+             SELECT file_id, ?, rejected, passed, updated_at
              FROM tag_checks WHERE tag_id = ?
              ON CONFLICT (file_id, tag_id) DO UPDATE SET
-                 seconds  = max(seconds, excluded.seconds),
                  rejected = max(rejected, excluded.rejected),
                  passed   = max(passed, excluded.passed)`,
         ).run(targetId, sourceId);
@@ -1999,8 +1978,7 @@ function unlinkTags(tagId: number, impliesId: number): void {
 // over folder rules it contradicts, and folder rules win over files:
 //  (i)   a folder whose tag now implies one of its noes: that no comes off;
 //  (ii)  a file's own no (hard or pass) on a tag it now inherits (from its
-//        folder, or through a link from its own tags): the no is cleared
-//        (Sweep seconds kept);
+//        folder, or through a link from its own tags): the no is cleared;
 //  (iii) a file's own tag its folder's no now rules out: the tag comes off.
 // Only what the link newly causes is touched: older conflicts (files moved
 // in Finder) stay as they are.
@@ -2410,17 +2388,7 @@ export function getNoesForFile(fileId: number): FileNo[] {
 // Removing a no from a file (× in file view): no answer for that tag any
 // more (hard no and pass no go). Noes from the folder are removed there.
 export function clearFileNo(fileId: number, tagId: number): void {
-    // The no goes; Sweep seconds stay (like a yes, or a folder rule clearing
-    // a no): nothing watched is thrown away. A row left with nothing in it
-    // goes too.
-    const db = getDb();
-    db.transaction(() => {
-        db.prepare(
-            `UPDATE tag_checks SET rejected = 0, passed = 0, updated_at = datetime('now')
-             WHERE file_id = ? AND tag_id = ? AND (rejected = 1 OR passed = 1)`,
-        ).run(fileId, tagId);
-        db.prepare(`DELETE FROM tag_checks WHERE file_id = ? AND tag_id = ? AND seconds = 0`).run(fileId, tagId);
-    })();
+    getDb().prepare(`DELETE FROM tag_checks WHERE file_id = ? AND tag_id = ?`).run(fileId, tagId);
 }
 
 /** A folder rule that keeps some selected files out of a batch: a folder
@@ -2841,7 +2809,7 @@ export function addTagToFile(fileId: number, tagId: number): void {
         ).run({ fileId, tagId });
         // The file now has the tag (and what it implies): its own noes on
         // those go, so it never holds a yes and a no for the same thing
-        // (tagging kitten clears a no for cat). Sweep seconds stay. Only
+        // (tagging kitten clears a no for cat). Only
         // these tags: older conflicts elsewhere on the file are left.
         db.prepare(
             `UPDATE tag_checks SET rejected = 0, passed = 0, updated_at = datetime('now')
@@ -2896,29 +2864,6 @@ export function getRelatedTags(tagId: number, limit = 30): { id: number; n: numb
         .all(tagId, limit) as { id: number; n: number }[];
 }
 
-// Sweep: adds time each file spent on screen while this tag was up.
-// Files or tags deleted meanwhile are skipped.
-export function addTagCheckSeconds(
-    tagId: number,
-    entries: { fileId: number; seconds: number }[],
-): void {
-    const db = getDb();
-    const upsert = db.prepare(
-        `INSERT INTO tag_checks (file_id, tag_id, seconds)
-         SELECT @fileId, @tagId, @seconds
-         WHERE EXISTS (SELECT 1 FROM files WHERE id = @fileId)
-           AND EXISTS (SELECT 1 FROM tags WHERE id = @tagId)
-         ON CONFLICT (file_id, tag_id)
-         DO UPDATE SET seconds = seconds + excluded.seconds,
-                       updated_at = datetime('now')`,
-    );
-    db.transaction(() => {
-        for (const { fileId, seconds } of entries) {
-            if (seconds > 0) upsert.run({ fileId, tagId, seconds });
-        }
-    })();
-}
-
 // Conditions limiting files (alias f) to a scope: folders and/or a tag
 // filter, as Sweep and Browse use them. Active files only.
 export function scopeSql(
@@ -2944,11 +2889,7 @@ export function scopeSql(
 // over the library or a scope (folders and/or a tag filter). Yes: the file
 // has the tag (own or inherited). Firm no: the tag was taken off the
 // file (by hand or a batch no), stepped past untagged in a pass, or ruled
-// out by its folder. Seen (a soft no): neither,
-// but it was on screen in Sweep with the tag up for at least the threshold
-// (a setting, 1–30 s). The threshold is applied in the renderer, so Sweep
-// time comes grouped by whole second (capped at 30): a file counts as seen
-// at threshold T when its bucket is ≥ T. Yes beats no; firm beats seen.
+// out by its folder. Yes beats no.
 export function getTagCoverage(
     folderPrefixes: string[] | null = null,
     filter: FilterNode | null = null,
@@ -2958,7 +2899,6 @@ export function getTagCoverage(
         tagId: number;
         yes: number;
         firmNo: number;
-        seen: [number, number][];
         conflicts: number;
     }[];
 } {
@@ -2978,8 +2918,7 @@ export function getTagCoverage(
              GROUP BY e.tag_id`,
         )
         .all(...scope.params) as { tagId: number; n: number }[];
-    // Untagged checks: firm noes (taken off, a pass, or ruled out by the
-    // folder), else bucketed by seconds.
+    // Untagged firm noes (taken off, a pass, or ruled out by the folder).
     const firm = `SELECT file_id, tag_id FROM tag_checks WHERE rejected = 1 OR passed = 1
                   UNION SELECT file_id, tag_id FROM file_derived_noes`;
     const untagged = (alias: string) => `NOT EXISTS (
@@ -2987,28 +2926,13 @@ export function getTagCoverage(
         WHERE e.file_id = ${alias}.file_id AND e.tag_id = ${alias}.tag_id)`;
     const firmRows = db
         .prepare(
-            `SELECT c.tag_id AS tagId, -1 AS bucket, COUNT(*) AS n
+            `SELECT c.tag_id AS tagId, COUNT(*) AS n
              FROM (${firm}) c
              JOIN files f ON f.id = c.file_id
              WHERE ${scope.sql} AND ${untagged("c")}
              GROUP BY c.tag_id`,
         )
-        .all(...scope.params) as { tagId: number; bucket: number; n: number }[];
-    const seenRows = db
-        .prepare(
-            `SELECT c.tag_id AS tagId, CAST(MIN(c.seconds, 30) AS INTEGER) AS bucket,
-                    COUNT(*) AS n
-             FROM tag_checks c
-             JOIN files f ON f.id = c.file_id
-             WHERE ${scope.sql}
-               AND c.rejected = 0 AND c.passed = 0 AND c.seconds >= 1
-               AND NOT EXISTS (SELECT 1 FROM file_folder_noes n
-                               WHERE n.file_id = c.file_id AND n.tag_id = c.tag_id)
-               AND ${untagged("c")}
-             GROUP BY c.tag_id, bucket`,
-        )
-        .all(...scope.params) as { tagId: number; bucket: number; n: number }[];
-    const checks = [...firmRows, ...seenRows];
+        .all(...scope.params) as { tagId: number; n: number }[];
     const conflictBy = new Map(
         (
             db
@@ -3023,12 +2947,7 @@ export function getTagCoverage(
         ).map((r) => [r.tagId, r.n]),
     );
     const yesBy = new Map(yes.map((r) => [r.tagId, r.n]));
-    const firmNoBy = new Map<number, number>();
-    const seenBy = new Map<number, [number, number][]>();
-    for (const r of checks) {
-        if (r.bucket < 0) firmNoBy.set(r.tagId, r.n);
-        else seenBy.set(r.tagId, [...(seenBy.get(r.tagId) ?? []), [r.bucket, r.n]]);
-    }
+    const firmNoBy = new Map(firmRows.map((r) => [r.tagId, r.n]));
     const tagIds = (db.prepare(`SELECT id FROM tags`).all() as { id: number }[]).map(
         (r) => r.id,
     );
@@ -3038,7 +2957,6 @@ export function getTagCoverage(
             tagId,
             yes: yesBy.get(tagId) ?? 0,
             firmNo: firmNoBy.get(tagId) ?? 0,
-            seen: seenBy.get(tagId) ?? [],
             conflicts: conflictBy.get(tagId) ?? 0,
         })),
     };
@@ -3155,17 +3073,6 @@ export function clearAllSearchMarks(): void {
 export function setTagDescription(tagId: number, text: string): void {
     const clean = text.trim().replace(/\s+/g, " ").slice(0, 120);
     getDb().prepare(`UPDATE tags SET description = ? WHERE id = ?`).run(clean || null, tagId);
-}
-
-/** A model round's "yes, here": the tag is at `t` seconds in the file. */
-export function setTagMoment(fileId: number, tagId: number, t: number): void {
-    const db = getDb();
-    const f = db.prepare(`SELECT content_hash FROM files WHERE id = ?`).get(fileId) as { content_hash: string } | undefined;
-    if (!f || !isFinite(t) || t < 0) return;
-    db.prepare(
-        `INSERT INTO tag_moments (file_id, tag_id, t, content_hash) VALUES (?, ?, ?, ?)
-         ON CONFLICT(file_id, tag_id) DO UPDATE SET t = excluded.t, content_hash = excluded.content_hash`,
-    ).run(fileId, tagId, t, f.content_hash);
 }
 
 /** A tag's moments on files that still have it, unchanged since. */
@@ -3352,14 +3259,6 @@ export function getFileByPath(relativePath: string): DbFile | undefined {
         .get(relativePath) as DbFile | undefined;
 }
 
-export function getFileByHash(hash: string): DbFile | undefined {
-    return getDb()
-        .prepare(
-            `SELECT * FROM files WHERE content_hash = ? AND status = 'active'`,
-        )
-        .get(hash) as DbFile | undefined;
-}
-
 export function getFileById(fileId: number): DbFile | undefined {
     return getDb()
         .prepare(`SELECT * FROM files WHERE id = ?`)
@@ -3376,19 +3275,6 @@ export function getFileByHashAny(hash: string): DbFile | undefined {
     return getDb()
         .prepare(`SELECT * FROM files WHERE content_hash = ?`)
         .get(hash) as DbFile | undefined;
-}
-
-export function updateFilePath(
-    hash: string,
-    newRelativePath: string,
-    newFilename: string,
-    mtime: number,
-): void {
-    getDb()
-        .prepare(
-            `UPDATE files SET path = ?, filename = ?, mtime = ? WHERE content_hash = ?`,
-        )
-        .run(newRelativePath, newFilename, mtime, hash);
 }
 
 export function getAllFiles(): DbFile[] {
@@ -3466,16 +3352,6 @@ export function getFilesByPathPrefix(prefix: string): DbFile[] {
         .all(prefix, folderLikePattern(prefix)) as DbFile[];
 }
 
-export function getUnindexedCount(): number {
-    const result = getDb()
-        .prepare(
-            `SELECT COUNT(*) as count FROM files
-             WHERE comparison_count = 0 AND status = 'active'`,
-        )
-        .get() as { count: number };
-    return result.count;
-}
-
 export function renameFolderPaths(oldPrefix: string, newPrefix: string): void {
     const db = getDb();
     db.transaction(() => {
@@ -3492,10 +3368,6 @@ export function renameFolderPaths(oldPrefix: string, newPrefix: string): void {
     })();
 }
 
-export function deleteFileByPath(relativePath: string): void {
-    getDb().prepare(`DELETE FROM files WHERE path = ?`).run(relativePath);
-}
-
 export function updateFileFolderAndPath(
     hash: string,
     newRelativePath: string,
@@ -3510,23 +3382,6 @@ export function updateFileFolderAndPath(
         .run(newRelativePath, newFilename, mtime, folderId, hash);
     const moved = getFileByHashAny(hash);
     if (moved) dropTagsCoveredByInheritance({ fileId: moved.id });
-}
-
-export function getActiveFilesByFilter(
-    tree: FilterNode | null,
-    folderPath?: string,
-): DbFile[] {
-    const filter = filterSql(tree);
-    if (!filter) return [];
-    const folderClause = folderPath ? `AND f.path LIKE ? ESCAPE '\\'` : "";
-    const folderParams = folderPath ? [folderLikePattern(folderPath)] : [];
-    return getDb()
-        .prepare(
-            `SELECT f.* FROM files f
-             WHERE f.status = 'active' AND ${filter.sql} ${folderClause}
-             ORDER BY f.elo_score DESC`,
-        )
-        .all(...filter.params, ...folderParams) as DbFile[];
 }
 
 // ── File status + cleanup ────────────────────────────────────────────────────
@@ -3638,74 +3493,19 @@ export function updateEloScores(
     loser: { score: number; sd: number; settled: number },
     outside: boolean,
     weight: number,
-    domainPath: string,
 ): number {
     const db = getDb();
-    const scoreOf = db.prepare(`SELECT elo_score FROM files WHERE id = ?`);
     const updateScore = db.prepare(
         `UPDATE files SET elo_score = ?, score_sd = ?, settled = ?, comparison_count = comparison_count + 1 WHERE id = ?`,
     );
     const insertComparison = db.prepare(
-        `INSERT INTO comparisons (winner_id, loser_id, domain_path, winner_score_before, loser_score_before, outside, weight)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO comparisons (winner_id, loser_id, outside, weight) VALUES (?, ?, ?, ?)`,
     );
     return db.transaction(() => {
-        const winnerBefore = (scoreOf.get(winnerId) as { elo_score: number })
-            .elo_score;
-        const loserBefore = (scoreOf.get(loserId) as { elo_score: number })
-            .elo_score;
         updateScore.run(winner.score, winner.sd, winner.settled, winnerId);
         updateScore.run(loser.score, loser.sd, loser.settled, loserId);
-        const info = insertComparison.run(
-            winnerId,
-            loserId,
-            domainPath,
-            winnerBefore,
-            loserBefore,
-            outside ? 1 : 0,
-            weight,
-        );
+        const info = insertComparison.run(winnerId, loserId, outside ? 1 : 0, weight);
         return Number(info.lastInsertRowid);
     })();
 }
 
-// Reverts a comparison: puts both files back to their scores from before it
-// and removes the record. Returns false if it can't be undone (unknown id, or
-// an old row recorded before pre-comparison scores were stored).
-export function undoComparison(comparisonId: number): boolean {
-    const db = getDb();
-    const row = db
-        .prepare(`SELECT * FROM comparisons WHERE id = ?`)
-        .get(comparisonId) as DbComparison | undefined;
-    if (
-        !row ||
-        row.winner_score_before == null ||
-        row.loser_score_before == null
-    ) {
-        return false;
-    }
-    const restore = db.prepare(
-        `UPDATE files SET elo_score = ?, comparison_count = MAX(comparison_count - 1, 0) WHERE id = ?`,
-    );
-    db.transaction(() => {
-        restore.run(row.winner_score_before, row.winner_id);
-        restore.run(row.loser_score_before, row.loser_id);
-        db.prepare(`DELETE FROM comparisons WHERE id = ?`).run(comparisonId);
-    })();
-    return true;
-}
-
-export function getRankedFiles(folderRelPath?: string): DbFile[] {
-    if (folderRelPath) {
-        return getDb()
-            .prepare(
-                `SELECT * FROM files WHERE path LIKE ? ESCAPE '\\' AND status = 'active' ORDER BY elo_score DESC`,
-            )
-            .all(folderLikePattern(folderRelPath)) as DbFile[];
-    }
-    return getDb()
-        .prepare(
-            `SELECT * FROM files WHERE status = 'active' ORDER BY elo_score DESC`,
-        )
-        .all() as DbFile[];
-}

@@ -1,6 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import type { DbFile } from "@renderer/shared/types/types";
-import { KEYS, isTyping } from "./keys";
 
 // Hearts: "place this one properly" (main/hearts.ts). S anywhere (a click in
 // Sweep): a heart stamp flashes on the file, and that's all that shows. No
@@ -102,27 +101,3 @@ export function HeartStamps(): JSX.Element {
     );
 }
 
-/**
- * S hearts the view's file while `active`. `target`: the file and where it
- * is on screen, or null (nothing to heart).
- */
-export function useHeartKey(
-    active: boolean,
-    target: () => { file: DbFile; at: Element | DOMRect | null } | null,
-): void {
-    const targetRef = useRef(target);
-    targetRef.current = target;
-    useEffect(() => {
-        if (!active) return;
-        const onKey = (e: KeyboardEvent) => {
-            if (e.code !== KEYS.heart || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
-            if (isTyping() || document.querySelector("[data-modal]")) return;
-            const t = targetRef.current();
-            if (!t) return;
-            e.preventDefault();
-            heartFile(t.file, t.at);
-        };
-        window.addEventListener("keydown", onKey);
-        return () => window.removeEventListener("keydown", onKey);
-    }, [active]);
-}

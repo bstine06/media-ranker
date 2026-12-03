@@ -57,17 +57,6 @@ const HISTORY_PICK_MS = 2000;
 const LIST_PICK_MS = HISTORY_PICK_MS;
 
 
-/** Coverage: time seen is saved this often (and on tag change, leaving or
- *  the window losing focus). */
-const CHECK_FLUSH_MS = 5000;
-/** Lean-back guard: time seen since the last input is dropped once this
- *  many different files have gone by without one, and at least this long
- *  has passed. Generous on purpose: a missed "no" gets collected another
- *  time, a wrong one makes coverage look further along than it is. Counted
- *  in files, so it scales with Sweep's speed, lanes and tile widths. */
-const IDLE_FILES = 30;
-const IDLE_MIN_MS = 20000;
-
 /**
  * The picker's search: tags matching `q`, best first, at most 8. Forgiving,
  * since only tags that exist can be picked:
@@ -152,8 +141,6 @@ interface TagPointerValue {
     applyTag: DbTagWithCategory | null;
     /** Mid-reroll: tag names flicking past (null otherwise). */
     rolling: DbTagWithCategory | null;
-    /** Random on: when the next reroll fires, for the countdown bar. */
-    countdown: { deadline: number; interval: number } | null;
     reroll: () => void;
     // ── Picker ──
     picking: boolean;
@@ -183,11 +170,6 @@ interface TagPointerValue {
     clearTarget: (t: PointerTarget) => void;
     /** Space or a click: toggle the tag on a file. */
     toggleTagOn: (file: DbFile) => Promise<FlashKind | null>;
-    // ── Coverage ──
-    /** The tag time counts for right now (null: nothing counts). */
-    checkTagId: React.MutableRefObject<number | null>;
-    /** Sweep's lanes: time a file was really watched with the tag up. */
-    addSeen: (fileId: number, seconds: number) => void;
     // ── Surfaces ──
     registerSurface: () => () => void;
     // ── Pass mode ──
@@ -315,11 +297,7 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
     const {
         sweepTagId,
         setSweepTagId,
-        sweepInterval,
     } = useSettings();
-    // Timed random rerolls were Sweep's (its toolbar turned them on); Sweep
-    // no longer tags, so they stay off. ` still picks one at random.
-    const sweepRandom = false;
 
     // Random only lands on tags meant for full coverage; any tag can be picked.
     const randomTags = useMemo(() => everyTag.filter(fullCoverage), [everyTag]);
@@ -391,7 +369,6 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
     }, []);
 
     // ── Tag, history, random ─────────────────────────────────────────────
-    const [rolledAt, setRolledAt] = useState(0);
     // Tags carried before this one, most recent last, for going back.
     const tagHistory = useRef<number[]>([]);
     // Counts rerolls, so the pointer can play its roll animation.
@@ -400,61 +377,17 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
         if (passRef.current) return;
         const pool = randomTags.filter((t) => t.id !== sweepTagId);
         if (pool.length === 0) return;
-        // A full countdown, also from the open picker (which paused it).
-        pausedLeft.current = null;
         if (sweepTagId != null) tagHistory.current.push(sweepTagId);
         setSweepTagId(pool[Math.floor(Math.random() * pool.length)].id);
-        setRolledAt(Date.now());
         setRollSeq((n) => n + 1);
     }, [randomTags, sweepTagId, setSweepTagId]);
-
-    // Random on with nothing (or a deleted tag) to carry: pick one now.
-    useEffect(() => {
-        if (sweepRandom && !passMode && !tag && randomTags.length > 0) reroll();
-    }, [sweepRandom, passMode, tag, randomTags.length, reroll]);
-
-    // Random toggled or the interval changed: count from now.
-    const firstRandom = useRef(true);
-    useEffect(() => {
-        if (firstRandom.current) {
-            firstRandom.current = false;
-            return;
-        }
-        setRolledAt(Date.now());
-    }, [sweepRandom, sweepInterval]);
-
-    // Reroll on the interval, counted from the last pick, while a surface
-    // is up. `deadline` is when it'll fire, for the countdown bar. The
-    // picker and putting the pointer away (H) pause it: the tag never
-    // changes out of sight. Cancelling the picker or coming back resumes
-    // where it was; picking starts a full countdown.
-    const [deadline, setDeadline] = useState<number | null>(null);
-    const deadlineRef = useRef<number | null>(null);
-    deadlineRef.current = deadline;
-    const pausedLeft = useRef<number | null>(null);
-    useEffect(() => {
-        if (!sweepRandom || passMode || !enabled || picking || hidden) {
-            if ((picking || hidden) && deadlineRef.current != null) {
-                pausedLeft.current = Math.max(1000, deadlineRef.current - Date.now());
-            }
-            setDeadline(null);
-            return;
-        }
-        const ms = pausedLeft.current ?? sweepInterval * 1000;
-        pausedLeft.current = null;
-        setDeadline(Date.now() + ms);
-        const t = setTimeout(reroll, ms);
-        return () => clearTimeout(t);
-    }, [sweepRandom, passMode, enabled, picking, hidden, sweepInterval, rolledAt, reroll]);
 
     const pickTag = useCallback(
         (t: DbTagWithCategory) => {
             // In a pass the run decides the tag.
             if (passRef.current) return;
-            pausedLeft.current = null;
             if (sweepTagId != null && sweepTagId !== t.id) tagHistory.current.push(sweepTagId);
             setSweepTagId(t.id);
-            setRolledAt(Date.now());
         },
         [sweepTagId, setSweepTagId],
     );
@@ -714,103 +647,6 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
         if (!enabled) closePicker();
     }, [enabled, closePicker]);
 
-    // ── Coverage: time seen ──────────────────────────────────────────────
-    // Saved as raw seconds; what counts as a "no" is decided when reading.
-    // Nothing counts with no tag, the picker open, the pointer put away or
-    // mid-reroll. Lean-back guard: time since the last input (a key, click,
-    // scroll or mouse movement) is only provisional. The next input
-    // confirms it; if IDLE_FILES files go by first (and IDLE_MIN_MS
-    // passes), it's dropped and nothing counts until the next input.
-    const checkTagId = useRef<number | null>(null);
-    checkTagId.current = tag && !picking && !hidden && !rollFrom ? tag.id : null;
-    type SeenByTag = Map<number, Map<number, number>>; // tag → file → seconds
-    const pending = useRef<SeenByTag>(new Map());
-    const pendingFiles = useRef(new Set<number>());
-    const queued = useRef<SeenByTag>(new Map());
-    const lastInput = useRef(Date.now());
-    const idle = useRef(false);
-    const flushSeen = useCallback(() => {
-        const byTag = queued.current;
-        if (byTag.size === 0) return;
-        queued.current = new Map();
-        for (const [tagId, seen] of byTag) {
-            const entries = [...seen].map(([fileId, seconds]) => ({ fileId, seconds }));
-            window.api.addTagCheckSeconds(tagId, entries).catch(() => {});
-        }
-    }, []);
-    const dropPending = useCallback(() => {
-        pending.current = new Map();
-        pendingFiles.current = new Set();
-    }, []);
-    const confirmInput = useCallback(() => {
-        for (const [tagId, seen] of pending.current) {
-            const into = queued.current.get(tagId) ?? new Map<number, number>();
-            for (const [fileId, seconds] of seen) {
-                into.set(fileId, (into.get(fileId) ?? 0) + seconds);
-            }
-            queued.current.set(tagId, into);
-        }
-        dropPending();
-        idle.current = false;
-        lastInput.current = Date.now();
-    }, [dropPending]);
-    const addSeen = useCallback(
-        (fileId: number, dt: number) => {
-            const tagId = checkTagId.current;
-            if (tagId == null || idle.current) return;
-            const seen = pending.current.get(tagId) ?? new Map<number, number>();
-            seen.set(fileId, (seen.get(fileId) ?? 0) + dt);
-            pending.current.set(tagId, seen);
-            pendingFiles.current.add(fileId);
-            if (
-                pendingFiles.current.size >= IDLE_FILES &&
-                Date.now() - lastInput.current >= IDLE_MIN_MS
-            ) {
-                dropPending();
-                idle.current = true;
-            }
-        },
-        [dropPending],
-    );
-    useEffect(() => {
-        flushSeen();
-    }, [tag?.id, flushSeen]);
-    // Declared before the keys below, and registered first with stable
-    // dependencies, so it sees every key even when the picker stops one.
-    useEffect(() => {
-        if (!enabled) return;
-        // Coming to a surface counts as input.
-        idle.current = false;
-        lastInput.current = Date.now();
-        const flushTimer = setInterval(flushSeen, CHECK_FLUSH_MS);
-        window.addEventListener("blur", flushSeen);
-        let mx: number | null = null;
-        let my: number | null = null;
-        const onMove = (e: MouseEvent) => {
-            if (e.screenX === mx && e.screenY === my) return;
-            mx = e.screenX;
-            my = e.screenY;
-            confirmInput();
-        };
-        const onKey = () => confirmInput();
-        const opts = { capture: true } as const;
-        window.addEventListener("keydown", onKey, opts);
-        window.addEventListener("mousedown", confirmInput, opts);
-        window.addEventListener("wheel", confirmInput, opts);
-        window.addEventListener("mousemove", onMove, opts);
-        return () => {
-            clearInterval(flushTimer);
-            window.removeEventListener("blur", flushSeen);
-            window.removeEventListener("keydown", onKey, opts);
-            window.removeEventListener("mousedown", confirmInput, opts);
-            window.removeEventListener("wheel", confirmInput, opts);
-            window.removeEventListener("mousemove", onMove, opts);
-            // Leaving: whatever was real got confirmed by the input that left.
-            dropPending();
-            flushSeen();
-        };
-    }, [enabled, flushSeen, confirmInput, dropPending]);
-
     // ── Keys ─────────────────────────────────────────────────────────────
     // Caught first (capture) and kept from everything else: the views' own
     // keys, the app-wide Z.
@@ -960,7 +796,7 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
                     // An earlier tag: take it and carry on.
                     closePicker(stack[cursor]);
                 } else {
-                    // The current tag: just let go (its countdown carries on).
+                    // The current tag: just let go.
                     closePicker();
                 }
             } else if (e.key === "ArrowDown") {
@@ -1005,7 +841,6 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
         hidden,
         applyTag,
         rolling,
-        countdown: deadline ? { deadline, interval: sweepInterval } : null,
         reroll,
         picking,
         pickingRef,
@@ -1030,8 +865,6 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
         setTarget,
         clearTarget,
         toggleTagOn,
-        checkTagId,
-        addSeen,
         registerSurface,
         passMode,
         setPassMode,

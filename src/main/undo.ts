@@ -8,7 +8,7 @@
 // puts that row back (the technique from sqlite.org/undoredo.html). Undoing
 // runs those statements newest first, with the triggers still on, so they
 // record the SQL for redoing it. Only rows written inside an action are
-// recorded: the watcher, the scanner and Sweep's screen seconds never are.
+// recorded: the watcher, the scanner and Sweep's skips never are.
 // An update records only the columns the action changed, so a later rename
 // picked up by the watcher survives an undo.
 //
@@ -158,13 +158,7 @@ export function initUndo(database: Database.Database, h: UndoHost): void {
         const setParts = cols
             .map((c) => `CASE WHEN old.${c} IS NOT new.${c} THEN ',${c}=' || quote(old.${c}) ELSE '' END`)
             .join(" || ");
-        // Undoing a new tag_checks row keeps any Sweep seconds counted on
-        // it since: only the answers come off, and the row goes only if
-        // nothing else is left on it.
-        const insertInverse =
-            table === "tag_checks"
-                ? `'UPDATE tag_checks SET rejected=0, passed=0 WHERE rowid=' || new.rowid || '; DELETE FROM tag_checks WHERE rowid=' || new.rowid || ' AND seconds=0'`
-                : `'DELETE FROM ${table} WHERE rowid=' || new.rowid`;
+        const insertInverse = `'DELETE FROM ${table} WHERE rowid=' || new.rowid`;
         database.exec(`
             DROP TRIGGER IF EXISTS temp.undo_${table}_ins;
             DROP TRIGGER IF EXISTS temp.undo_${table}_del;

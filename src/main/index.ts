@@ -15,14 +15,12 @@ import { is } from "@electron-toolkit/utils";
 import {
     initDb,
     closeDb,
-    getAllFiles,
     getFilesByFolder,
     getTagsForFile,
     getAllTags,
     getFileIdsByFilter,
     addTagToFolder,
     getDb,
-    updateEloScores,
     getFileByPath,
     getMissingFiles,
     countMissingFiles,
@@ -42,7 +40,6 @@ import {
     upsertFolder,
     getTagsForFolderByPath,
     removeTagFromFolderByPath,
-    getFolderMetadata,
     setFolderMetadataField,
     deleteFolderMetadataField,
     getAllMetadataFieldNames,
@@ -50,7 +47,6 @@ import {
     getFolderByPath,
     deleteFolderTree,
     getFolderMetadataByPath,
-    getActiveFilesByFilter,
     getMostUsedTags,
     getAllTagCategories,
     deleteTagCategory,
@@ -68,7 +64,6 @@ import {
     countRootFiles,
     getTagUsage,
     mergeTags,
-    addTagCheckSeconds,
     getTagCoverage,
     getNoesForFolder,
     previewFolderNo,
@@ -110,8 +105,6 @@ import { getMimeType, isBrowserNative, SUPPORTED_EXTENSIONS } from "./formats";
 import { getDisplayCopy } from "./displayCopy";
 import { listPlayableCopies, makePlayableCopy, originalExists } from "./playableCopy";
 import {
-    readFileSync,
-    writeFileSync,
     createReadStream,
     statSync,
     rename,
@@ -149,7 +142,6 @@ import { replaceTrackedFile } from "./replaceFile";
 import { previousVersionPath } from "./previousVersion";
 import { bakeFile } from "./bake";
 import fs from "fs/promises";
-import { getRandomFile } from "./random";
 import { addSweepSkips, getSweepFile, heartFile, heartQueue } from "./hearts";
 import {
     initUndo,
@@ -175,7 +167,6 @@ import {
     passFolderRuled,
     findPassPartner,
     unansweredInFolder,
-    countScope,
     setPassNo,
     clearPassNo,
     getFirmNoes,
@@ -325,9 +316,6 @@ function folderNameError(name: string): string | null {
 
 function registerIpcHandlers(): void {
     initExports(() => rootPath);
-    // ── Utility ──────────────────────────────────────────────────────────────
-    ipcMain.handle("ping", () => "pong");
-
     // ── Library setup ────────────────────────────────────────────────────────
 
     ipcMain.handle("select-root-folder", async () => {
@@ -450,10 +438,6 @@ function registerIpcHandlers(): void {
         return getFolderTree(rootPath);
     });
 
-    ipcMain.handle("get-all-files", () => {
-        return getAllFiles();
-    });
-
     ipcMain.handle("get-all-active-files", () => {
         return getAllActiveFiles();
     });
@@ -461,13 +445,6 @@ function registerIpcHandlers(): void {
     ipcMain.handle("get-files-in-folder", (_event, folderRelPath: string) => {
         return getFilesByFolder(folderRelPath);
     });
-
-    ipcMain.handle(
-        "get-files-by-tags",
-        (_event, filter: unknown, folderPath?: string) => {
-            return getActiveFilesByFilter(validateFilter(filter), folderPath);
-        },
-    );
 
     ipcMain.handle("get-thumbnail-path", (_event, hash: string) => {
         if (!rootPath) return null;
@@ -483,12 +460,8 @@ function registerIpcHandlers(): void {
         return makePlayableCopy(rootPath, hash, stage === "silent" ? "silent" : "sound");
     });
 
-    // The rotation setting of the file with this content (folder pictures
-    // only know the hash). 0 when there's none.
-    ipcMain.handle("file:rotation-by-hash", (_event, hash: string) => {
-        return getFileByHashAny(hash)?.rotation ?? 0;
-    });
-    // Its drawn edits (turn and crop).
+    // The drawn edits (turn and crop) of the file with this content (folder
+    // pictures only know the hash).
     ipcMain.handle("file:edits-by-hash", (_event, hash: string) => {
         const f = getFileByHashAny(hash);
         return { rotation: f?.rotation ?? 0, crop: f?.crop ?? null };
@@ -1204,12 +1177,6 @@ function registerIpcHandlers(): void {
     // Generous limit: the picker filters it for Sweep's lists (2 and 3).
     ipcMain.handle("get-related-tags", (_event, tagId: number) => getRelatedTags(tagId, 300));
 
-    ipcMain.handle(
-        "add-tag-check-seconds",
-        (_event, tagId: number, entries: { fileId: number; seconds: number }[]) =>
-            addTagCheckSeconds(tagId, entries),
-    );
-
     // -- Sweep pass mode
     const passWhich = (w: unknown): PassWhich => (w === "all" || w === "recheck" ? w : "needs-firm");
     const passSlot = (s: PassSlot): PassSlot => ({
@@ -1258,9 +1225,6 @@ function registerIpcHandlers(): void {
     ipcMain.handle("load-pass-run", () => loadPassRun());
     ipcMain.handle("save-pass-run", (_event, state: string) => savePassRun(state));
     ipcMain.handle("clear-pass-run", () => clearPassRun());
-    ipcMain.handle("count-scope", (_event, folderPrefixes: string[] | null, filter: unknown) =>
-        countScope(folderPrefixes, validateFilter(filter)),
-    );
 
     ipcMain.handle(
         "get-tag-coverage",
@@ -1526,26 +1490,6 @@ function registerIpcHandlers(): void {
         return getMostUsedTags(folderId);
     });
 
-    // -- Scroll
-
-    ipcMain.handle(
-        "get-random-file",
-        (
-            _event,
-            folderPrefixes: string[] | null,
-            filter: unknown,
-            excludeIds: number[] = [],
-            withoutTagId: number | null = null,
-        ) => {
-            return getRandomFile(
-                folderPrefixes,
-                validateFilter(filter),
-                excludeIds,
-                withoutTagId,
-            );
-        },
-    );
-
     // -- Hearts and Sweep's feed (see hearts.ts)
 
     ipcMain.handle(
@@ -1589,7 +1533,7 @@ function registerIpcHandlers(): void {
         ranksChanged(
             record(
                 `Picked ${fileLabel(order[0])} over ${order.slice(1).map(fileLabel).join(" and ")}`,
-                () => recordPick(order, rootPath ?? "all"),
+                () => recordPick(order),
                 { kind: "compare", order },
             ),
         ),

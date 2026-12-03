@@ -1,7 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { electronAPI } from "@electron-toolkit/preload";
-import { DbFile, DbFolder, DbTag, DbTagCategory, getAllTagCategories } from "@main/db";
-import type { PoolFilter } from "@main/elo";
+import { DbFile, DbFolder, DbTag, DbTagCategory } from "@main/db";
 import type { FilterNode } from "@main/tagFilter";
 import type { HistoryItem, Applied as HistoryApplied } from "@main/undo";
 import type { EditPlan } from "@main/edit";
@@ -38,7 +37,6 @@ function listen(channel: string, handler: IpcHandler): () => void {
 
 const api = {
     // ── Utility ────────────────────────────────────────────────────────────
-    ping: (): Promise<string> => ipcRenderer.invoke("ping"),
     
     onProcessMessageSent: (
         callback: (data: {
@@ -98,15 +96,12 @@ const api = {
     getSubfolders: (): Promise<FolderNode[]> =>
         ipcRenderer.invoke("get-subfolders"),
 
-    getAllFiles: (): Promise<unknown[]> => ipcRenderer.invoke("get-all-files"),
     getAllActiveFiles: (): Promise<unknown[]> =>
         ipcRenderer.invoke("get-all-active-files"),
 
     getFilesInFolder: (folderRelPath: string): Promise<unknown[]> =>
         ipcRenderer.invoke("get-files-in-folder", folderRelPath),
 
-    fileRotationByHash: (hash: string): Promise<number> =>
-        ipcRenderer.invoke("file:rotation-by-hash", hash),
     listPlayableCopies: (): Promise<{ hash: string; stage: "sound" | "silent"; path: string }[]> =>
         ipcRenderer.invoke("list-playable-copies"),
     makePlayableCopy: (hash: string, stage: "sound" | "silent"): Promise<string | null> =>
@@ -356,11 +351,6 @@ const api = {
     getRelatedTags: (tagId: number): Promise<{ id: number; n: number }[]> =>
         ipcRenderer.invoke("get-related-tags", tagId),
 
-    addTagCheckSeconds: (
-        tagId: number,
-        entries: { fileId: number; seconds: number }[],
-    ): Promise<void> => ipcRenderer.invoke("add-tag-check-seconds", tagId, entries),
-
     getPassFiles: (
         folderPrefixes: string[] | null,
         filter: FilterNode | null,
@@ -405,8 +395,6 @@ const api = {
     loadPassRun: (): Promise<string | null> => ipcRenderer.invoke("load-pass-run"),
     savePassRun: (state: string): Promise<void> => ipcRenderer.invoke("save-pass-run", state),
     clearPassRun: (): Promise<void> => ipcRenderer.invoke("clear-pass-run"),
-    countScope: (folderPrefixes: string[] | null, filter: FilterNode | null): Promise<number> =>
-        ipcRenderer.invoke("count-scope", folderPrefixes, filter),
 
     getTagCoverage: (folderPrefixes: string[] | null = null, filter: FilterNode | null = null) =>
         ipcRenderer.invoke("get-tag-coverage", folderPrefixes, filter),
@@ -415,9 +403,6 @@ const api = {
 
     getFileIdsByFilter: (filter: FilterNode | null): Promise<number[]> =>
         ipcRenderer.invoke("get-file-ids-by-filter", filter),
-
-    getFilesByFilter: (filter: FilterNode | null, folderPath?: string): Promise<DbFile[]> =>
-        ipcRenderer.invoke("get-files-by-tags", filter, folderPath),
 
     // ── Feeds (saved tag filters) and recent filters ──────────────────
     listFeeds: () => ipcRenderer.invoke("feeds:list"),
@@ -481,21 +466,6 @@ const api = {
 
     getMostUsedTags: (folderId?: number): Promise<DbTag[]> =>
         ipcRenderer.invoke("get-most-used-tags", folderId),
-
-    // ── Scroll ────────────────────────────────────────────────────────
-    getRandomFile: (
-        folderPrefixes: string[] | null,
-        filter: FilterNode | null,
-        excludeIds: number[] = [],
-        withoutTagId: number | null = null,
-    ): Promise<unknown | null> =>
-        ipcRenderer.invoke(
-            "get-random-file",
-            folderPrefixes,
-            filter,
-            excludeIds,
-            withoutTagId,
-        ),
 
     // ── Comparisons ────────────────────────────────────────────────────────
     getSweepFile: (
