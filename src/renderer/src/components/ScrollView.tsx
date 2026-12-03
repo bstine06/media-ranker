@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEdgeNear, useWheelSteps } from "@renderer/hooks/useStepMouse";
 import { INSPECT_EASE, INSPECT_MS, INSPECT_OUT_MS, LANDING_PAD_MS, pictureRect } from "@renderer/lib/inspect";
 import { CropOverlay, useEditSession } from "./EditMode";
 import { DbFile } from "@renderer/shared/types/types";
@@ -402,6 +403,15 @@ export default function ScrollView({
         }
     };
 
+    // ── Stepping with the mouse ──
+    // Wheel and swipes over the picture step one file per gesture; buttons
+    // at its left and right edges show when the mouse comes near.
+    const mouseSteps = active && !editing && !closing;
+    useWheelSteps(mouseSteps, areaRef, navigate);
+    const near = useEdgeNear(mouseSteps, areaRef);
+    const atFirst = !!progress && progress.index <= 1;
+    const atLast = !!progress && progress.index >= progress.total;
+
     // Directly in the library folder: it belongs to Unsorted, not a folder.
     const unsorted = !!currentFile && !currentFile.path.includes("/");
 
@@ -445,9 +455,36 @@ export default function ScrollView({
             )}
         </div>
     );
+    const edgeButton = (dir: "up" | "down", shown: boolean) => (
+        <button
+            onClick={() => navigate(dir)}
+            title={dir === "up" ? "Previous (Q)" : "Next (E)"}
+            className="absolute top-1/2 z-20 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/50 text-neutral-200 transition-opacity duration-200 hover:bg-black/70"
+            style={{
+                ...(dir === "up" ? { left: 12 } : { right: sidebarWidth + 4 + 12 }),
+                opacity: shown ? 1 : 0,
+                pointerEvents: shown ? "auto" : "none",
+            }}
+        >
+            <svg
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={2}
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="h-5 w-5"
+            >
+                <path d={dir === "up" ? "M12.5 4.5L7 10l5.5 5.5" : "M7.5 4.5L13 10l-5.5 5.5"} />
+            </svg>
+        </button>
+    );
+
     return (
         <div className="relative flex min-h-0 flex-1">
             {backBar}
+            {edgeButton("up", near.left && !atFirst)}
+            {edgeButton("down", near.right && !atLast)}
             <div
                 className="relative flex min-h-0 flex-1 flex-col"
             >
