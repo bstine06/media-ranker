@@ -28,7 +28,10 @@ import {
 } from "./scanner";
 import { saveRootPath, INTERNAL_NAMES } from "./config";
 import { unlink } from "fs/promises";
-import { pendingAppRenames } from "./index";
+
+/** Folders the app is renaming itself: the watcher skips the rename
+ *  events those cause (see rename-folder). */
+export const pendingAppRenames = new Set<string>();
 
 const RENAME_WINDOW_MS = 2000;
 
