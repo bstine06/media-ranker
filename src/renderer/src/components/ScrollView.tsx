@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useEdgeNear, useWheelSteps } from "@renderer/hooks/useStepMouse";
+import { useEdgeNear } from "@renderer/hooks/useEdgeNear";
 import { INSPECT_EASE, INSPECT_MS, INSPECT_OUT_MS, LANDING_PAD_MS, pictureRect } from "@renderer/lib/inspect";
 import { CropOverlay, useEditSession } from "./EditMode";
 import { DbFile } from "@renderer/shared/types/types";
@@ -404,11 +404,9 @@ export default function ScrollView({
     };
 
     // ── Stepping with the mouse ──
-    // Wheel and swipes over the picture step one file per gesture; buttons
-    // at its left and right edges show when the mouse comes near.
-    const mouseSteps = active && !editing && !closing;
-    useWheelSteps(mouseSteps, areaRef, navigate);
-    const near = useEdgeNear(mouseSteps, areaRef);
+    // Buttons at the picture's left and right edges, shown when the mouse
+    // comes near (the same steps as Q / E).
+    const near = useEdgeNear(active && !editing && !closing, areaRef);
     const atFirst = !!progress && progress.index <= 1;
     const atLast = !!progress && progress.index >= progress.total;
 
