@@ -2,8 +2,8 @@ import Database from "better-sqlite3";
 import { validateFilter, replaceTagInFilter, type FilterNode } from "../tagFilter";
 import { type DbTag, type DbTagCategory } from "./types";
 import { getDb } from "./connection";
-import { RuleError, contradictionMessage, dropTagsCoveredByInheritance, folderContradiction } from "./rules";
-import { rebuildTagImplied } from "./implications";
+import { RuleError, contradictionMessage, folderContradiction, normalizeTagName } from "./shared";
+import { dropTagsCoveredByInheritance, rebuildTagImplied } from "./inheritance";
 
 // Tags and tag categories: names, order, merging, deleting, usage.
 
@@ -37,14 +37,6 @@ export function getMostUsedTags(folderId?: number): DbTag[] {
     return getDb()
         .prepare(query)
         .all(folderId != null ? [folderId] : []) as DbTag[];
-}
-
-// ── Tag queries ──────────────────────────────────────────────────────────────
-
-// Tag names are lowercased and trimmed, with single spaces inside ("Big  Cat "
-// is "big cat"): the tag pointer's search takes two spaces in a row as a pick.
-export function normalizeTagName(name: string): string {
-    return name.trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 // The order_index that puts a tag last in category `?`.
@@ -236,12 +228,6 @@ export function mergeCaseDuplicateTags(db: Database.Database): void {
             }
         }
     })();
-}
-
-export function getTagByName(name: string): DbTag | undefined {
-    return getDb()
-        .prepare(`SELECT * FROM tags WHERE name = ?`)
-        .get(normalizeTagName(name)) as DbTag | undefined;
 }
 
 export function getAllTags(): DbTag[] {

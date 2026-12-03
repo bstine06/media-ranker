@@ -3,7 +3,8 @@ import { statSync } from "fs";
 import { filterSql, type FilterNode } from "../tagFilter";
 import { type DbFile } from "./types";
 import { getDb } from "./connection";
-import { dropTagsCoveredByInheritance } from "./rules";
+import { folderLikePattern } from "./shared";
+import { dropTagsCoveredByInheritance } from "./inheritance";
 
 // Files: adding and finding them, paths and folders, status (missing,
 // cleanup), rotation and crop.
@@ -164,28 +165,6 @@ export function getAllActiveFiles(): DbFile[] {
             `SELECT * FROM files WHERE status = 'active' ORDER BY elo_score DESC`,
         )
         .all() as DbFile[];
-}
-
-// LIKE pattern matching everything inside a folder (not sibling folders that
-// merely share a name prefix, e.g. "cats" must not match "cats2/…").
-// Use with `ESCAPE '\\'`.
-export function folderLikePattern(folderRelPath: string): string {
-    const escaped = folderRelPath.replace(/[\\%_]/g, (c) => `\\${c}`);
-    return `${escaped}/%`;
-}
-
-/** The collection selection as a WHERE condition on `f.path`: null = all
- *  collections (no condition), [] = none selected (matches nothing). ""
- *  is Unsorted: files directly in the library folder. */
-export function folderScopeSql(
-    folderPrefixes: string[] | null,
-): { sql: string; params: string[] } | null {
-    if (folderPrefixes === null) return null;
-    if (folderPrefixes.length === 0) return { sql: "0", params: [] };
-    const folders = folderPrefixes.filter((p) => p !== "");
-    const conds = folders.map(() => "f.path LIKE ? ESCAPE '\\'");
-    if (folders.length < folderPrefixes.length) conds.push("f.path NOT LIKE '%/%'");
-    return { sql: `(${conds.join(" OR ")})`, params: folders.map(folderLikePattern) };
 }
 
 export function getFilesByFolder(folderRelPath: string): DbFile[] {

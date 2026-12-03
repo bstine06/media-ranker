@@ -1,9 +1,8 @@
 import { type FilterNode } from "../tagFilter";
 import { type DbFile, type DbTag } from "./types";
 import { getDb } from "./connection";
-import { NOT_FOLDER_NO, dropTagsCoveredByInheritance } from "./rules";
-import { tagName } from "./implications";
-import { scopeSql } from "./coverage";
+import { CONFLICTS_SQL, NOT_FOLDER_NO, scopeSql, tagName } from "./shared";
+import { dropTagsCoveredByInheritance } from "./inheritance";
 
 // A file's own tags and noes: reading them (own or inherited, and
 // conflicts), tagging, untagging, clearing a no.
@@ -56,28 +55,6 @@ export function getTagsForFile(fileId: number): FileTag[] {
         ...(conflicts.has(r.id) ? { conflict: conflicts.get(r.id) } : {}),
     }));
 }
-
-// SQL (alias c = a tag_checks row): its file's folder gives it the tag.
-export const FOLDER_GIVES = `EXISTS (
-    SELECT 1 FROM files cf JOIN folder_tags fo ON fo.folder_id = cf.folder_id
-    WHERE cf.id = c.file_id
-      AND (fo.tag_id = c.tag_id OR EXISTS (
-          SELECT 1 FROM tag_implied ti
-          WHERE ti.tag_id = fo.tag_id AND ti.implied_id = c.tag_id)))`;
-
-// Conflicts, as (file_id, tag_id) pairs: a hard no on a tag the file's
-// folder gives it (a batch no can't take that off), or a tag the file has
-// from its own tags that its folder rules out (after a move kept it, or a
-// tag link added later). `kind` 1 / 2 respectively.
-export const CONFLICTS_SQL = `
-    SELECT c.file_id, c.tag_id, 1 AS kind,
-           (SELECT cf.folder_id FROM files cf WHERE cf.id = c.file_id) AS folder_id
-    FROM tag_checks c
-    WHERE c.rejected = 1 AND ${FOLDER_GIVES}
-    UNION
-    SELECT n.file_id, n.tag_id, 2, n.folder_id FROM file_folder_noes n
-    WHERE EXISTS (SELECT 1 FROM file_effective_tags e
-                  WHERE e.file_id = n.file_id AND e.tag_id = n.tag_id)`;
 
 function conflictsForFile(fileId: number): Map<number, string> {
     const rows = getDb()

@@ -1,78 +1,10 @@
 import { getDb } from "./connection";
-import { affectedFiles, dropTagsCoveredByInheritance, summarizeRemoved, type AffectedFile } from "./rules";
+import { affectedFiles, summarizeRemoved, tagName, type AffectedFile } from "./shared";
+import { dropTagsCoveredByInheritance, rebuildTagImplied } from "./inheritance";
 
-// Tag links (kitten → cat): adding, removing, previewing, and the
-// derived tag_implied table.
-
-// "kitten" implies "cat": anything tagged kitten inherits cat (see
-// file_effective_tags and dropTagsCoveredByInheritance).
-
-export interface TagImplication {
-    tag_id: number;
-    implies_id: number;
-}
-
-export function getTagImplications(): TagImplication[] {
-    return getDb()
-        .prepare(`SELECT tag_id, implies_id FROM tag_implications`)
-        .all() as TagImplication[];
-}
-
-// Refills tag_implied from tag_implications. Links that go round in a
-// circle can't be added, but if one ever exists its links are dropped
-// rather than let every tag in it inherit (and so delete) the others.
-export function rebuildTagImplied(): void {
-    const db = getDb();
-    const links = getTagImplications();
-    const next = new Map<number, number[]>();
-    for (const { tag_id, implies_id } of links) {
-        next.set(tag_id, [...(next.get(tag_id) ?? []), implies_id]);
-    }
-    const reach = (from: number): Set<number> => {
-        const seen = new Set<number>();
-        const stack = [...(next.get(from) ?? [])];
-        while (stack.length > 0) {
-            const id = stack.pop()!;
-            if (seen.has(id)) continue;
-            seen.add(id);
-            stack.push(...(next.get(id) ?? []));
-        }
-        return seen;
-    };
-    db.transaction(() => {
-        const inCycle = links.filter((l) => reach(l.implies_id).has(l.tag_id));
-        if (inCycle.length > 0) {
-            console.error("Dropping tag links that form a cycle:", inCycle);
-            const del = db.prepare(
-                `DELETE FROM tag_implications WHERE tag_id = ? AND implies_id = ?`,
-            );
-            for (const l of inCycle) {
-                del.run(l.tag_id, l.implies_id);
-                next.set(
-                    l.tag_id,
-                    (next.get(l.tag_id) ?? []).filter((id) => id !== l.implies_id),
-                );
-            }
-        }
-        db.prepare(`DELETE FROM tag_implied`).run();
-        const insert = db.prepare(
-            `INSERT INTO tag_implied (tag_id, implied_id) VALUES (?, ?)`,
-        );
-        for (const tagId of next.keys()) {
-            for (const implied of reach(tagId)) insert.run(tagId, implied);
-        }
-    })();
-}
+// Tag links (kitten → cat): adding, removing, previewing.
 
 export type TagImplicationResult = { ok: true } | { ok: false; error: string };
-
-export function tagName(id: number): string | undefined {
-    return (
-        getDb().prepare(`SELECT name FROM tags WHERE id = ?`).get(id) as
-            | { name: string }
-            | undefined
-    )?.name;
-}
 
 // Why `tagId` can't imply `impliesId`, or null if it can.
 function implicationError(tagId: number, impliesId: number): string | null {

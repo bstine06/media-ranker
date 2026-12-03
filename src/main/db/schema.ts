@@ -1,14 +1,14 @@
 import Database from "better-sqlite3";
 import { join } from "path";
 import { getDb, closeDb, peekDb, setDb } from "./connection";
+import { dropTagsCoveredByInheritance, rebuildTagImplied } from "./inheritance";
 import { OUTSIDE } from "./picks";
 import { normalizeFolderIds } from "./folders";
-import { dropTagsCoveredByInheritance } from "./rules";
 import { mergeCaseDuplicateTags } from "./tags";
-import { rebuildTagImplied } from "./implications";
 
 // Opening a library: the tables, the views, the migrations (old
-// columns added, data versions with a backup first).
+// columns added, data versions with a backup first). The top layer:
+// nothing imports it but index.ts.
 
 export function initDb(rootPath: string): Database.Database {
     const dbPath = join(rootPath, "_media_index.db");

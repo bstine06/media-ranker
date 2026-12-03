@@ -1,31 +1,9 @@
-import { filterSql, type FilterNode } from "../tagFilter";
+import { type FilterNode } from "../tagFilter";
 import { getDb } from "./connection";
-import { CONFLICTS_SQL } from "./fileTags";
-import { folderScopeSql } from "./files";
+import { CONFLICTS_SQL, scopeSql } from "./shared";
 
 // Coverage: per tag, how many files are answered yes or no, over the
 // library or a scope.
-
-// Conditions limiting files (alias f) to a scope: folders and/or a tag
-// filter, as Sweep and Browse use them. Active files only.
-export function scopeSql(
-    folderPrefixes: string[] | null,
-    filter: FilterNode | null,
-): { sql: string; params: unknown[] } {
-    const conds = [`f.status = 'active'`];
-    const params: unknown[] = [];
-    const inFolders = folderScopeSql(folderPrefixes);
-    if (inFolders) {
-        conds.push(inFolders.sql);
-        params.push(...inFolders.params);
-    }
-    const tagFilter = filterSql(filter);
-    if (tagFilter) {
-        conds.push(tagFilter.sql);
-        params.push(...tagFilter.params);
-    }
-    return { sql: conds.join(" AND "), params };
-}
 
 // Coverage: for each tag, what's needed to count files settled yes or no,
 // over the library or a scope (folders and/or a tag filter). Yes: the file

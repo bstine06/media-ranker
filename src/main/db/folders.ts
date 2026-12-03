@@ -1,7 +1,7 @@
 import { basename } from "path";
 import { type DbFolder, type DbFolderMetadata, type DbMetadataField } from "./types";
 import { getDb } from "./connection";
-import { folderLikePattern } from "./files";
+import { folderLikePattern, getFolderByPath } from "./shared";
 
 // Collections (top-level folders): their rows, pictures and metadata.
 
@@ -33,12 +33,6 @@ export function upsertFolder(path: string, name: string): DbFolder {
     return db
         .prepare(`SELECT * FROM folders WHERE path = ?`)
         .get(path) as DbFolder;
-}
-
-export function getFolderByPath(path: string): DbFolder | undefined {
-    return getDb().prepare(`SELECT * FROM folders WHERE path = ?`).get(path) as
-        | DbFolder
-        | undefined;
 }
 
 export function setFolderProfileImage(

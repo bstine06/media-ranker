@@ -1,6 +1,6 @@
 import { getDb } from "./connection";
-import { NOT_FOLDER_NO, affectedFiles, dropTagsCoveredByInheritance, type AffectedFile } from "./rules";
-import { tagName } from "./implications";
+import { NOT_FOLDER_NO, affectedFiles, tagName, type AffectedFile } from "./shared";
+import { dropTagsCoveredByInheritance } from "./inheritance";
 import { addTagToFile } from "./fileTags";
 
 // Batches: one answer for a tag on many files at once, or a folder
