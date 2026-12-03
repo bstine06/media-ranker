@@ -764,7 +764,10 @@ export default function CompareView({
                 held: heldRef.current,
             };
             try {
-                const res = await window.api.recordPick([winner, ...losers].map((f) => f.id));
+                const res = await window.api.recordPick(
+                    [winner, ...losers].map((f) => f.id),
+                    poolRef.current,
+                );
                 if (res) {
                     undoStackRef.current = [...undoStackRef.current, undo].slice(-UNDO_LIMIT);
                     await showPick(losers);

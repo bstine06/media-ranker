@@ -289,7 +289,9 @@ declare global {
                 unsettled: boolean,
             ) => Promise<DbFile[] | null>;
             /** A pick: the first is the best of these. Returns them as they are now. */
-            recordPick: (order: number[]) => Promise<DbFile[] | null>;
+            /** `from`: the pool shown (a tag filter on: the pick doesn't
+             *  help settle a file). */
+            recordPick: (order: number[], from?: PoolFilter) => Promise<DbFile[] | null>;
             getFolderMetadata: (
                 folderRelPath: string,
             ) => Promise<{ key: string; value: string; type: string }[]>;

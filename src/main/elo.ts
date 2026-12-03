@@ -12,18 +12,21 @@ const weightOf = (n: number): number => Math.log2(n) / (n - 1);
  * Records a pick: the first file is the best of these (nothing is said
  * between the others). Updates their
  * scores (the others follow with the refit, see scores.ts). Returns them as
- * they are now, in that order.
+ * they are now, in that order. `from`: the pool Compare showed them from; a
+ * pick made with a tag filter on counts in full but doesn't help settle a
+ * file (see scorePick).
  */
-export function recordPick(order: number[]): DbFile[] | null {
+export function recordPick(order: number[], from?: PoolFilter): DbFile[] | null {
     const db = getDb();
     const byId = db.prepare("SELECT * FROM files WHERE id = ?");
     const now = (): DbFile[] => order.map((id) => byId.get(id) as DbFile);
     if (order.length < 2 || new Set(order).size !== order.length || !now().every(Boolean)) return null;
     const weight = weightOf(order.length);
+    const tagFiltered = filterSql(from?.filter) !== null;
     try {
         db.transaction(() => {
             for (const loser of order.slice(1)) {
-                const s = scorePick(order[0], loser, weight);
+                const s = scorePick(order[0], loser, weight, tagFiltered);
                 updateEloScores(order[0], loser, s.winner, s.loser, s.outside, weight);
             }
         })();
