@@ -16,38 +16,64 @@ export function HeartIcon({ className = "", style }: { className?: string; style
     );
 }
 
-/** A stamp in the middle of its (positioned) parent; `n` restarts it. */
-export function HeartStamp({ n, size }: { n: number; size: number }): JSX.Element {
+/**
+ * A stamp in its (positioned) parent, centred on `at` (fractions of the
+ * parent; the middle by default). `n` restarts it. `stick`: pops in and
+ * stays (Sweep: it rides along with the file until that leaves the
+ * screen); otherwise it floats up and fades.
+ */
+export function HeartStamp({
+    n,
+    size,
+    at = { x: 0.5, y: 0.5 },
+    stick = false,
+}: {
+    n: number;
+    size: number;
+    at?: { x: number; y: number };
+    stick?: boolean;
+}): JSX.Element {
     return (
         <HeartIcon
             key={n}
-            className="pointer-events-none absolute left-1/2 top-1/2 z-30 text-pink-500"
+            className="pointer-events-none absolute z-30 text-pink-500"
             style={{
+                left: `${at.x * 100}%`,
+                top: `${at.y * 100}%`,
                 width: size,
                 height: size,
                 filter: "drop-shadow(0 4px 18px rgba(0,0,0,0.45))",
-                animation: "heart-stamp 800ms ease-out forwards",
+                animation: stick ? "heart-stick 450ms ease-out forwards" : "heart-stamp 800ms ease-out forwards",
             }}
         />
     );
 }
 
-/** How big a stamp is on media this size. */
-export const stampSize = (w: number, h: number): number => Math.max(48, Math.min(140, Math.min(w, h) * 0.35));
+/** How big a stamp is in a container (a lane, a Compare column, the file
+ *  view's media area) this tall: the same for every file in it, whatever
+ *  its shape. */
+export const stampSize = (containerHeight: number): number => Math.max(40, Math.min(140, containerHeight * 0.3));
 
-type StampAt = { id: number; rect: { left: number; top: number; width: number; height: number } };
+type StampAt = { id: number; rect: { left: number; top: number; width: number; height: number }; size: number };
 const listeners = new Set<(s: StampAt) => void>();
 let stampId = 0;
 
 /**
- * Hearts a file. `at`: where to stamp it (the media's element or its box on
- * screen); null: the caller draws its own stamp (Sweep's tiles move).
+ * Hearts a file. `at`: where to stamp it (centred on the media's element or
+ * its box on screen); null: the caller draws its own stamp (Sweep's tiles
+ * move). `sizeBy`: the container whose height sets the stamp's size (by
+ * default `at` itself), so files of any shape get the same size heart.
  */
-export function heartFile(file: DbFile, at: Element | DOMRect | null): void {
+export function heartFile(file: DbFile, at: Element | DOMRect | null, sizeBy?: Element | null): void {
     window.api.heartFile(file.id).catch((err: unknown) => console.error("Heart failed:", err));
     if (!at) return;
     const r = at instanceof Element ? at.getBoundingClientRect() : at;
-    const s: StampAt = { id: ++stampId, rect: { left: r.left, top: r.top, width: r.width, height: r.height } };
+    const h = sizeBy ? sizeBy.getBoundingClientRect().height : r.height;
+    const s: StampAt = {
+        id: ++stampId,
+        rect: { left: r.left, top: r.top, width: r.width, height: r.height },
+        size: stampSize(h),
+    };
     for (const l of listeners) l(s);
 }
 
@@ -68,7 +94,7 @@ export function HeartStamps(): JSX.Element {
         <>
             {stamps.map((s) => (
                 <div key={s.id} className="pointer-events-none fixed z-[90]" style={s.rect}>
-                    <HeartStamp n={s.id} size={stampSize(s.rect.width, s.rect.height)} />
+                    <HeartStamp n={s.id} size={s.size} />
                 </div>
             ))}
         </>
@@ -81,7 +107,7 @@ export function HeartStamps(): JSX.Element {
  */
 export function useHeartKey(
     active: boolean,
-    target: () => { file: DbFile; at: Element | DOMRect | null } | null,
+    target: () => { file: DbFile; at: Element | DOMRect | null; sizeBy?: Element | null } | null,
 ): void {
     const targetRef = useRef(target);
     targetRef.current = target;
@@ -93,7 +119,7 @@ export function useHeartKey(
             const t = targetRef.current();
             if (!t) return;
             e.preventDefault();
-            heartFile(t.file, t.at);
+            heartFile(t.file, t.at, t.sizeBy);
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);

@@ -453,3 +453,26 @@ Compare queue
 [ ] "Unsettled files" on: the queue doesn't take over (its own choice)
 [ ] Queue empty: Compare picks as before (whole library)
 [ ] ⌘Z of a pick that placed a file: it's back in the queue
+
+
+── 27. HEART SIZE, STICKING STAMPS, HEART CURSOR ───────────────────────
+Size (same for every file in a container, whatever its shape)
+[ ] Sweep: hearts on tall, wide and square files in one lane are all the
+    same size; with 2–3 lanes they're smaller (lane height), still equal
+[ ] Compare: a wide file (not reaching full height) gets the same size
+    heart as a tall one
+[ ] File view: same size heart for a wide and a tall file
+[ ] Pass and Browse: hearts look right (not huge, not tiny)
+Sweep
+[ ] The cursor over the strip is a small white heart (no triangle), centred
+    on the mouse; mouse out: it rests at the top of its lane; W moves it
+[ ] Click: the pink heart pops in right where the cursor was and stays on
+    the file, riding along with it until it leaves the screen
+[ ] S with the mouse over a file: the heart lands under the cursor
+[ ] S with the cursor resting (mouse off the strip), or shifted with W:
+    heart in the middle of the file
+[ ] Heart the same file again: the heart moves to the new spot
+[ ] Rotate (R) a hearted file: the heart stays on it (same relative spot)
+[ ] Overlay hidden (H): no cursor heart, clicks don't stamp (as before)
+Other views
+[ ] Compare, file view, Pass, Browse: still centred, floats up and fades

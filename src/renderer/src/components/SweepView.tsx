@@ -5,7 +5,7 @@ import { useTags } from "@renderer/contexts/TagsContext";
 import { useSettings } from "@renderer/contexts/SettingsContext";
 import { usePin } from "@renderer/contexts/PinContext";
 import { KEYS, claimSpaceAndTab, isTyping } from "@renderer/lib/keys";
-import { HeartStamp, heartFile, stampSize } from "@renderer/lib/heart";
+import { HeartIcon, HeartStamp, heartFile, stampSize } from "@renderer/lib/heart";
 import { turnedAspect } from "@renderer/lib/turn";
 import { measureAspect, useLaneFullscreen } from "./lane";
 import { MediaSpot } from "@renderer/media/MediaLayer";
@@ -500,12 +500,11 @@ function SweepStrip({
         } else {
             const mouseLane = Math.max(0, Math.min(n - 1, Math.floor(mouseY.current / laneH)));
             lane = (mouseLane + laneOffset.current) % n;
-            // The triangle's tip on that spot (kept low enough that the
-            // label isn't cut off at the top).
+            // The heart cursor centred on that spot (kept inside the strip).
             const y = lane * laneH + (mouseY.current - mouseLane * laneH);
             el.style.left = `${mouseX.current}px`;
-            el.style.top = `${Math.max(y, el.offsetHeight)}px`;
-            el.style.transform = "translate(-50%, -100%)";
+            el.style.top = `${Math.max(y, el.offsetHeight / 2)}px`;
+            el.style.transform = "translate(-50%, -50%)";
         }
         if (lane !== pointerLaneRef.current) {
             pointerLaneRef.current = lane;
@@ -601,8 +600,9 @@ function SweepStrip({
     const laneHeight = laneCount > 0 ? box.height / laneCount : box.height;
 
     // Heart stamps on tiles (they move, so each draws its own), by tile
-    // key; `n` counting so each restarts.
-    const [stamps, setStamps] = useState<Record<number, number>>({});
+    // key: where on the tile (fractions), `n` counting so each restarts.
+    // A stamp stays until its tile leaves the screen.
+    const [stamps, setStamps] = useState<Record<number, TileStamp>>({});
     const stampCount = useRef(0);
 
     // The live set speed: scrolling changes it straight away (finer than the
@@ -728,10 +728,25 @@ function SweepStrip({
             skipBuffer.current.delete(item.file.id);
             heartedOnScreen.current.add(item.file.id);
             const n = ++stampCount.current;
-            setStamps((m) => ({ ...m, [item.key]: n }));
+            setStamps((m) => ({ ...m, [item.key]: { n, at: stampSpot(item.key) } }));
         },
         [contentOnly],
     );
+
+    // Where on the tile a heart lands: under the heart cursor (a click, or
+    // S with the mouse over the strip); the middle when the cursor is
+    // resting or off the tile (a W lane shift).
+    const stampSpot = (key: number): { x: number; y: number } => {
+        const middle = { x: 0.5, y: 0.5 };
+        const cursor = pointerRef.current;
+        const tile = boxRef.current?.querySelector(`[data-tile-key="${key}"]`);
+        if (mouseX.current == null || !cursor || !tile) return middle;
+        const c = cursor.getBoundingClientRect();
+        const t = tile.getBoundingClientRect();
+        const x = (c.left + c.width / 2 - t.left) / t.width;
+        const y = (c.top + c.height / 2 - t.top) / t.height;
+        return x >= 0 && x <= 1 && y >= 0 && y <= 1 ? { x, y } : middle;
+    };
 
     const rotateLeftRef = useRef(rotateLeft);
     rotateLeftRef.current = rotateLeft;
@@ -1110,7 +1125,7 @@ function StripLane({
     isPointerLane: boolean;
     mouseX: React.MutableRefObject<number | null>;
     keyCounter: React.MutableRefObject<number>;
-    stamps: Record<number, number>;
+    stamps: Record<number, TileStamp>;
     onTileClick: (item: StripItem) => void;
     /** A scrub's tile: its player stays the focused one meanwhile. */
     lockKey: number | null;
@@ -1622,6 +1637,10 @@ function LaneEndCard({ size }: { size: number }): JSX.Element {
     );
 }
 
+/** A heart stamp on a Sweep tile: where (fractions of the tile), and a
+ *  count that restarts it. */
+type TileStamp = { n: number; at: { x: number; y: number } };
+
 function StripTile({
     item,
     width,
@@ -1655,8 +1674,8 @@ function StripTile({
     play: boolean;
     /** Some of it on screen: with X, heard. */
     seen: boolean;
-    /** Just hearted: a stamp (the number restarts it). */
-    stamp?: number;
+    /** Hearted: a stamp where it was hearted, until the tile goes. */
+    stamp?: TileStamp;
     onClick: () => void;
 }): JSX.Element {
     // Heard: the pointer's file, or (X) every video with any part on screen
@@ -1702,7 +1721,7 @@ function StripTile({
                     onClick,
                 }}
             />
-            {stamp != null && <HeartStamp n={stamp} size={stampSize(width, height)} />}
+            {stamp != null && <HeartStamp n={stamp.n} at={stamp.at} size={stampSize(height)} stick />}
         </div>
     );
 }
@@ -1732,18 +1751,15 @@ function SweepToolbar({ speed, onSpeed }: { speed: number; onSpeed: (speed: numb
 }
 
 // ─── Pointer ───────────────────────────────────────────────────────────────
-// Marks the active file (the mouse is hidden over the strip). Its tip is the
-// bottom centre, unless `originTop`: resting, nothing pointed at.
+// The heart cursor: marks the active file (the mouse is hidden over the
+// strip) and shows what a click does. Centred on the mouse; resting (nothing
+// pointed at, `originTop`), it sits at the top of its lane.
 
 function SweepPointer({ originTop }: { originTop: boolean }): JSX.Element {
     return (
-        <div
-            className="h-0 w-0 border-x-[7px] border-x-transparent"
-            style={
-                originTop
-                    ? { borderTop: "10px solid rgba(255,255,255,0.9)" }
-                    : { borderTop: "10px solid rgba(255,255,255,0.9)", filter: "drop-shadow(0 1px 2px rgba(0,0,0,0.6))" }
-            }
+        <HeartIcon
+            className="h-[18px] w-[18px] text-white/90"
+            style={originTop ? undefined : { filter: "drop-shadow(0 1px 2px rgba(0,0,0,0.6))" }}
         />
     );
 }

@@ -69,5 +69,11 @@ html, body, #root {
     70% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
     100% { opacity: 0; transform: translate(-50%, -62%) scale(1.05); }
 }
+/* Sweep's heart stamp: pops in and stays (it goes with its file). */
+@keyframes heart-stick {
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(0.4); }
+    55% { opacity: 1; transform: translate(-50%, -50%) scale(1.15); }
+    100% { opacity: 0.92; transform: translate(-50%, -50%) scale(1); }
+}
 @keyframes sweep-ending { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 .sweep-countdown-fill[data-ending="1"] { animation: sweep-ending 0.7s ease-in-out infinite; }
