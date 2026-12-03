@@ -364,3 +364,23 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] Edit a description: that tag re-checks straight away
 [ ] A tag with too few answers ("Needs 1 more yes"): one more yes re-checks it
 [ ] Another library: its own saved results
+
+
+── 24. SEARCH HISTORY + REFINED SEARCHES ───────────────────────────────
+[ ] Click into the empty search box: a menu with Recent / Refined tabs;
+    typing closes it; clicking elsewhere closes it; Esc closes it
+[ ] Recorded only when used: Enter, opening a result, or marking one;
+    typing "r", "re", "red" and clearing adds nothing
+[ ] Recent: newest first, up to 20; the same words again move to the top
+    (no duplicate, "Red" = "red")
+[ ] Refined searches show [refined] [−2] [+1] (white / red / green) at the
+    right; only the kinds it has
+[ ] Click or ↑ / ↓ + Enter runs one (and moves it to the top)
+[ ] ✕ in Recent: off the history, its marks stay (Refined still has it)
+[ ] Refined tab: every search with marks, however old; ✕ clears that
+    search's marks; the count on the tab follows
+[ ] Clear history: Recent empty, Refined untouched
+[ ] Clear all refinements: asks "Clear refinements on N searches? This
+    can't be undone."; Cancel keeps them; Clear empties Refined and the
+    Refined button on the current search goes
+[ ] Another library: its own history and refinements

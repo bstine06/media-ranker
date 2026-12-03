@@ -427,6 +427,12 @@ declare global {
             modelSearchMarks: (text: string) => Promise<{ fileId: number; kind: "yes" | "no" }[]>;
             modelSearchMark: (text: string, fileId: number, kind: "yes" | "no" | null) => Promise<void>;
             modelSearchClear: (text: string) => Promise<void>;
+            modelSearchRecord: (text: string) => Promise<void>;
+            modelSearchHistory: () => Promise<{ text: string; no: number; yes: number }[]>;
+            modelSearchHistoryRemove: (text: string) => Promise<void>;
+            modelSearchHistoryClear: () => Promise<void>;
+            modelSearchRefined: () => Promise<{ text: string; no: number; yes: number }[]>;
+            modelSearchClearAll: () => Promise<void>;
             modelSimilar: (
                 fileId: number,
                 candidates: number[] | null,

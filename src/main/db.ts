@@ -858,6 +858,16 @@ function runMigrations(db: Database.Database): void {
         );
     `);
 
+    // Migration 15: search history (searches used: Enter, a result opened or
+    // marked), per search words as marks are kept.
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS search_history (
+            query TEXT    PRIMARY KEY,
+            text  TEXT    NOT NULL,
+            at    INTEGER NOT NULL
+        );
+    `);
+
     // Migration 13: a tag's description, for the Model.
     if (!(db.prepare(`PRAGMA table_info(tags)`).all() as { name: string }[]).some((c) => c.name === "description")) {
         db.exec(`ALTER TABLE tags ADD COLUMN description TEXT`);
@@ -3048,6 +3058,67 @@ export function setSearchMark(text: string, fileId: number, kind: "yes" | "no" |
 
 export function clearSearchMarks(text: string): void {
     getDb().prepare(`DELETE FROM search_marks WHERE query = ?`).run(searchKey(text));
+}
+
+/** A search, with how many files it has marked "not this" / "more like this". */
+export interface SearchEntry {
+    text: string;
+    no: number;
+    yes: number;
+}
+
+const markCounts = `
+    (SELECT COUNT(*) FROM search_marks m JOIN files f ON f.id = m.file_id
+     WHERE m.query = q.query AND m.kind = 'no' AND f.status = 'active') AS no,
+    (SELECT COUNT(*) FROM search_marks m JOIN files f ON f.id = m.file_id
+     WHERE m.query = q.query AND m.kind = 'yes' AND f.status = 'active') AS yes`;
+
+/** Kept: the most recent searches; older ones go. */
+const HISTORY_KEEP = 50;
+
+export function recordSearch(text: string): void {
+    const clean = text.trim().replace(/\s+/g, " ");
+    if (!clean) return;
+    const db = getDb();
+    db.prepare(
+        `INSERT INTO search_history (query, text, at) VALUES (?, ?, ?)
+         ON CONFLICT (query) DO UPDATE SET text = excluded.text, at = excluded.at`,
+    ).run(searchKey(clean), clean, Date.now());
+    db.prepare(
+        `DELETE FROM search_history WHERE query NOT IN (SELECT query FROM search_history ORDER BY at DESC LIMIT ?)`,
+    ).run(HISTORY_KEEP);
+}
+
+/** Recent searches, newest first. */
+export function getSearchHistory(limit = 20): SearchEntry[] {
+    return getDb()
+        .prepare(`SELECT q.text, ${markCounts} FROM search_history q ORDER BY q.at DESC LIMIT ?`)
+        .all(limit) as SearchEntry[];
+}
+
+export function removeSearchHistory(text: string): void {
+    getDb().prepare(`DELETE FROM search_history WHERE query = ?`).run(searchKey(text));
+}
+
+export function clearSearchHistory(): void {
+    getDb().prepare(`DELETE FROM search_history`).run();
+}
+
+/** Every search with marks (on files still here), most recently marked first. */
+export function getRefinedSearches(): SearchEntry[] {
+    return (getDb()
+        .prepare(
+            `SELECT COALESCE(h.text, q.query) AS text, ${markCounts}
+             FROM (SELECT m.query, MAX(m.at) AS last FROM search_marks m
+                   JOIN files f ON f.id = m.file_id AND f.status = 'active' GROUP BY m.query) q
+             LEFT JOIN search_history h ON h.query = q.query
+             ORDER BY q.last DESC`,
+        )
+        .all() as SearchEntry[]);
+}
+
+export function clearAllSearchMarks(): void {
+    getDb().prepare(`DELETE FROM search_marks`).run();
 }
 
 /** A tag's description for the Model (empty: none). */

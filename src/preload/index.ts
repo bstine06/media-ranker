@@ -604,6 +604,14 @@ const api = {
     modelSearchMark: (text: string, fileId: number, kind: "yes" | "no" | null): Promise<void> =>
         ipcRenderer.invoke("model:search-mark", text, fileId, kind),
     modelSearchClear: (text: string): Promise<void> => ipcRenderer.invoke("model:search-clear", text),
+    modelSearchRecord: (text: string): Promise<void> => ipcRenderer.invoke("model:search-record", text),
+    modelSearchHistory: (): Promise<{ text: string; no: number; yes: number }[]> =>
+        ipcRenderer.invoke("model:search-history"),
+    modelSearchHistoryRemove: (text: string): Promise<void> => ipcRenderer.invoke("model:search-history-remove", text),
+    modelSearchHistoryClear: (): Promise<void> => ipcRenderer.invoke("model:search-history-clear"),
+    modelSearchRefined: (): Promise<{ text: string; no: number; yes: number }[]> =>
+        ipcRenderer.invoke("model:search-refined"),
+    modelSearchClearAll: (): Promise<void> => ipcRenderer.invoke("model:search-clear-all"),
     modelLearn: (force?: boolean): Promise<SkillsState> => ipcRenderer.invoke("model:learn", force),
     onModelSkills: (callback: (s: SkillsState) => void) => {
         const handler = (_: unknown, s: SkillsState) => callback(s);

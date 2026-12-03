@@ -23,7 +23,13 @@ import { setPriority } from "os";
 import path from "path";
 import { Readable } from "stream";
 import {
+    clearAllSearchMarks,
+    clearSearchHistory,
     clearSearchMarks,
+    getRefinedSearches,
+    getSearchHistory,
+    recordSearch,
+    removeSearchHistory,
     getDb,
     getDuplicateIgnores,
     getSearchMarks,
@@ -1185,6 +1191,12 @@ export function initModel(): void {
         setSearchMark(text, fileId, kind),
     );
     ipcMain.handle("model:search-clear", (_e, text: string) => clearSearchMarks(text));
+    ipcMain.handle("model:search-record", (_e, text: string) => recordSearch(text));
+    ipcMain.handle("model:search-history", () => getSearchHistory());
+    ipcMain.handle("model:search-history-remove", (_e, text: string) => removeSearchHistory(text));
+    ipcMain.handle("model:search-history-clear", () => clearSearchHistory());
+    ipcMain.handle("model:search-refined", () => getRefinedSearches());
+    ipcMain.handle("model:search-clear-all", () => clearAllSearchMarks());
     ipcMain.handle("model:similar", (_e, fileId: number, candidates: number[] | null) =>
         similarFiles(fileId, candidates),
     );

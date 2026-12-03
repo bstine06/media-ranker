@@ -33,6 +33,7 @@ import ConfirmDialog from "@renderer/components/ConfirmDialog";
 import { usePin } from "@renderer/contexts/PinContext";
 import { useSimilarRequest } from "@renderer/contexts/SimilarRequestContext";
 import ThumbnailImage from "@renderer/shared/components/ThumbnailImage";
+import SearchHistory from "./SearchHistory";
 import { useModelStatus } from "@renderer/hooks/useModelStatus";
 
 // ─── BrowseView ───────────────────────────────────────────────────────────────
@@ -664,6 +665,7 @@ export default function BrowseView({
         } else if (selectMode || e?.metaKey || e?.ctrlKey) {
             toggleSelected(file);
         } else {
+            if (search && !similar) recordSearch(search.text);
             openFileView(index);
         }
     };
@@ -719,7 +721,10 @@ export default function BrowseView({
         if (!text) return;
         // "Not this" leaves at once; the new order follows.
         if (kind === "no") setSearch((s) => (s ? { ...s, hidden: [...s.hidden, file.id] } : s));
-        void window.api.modelSearchMark(text, file.id, kind).then(() => setMarksVersion((v) => v + 1));
+        void window.api.modelSearchMark(text, file.id, kind).then(() => {
+            setMarksVersion((v) => v + 1);
+            recordSearch(text);
+        });
     };
     const clearMarks = () => {
         const text = searchText.trim();
@@ -728,6 +733,28 @@ export default function BrowseView({
         void window.api.modelSearchClear(text).then(() => setMarksVersion((v) => v + 1));
     };
     const searchMarkOf = (fileId: number) => marks.find((m) => m.fileId === fileId)?.kind ?? null;
+    // Search history: a search counts once it's used (Enter, a result opened
+    // or marked). The menu shows under the empty box while it has focus.
+    const [historyOpen, setHistoryOpen] = useState(false);
+    const [searchHistoryVersion, setSearchHistoryVersion] = useState(0);
+    const searchRowRef = useRef<HTMLDivElement>(null);
+    const recordSearch = (text = searchText) => {
+        if (!text.trim()) return;
+        void window.api.modelSearchRecord(text).then(() => setSearchHistoryVersion((v) => v + 1));
+    };
+    useEffect(() => {
+        if (searchText) setHistoryOpen(false);
+    }, [searchText]);
+    useEffect(() => {
+        if (!historyOpen) return;
+        const onDown = (e: MouseEvent) => {
+            const t = e.target as HTMLElement;
+            if (searchRowRef.current?.contains(t) || t.closest("[data-modal]")) return;
+            setHistoryOpen(false);
+        };
+        window.addEventListener("mousedown", onDown);
+        return () => window.removeEventListener("mousedown", onDown);
+    }, [historyOpen]);
     useEffect(() => {
         const text = searchText.trim();
         if (!text || !canSearch) {
@@ -1407,7 +1434,7 @@ export default function BrowseView({
         </div>
 
         {/* Search */}
-        <div className="flex items-center gap-2 border-b border-neutral-800 px-5 py-1.5">
+        <div ref={searchRowRef} className="relative flex items-center gap-2 border-b border-neutral-800 px-5 py-1.5">
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} className="h-3.5 w-3.5 shrink-0 text-neutral-600">
                 <circle cx="8.5" cy="8.5" r="5.5" />
                 <path d="M13 13l4 4" strokeLinecap="round" />
@@ -1428,12 +1455,17 @@ export default function BrowseView({
                 disabled={!canSearch}
                 hidden={!!similar}
                 onChange={(e) => setSearchText(e.target.value)}
+                onFocus={() => !searchText && setHistoryOpen(true)}
+                onClick={() => !searchText && setHistoryOpen(true)}
                 onKeyDown={(e) => {
                     e.stopPropagation();
                     if (e.key === "Escape") {
                         if (searchText) setSearchText("");
                         else (e.target as HTMLInputElement).blur();
-                    } else if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                    } else if (e.key === "Enter") {
+                        recordSearch();
+                        (e.target as HTMLInputElement).blur();
+                    }
                 }}
                 maxLength={300}
                 placeholder={
@@ -1516,6 +1548,18 @@ export default function BrowseView({
                         </div>
                     )}
                 </div>
+            )}
+            {historyOpen && !similar && !searchText && canSearch && (
+                <SearchHistory
+                    version={searchHistoryVersion + marksVersion}
+                    onPick={(text) => {
+                        setHistoryOpen(false);
+                        setSearchText(text);
+                        recordSearch(text);
+                    }}
+                    onClose={() => setHistoryOpen(false)}
+                    onChanged={() => setMarksVersion((v) => v + 1)}
+                />
             )}
             {(searchText || similar) && (
                 <button
