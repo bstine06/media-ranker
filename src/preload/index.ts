@@ -497,8 +497,7 @@ const api = {
         unsettled: boolean,
     ): Promise<unknown[] | null> => ipcRenderer.invoke("refit-set", ids, from, fixed, unsettled),
 
-    recordPick: (order: number[], from?: unknown): Promise<unknown[] | null> =>
-        ipcRenderer.invoke("record-pick", order, from),
+    recordPick: (order: number[]): Promise<unknown[] | null> => ipcRenderer.invoke("record-pick", order),
 
     // Tag manager
 

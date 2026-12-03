@@ -20,11 +20,11 @@ export function registerCompareHandlers(): void {
             refitSet(ids, pool(from), fixed, unsettled),
     );
 
-    ipcMain.handle("record-pick", (_event, order: number[], from?: PoolFilter) =>
+    ipcMain.handle("record-pick", (_event, order: number[]) =>
         ranksChanged(
             record(
                 `Picked ${fileLabel(order[0])} over ${order.slice(1).map(fileLabel).join(" and ")}`,
-                () => recordPick(order, from ? pool(from) : undefined),
+                () => recordPick(order),
                 { kind: "compare", order },
             ),
         ),

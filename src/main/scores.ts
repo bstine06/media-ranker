@@ -357,17 +357,9 @@ export interface PickScore {
     sd: number;
     settled: number;
 }
-/** `tagFiltered`: made with a tag filter on; never counts as a pick against
- *  other collections (they all share the tag, so they say little about
- *  where the file sits in the library). */
-export function scorePick(
-    winnerId: number,
-    loserId: number,
-    count = 1,
-    tagFiltered = false,
-): { winner: PickScore; loser: PickScore; outside: boolean } {
+export function scorePick(winnerId: number, loserId: number, count = 1): { winner: PickScore; loser: PickScore; outside: boolean } {
     const h = picks();
-    const outsidePick = !tagFiltered && isOutsidePick(winnerId, loserId);
+    const outsidePick = isOutsidePick(winnerId, loserId);
     add(h, winnerId, loserId, outsidePick ? 1 : 0, count);
     const ids = new Set([winnerId, loserId]);
     for (let k = 0; k < h.winners.length; k++) {
