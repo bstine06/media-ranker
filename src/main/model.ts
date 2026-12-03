@@ -22,7 +22,7 @@ import { mkdir, rename, rm, unlink } from "fs/promises";
 import { setPriority } from "os";
 import path from "path";
 import { Readable } from "stream";
-import { getDb, getDuplicateIgnores, getTagAnswers, getTagMoments, setTagMoment } from "./db";
+import { getDb, getDuplicateIgnores, getTagAnswers, getTagMoments } from "./db";
 import type { TagSkill } from "./modelLearner";
 export type { TagSkill } from "./modelLearner";
 
@@ -808,17 +808,6 @@ function keepTextVec(text: string, vec: number[], onDisk: boolean): void {
     }
 }
 
-/** Learns the tag from its answers (and moments) as they are now and
- *  orders these files by how unsure it is about each. */
-function rankForTag(tagId: number, candidates: number[]): Promise<ModelRanking> {
-    if (!installed || !root || !index) return Promise.resolve({ order: candidates, moments: {}, error: "The model isn't ready" });
-    const a = getTagAnswers().find((t) => t.tagId === tagId) ?? { yes: [], no: [] };
-    const description =
-        (getDb().prepare(`SELECT description FROM tags WHERE id = ?`).get(tagId) as { description: string | null } | undefined)
-            ?.description ?? undefined;
-    return runRank(a.yes, a.no, getTagMoments(tagId), candidates, description, true);
-}
-
 /** Search: these files, best match for the words first, each video's
  *  best-matching moment. */
 function searchFiles(text: string, candidates: number[]): Promise<ModelRanking> {
@@ -1035,7 +1024,6 @@ export function initModel(): void {
 
     ipcMain.handle("model:status", () => getModelStatus());
     ipcMain.handle("model:learn", () => learnTags());
-    ipcMain.handle("model:rank", (_e, tagId: number, candidates: number[]) => rankForTag(tagId, candidates));
     ipcMain.handle("model:search", (_e, text: string, candidates: number[]) => searchFiles(text, candidates));
     ipcMain.handle("model:similar", (_e, fileId: number, candidates: number[] | null) =>
         similarFiles(fileId, candidates),
@@ -1043,7 +1031,6 @@ export function initModel(): void {
     ipcMain.handle("model:duplicates", () => dup);
     ipcMain.handle("model:find-duplicates", () => findDuplicates());
     ipcMain.handle("model:stop-duplicates", () => stopDuplicates());
-    ipcMain.handle("model:set-moment", (_e, fileId: number, tagId: number, t: number) => setTagMoment(fileId, tagId, t));
     ipcMain.handle("model:download", () => void downloadModel());
     ipcMain.handle("model:cancel-download", () => download?.abort.abort());
     ipcMain.handle("model:remove", () => removeModel());

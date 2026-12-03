@@ -412,10 +412,6 @@ declare global {
             modelSetPaused: (paused: boolean) => Promise<void>;
             modelSetFast: (fast: boolean) => Promise<void>;
             modelSweepOpen: (open: boolean) => Promise<void>;
-            modelRank: (
-                tagId: number,
-                candidates: number[],
-            ) => Promise<{ order: number[]; moments: Record<number, number>; error?: string }>;
             modelSearch: (
                 text: string,
                 candidates: number[],
@@ -428,7 +424,6 @@ declare global {
             modelFindDuplicates: () => Promise<import("./src/shared/types/types").DuplicateState>;
             modelStopDuplicates: () => Promise<void>;
             onModelDuplicates: (callback: (s: import("./src/shared/types/types").DuplicateState) => void) => () => void;
-            modelSetMoment: (fileId: number, tagId: number, t: number) => Promise<void>;
             modelLearn: () => Promise<import("./src/shared/types/types").SkillsState>;
             onModelSkills: (
                 callback: (s: import("./src/shared/types/types").SkillsState) => void,

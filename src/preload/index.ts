@@ -588,8 +588,6 @@ const api = {
     modelSetPaused: (paused: boolean): Promise<void> => ipcRenderer.invoke("model:set-paused", paused),
     modelSetFast: (fast: boolean): Promise<void> => ipcRenderer.invoke("model:set-fast", fast),
     modelSweepOpen: (open: boolean): Promise<void> => ipcRenderer.invoke("model:sweep-open", open),
-    modelRank: (tagId: number, candidates: number[]): Promise<ModelRanking> =>
-        ipcRenderer.invoke("model:rank", tagId, candidates),
     modelSimilar: (fileId: number, candidates: number[] | null): Promise<ModelRanking> =>
         ipcRenderer.invoke("model:similar", fileId, candidates),
     modelDuplicates: (): Promise<DuplicateState> => ipcRenderer.invoke("model:duplicates"),
@@ -601,8 +599,6 @@ const api = {
     },
     modelSearch: (text: string, candidates: number[]): Promise<ModelRanking> =>
         ipcRenderer.invoke("model:search", text, candidates),
-    modelSetMoment: (fileId: number, tagId: number, t: number): Promise<void> =>
-        ipcRenderer.invoke("model:set-moment", fileId, tagId, t),
     modelLearn: (): Promise<SkillsState> => ipcRenderer.invoke("model:learn"),
     onModelSkills: (callback: (s: SkillsState) => void) => {
         const handler = (_: unknown, s: SkillsState) => callback(s);

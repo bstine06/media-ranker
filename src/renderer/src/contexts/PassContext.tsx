@@ -20,11 +20,9 @@ import ConfirmDialog from "@renderer/components/ConfirmDialog";
 
 /** Which files a pass goes through: Unanswered (needs-firm: no firm answer
  *  for the tag: yes, hard no, pass no), Recheck (those plus files answered
- *  by hand; skips what a rule decides), Full audit (all: every file), or a
- *  Model round (model: the unanswered files, the ones the model is least
- *  sure about first, each video at the moment it thinks shows the tag;
- *  re-ordered as answers come in). */
-export type PassWhich = "needs-firm" | "recheck" | "all" | "model";
+ *  by hand; skips what a rule decides), or Full audit (all: every file).
+ *  (Model rounds are gone: a saved one resumes as Unanswered.) */
+export type PassWhich = "needs-firm" | "recheck" | "all";
 
 /** A round's tag (the lower one, Space) and optionally a second (the upper
  *  one, V), answered together. */
@@ -83,50 +81,6 @@ export interface Round {
     batched?: number[];
     /** The list's order (file ids) before anything was dropped. */
     fullOrder?: number[];
-    /** A model round: each video's best moment (seconds), and answers since
-     *  the files ahead were last re-ordered. */
-    moments?: Record<number, number>;
-    sinceRank?: number;
-    /** A model round the model couldn't order (in plain words): its files
-     *  are in the round's own order. `detail`: the raw error. */
-    modelError?: { text: string; detail: string };
-    /** The latest re-order that failed, said once in the round. */
-    modelNote?: { text: string; n: number };
-}
-
-/** A model round re-orders the files ahead after this many answers. */
-const RERANK_EVERY = 5;
-
-/** Why the model couldn't order a round, in plain words. */
-export function modelErrorText(error: string): string {
-    if (error.startsWith("Needs at least")) return "this tag needs a description, or a yes and a no among files the Model has read";
-    if (error.includes("isn't ready") || error === "No library") return "the Model isn't ready";
-    if (error.startsWith("Description:")) return "the tag's description couldn't be read";
-    if (error.includes("stopped")) return "the Model stopped unexpectedly";
-    return "the Model hit a problem";
-}
-
-/** A model round's files: the model's order, and each video's moment; on
- *  failure, the files as given and why. */
-async function modelOrder(
-    tagId: number,
-    files: DbFile[],
-): Promise<{ files: DbFile[]; moments: Record<number, number>; error?: { text: string; detail: string } }> {
-    if (files.length === 0) return { files, moments: {} };
-    let r: { order: number[]; moments: Record<number, number>; error?: string };
-    try {
-        r = await window.api.modelRank(tagId, files.map((f) => f.id));
-    } catch (err) {
-        r = { order: files.map((f) => f.id), moments: {}, error: String(err) };
-    }
-    if (r.error) console.error("Model round:", r.error);
-    const byId = new Map(files.map((f) => [f.id, f]));
-    const ordered = r.order.map((id) => byId.get(id)).filter((f): f is DbFile => !!f);
-    return {
-        files: ordered,
-        moments: r.moments,
-        ...(r.error ? { error: { text: modelErrorText(r.error), detail: r.error } } : {}),
-    };
 }
 
 /** `pos` on a round's start card / its end card. */
@@ -243,7 +197,10 @@ async function fromSaved(json: string): Promise<PassRun | null> {
             pos = fileIds.slice(0, pos).filter((id) => byId.has(id)).length;
             if (pos >= files.length) pos = CARD;
         }
-        return { ...x, files };
+        // A saved model round (they're gone): its files, as Unanswered.
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const { moments: _m, sinceRank: _s, modelError: _e, modelNote: _n, ...round } = x as any;
+        return { ...round, which: (x.which as string) === "model" ? "needs-firm" : x.which, files };
     });
     const { v: _v, ...rest } = saved;
     return { ...rest, tags, t: 0, pos };
@@ -453,10 +410,7 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
             slot: PassSlot,
             which: PassWhich,
         ): Promise<Round> => {
-            let files = await listFor(r, slot, which);
-            let moments: Record<number, number> | undefined;
-            let modelError: Round["modelError"];
-            if (which === "model") ({ files, moments, error: modelError } = await modelOrder(slot.tagId, files));
+            const files = await listFor(r, slot, which);
             return {
                 id: nextId.current++,
                 tagId: slot.tagId,
@@ -466,8 +420,6 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
                 started: false,
                 // (Without it the end card just won't show before → after.)
                 before: await snapCoverage(r.scope, slotIds(slot)).catch(() => ({})),
-                ...(moments ? { moments, sinceRank: 0 } : {}),
-                ...(modelError ? { modelError } : {}),
             };
         },
         [listFor],
@@ -648,9 +600,7 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
             // A tag may have been deleted since it was picked.
             await settle();
             if (busy.current || !tagMap.has(start.tagId)) return;
-            // (A model round is one tag.)
-            const upperId =
-                start.which !== "model" && start.upperId != null && tagMap.has(start.upperId) ? start.upperId : null;
+            const upperId = start.upperId != null && tagMap.has(start.upperId) ? start.upperId : null;
             busy.current = true;
             try {
                 const base = {
@@ -713,64 +663,17 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
     }, [setRun, openLobby]);
     const leaveRun = useCallback(() => setRunActive(false), []);
 
-    /** A model round: learns again from the answers so far and re-orders
-     *  the files after the current one (what's on screen stays). */
-    const rerank = useCallback(
-        async (roundId: number) => {
-            const r = runRef.current;
-            const tr = r?.tags.find((x) => x.id === roundId);
-            if (!r || !tr || r.tags[r.t] !== tr || r.pos < 0) return;
-            const from = r.pos + 1;
-            const ahead = tr.files.slice(from);
-            if (ahead.length < 2) return;
-            try {
-                const ordered = await modelOrder(tr.tagId, ahead);
-                const now = runRef.current;
-                const cur = now?.tags.find((x) => x.id === roundId);
-                if (!now || !cur || now.tags[now.t] !== cur || now.pos < 0) return;
-                // Only the files still ahead now (it may have moved on).
-                const keep = new Set(cur.files.slice(now.pos + 1).map((f) => f.id));
-                const reordered = ordered.files.filter((f) => keep.has(f.id));
-                const rest = cur.files.slice(now.pos + 1).filter((f) => !reordered.some((g) => g.id === f.id));
-                const files = [...cur.files.slice(0, now.pos + 1), ...reordered, ...rest];
-                const err = ordered.error;
-                setRun({
-                    ...now,
-                    tags: now.tags.map((x) =>
-                        x.id !== roundId
-                            ? x
-                            : err
-                              ? { ...x, modelNote: { text: err.text, n: (x.modelNote?.n ?? 0) + 1 } }
-                              : { ...x, files, moments: { ...x.moments, ...ordered.moments } },
-                    ),
-                });
-            } catch (err) {
-                console.error("Model round: couldn't re-order:", err);
-            }
-        },
-        [setRun],
-    );
-
     const forward = useCallback(async () => {
         const r = runRef.current;
         if (!r || busy.current) return;
         const next = nextSpot(r, r.t, r.pos);
         if (next) {
-            let tags =
+            const tags =
                 r.pos === CARD && !r.tags[r.t].started
                     ? r.tags.map((x, i) => (i === r.t ? { ...x, started: true } : x))
                     : r.tags;
-            // A model round: every few answers, the files ahead re-ordered.
-            const tr = tags[r.t];
-            let rerankId: number | null = null;
-            if (tr.which === "model" && r.pos >= 0 && next[0] === r.t && next[1] >= 0) {
-                const since = (tr.sinceRank ?? 0) + 1;
-                if (since >= RERANK_EVERY) rerankId = tr.id;
-                tags = tags.map((x, i) => (i === r.t ? { ...x, sinceRank: since >= RERANK_EVERY ? 0 : since } : x));
-            }
             // (What's next is worked out afresh on each arrival at the end.)
             setRun({ ...r, tags, t: next[0], pos: next[1] });
-            if (rerankId != null) void rerank(rerankId);
             return;
         }
         // The last end card: the next round.
@@ -810,7 +713,7 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
         } finally {
             busy.current = false;
         }
-    }, [findNext, makeRound, offerPartner, setRun, rerank]);
+    }, [findNext, makeRound, offerPartner, setRun]);
 
     const back = useCallback(() => {
         const r = runRef.current;
