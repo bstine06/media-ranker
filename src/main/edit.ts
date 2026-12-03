@@ -3,7 +3,7 @@
 // the app until then (see DbFile.rotation / crop / format).
 //
 // Lossless wherever possible: a turn alone in the file's own format goes
-// through bake.ts's writeTurned (EXIF / display-rotation flags); a crop or a
+// through turn.ts's writeTurned (EXIF / display-rotation flags); a crop or a
 // new format rewrites the pixels:
 //   - PNG, TIFF, BMP out: lossless (but often bigger than a lossy source).
 //   - JPEG, WebP, AVIF, HEIC out: re-saved at high quality (lossy).
@@ -20,7 +20,7 @@ import { tmpdir } from "os";
 import sharp from "sharp";
 import type { DbFile } from "./db";
 import { ffmpegBin, needsSips } from "./imageConvert";
-import { writeTurned, bakePlan } from "./bake";
+import { writeTurned, bakePlan } from "./turn";
 
 const execFileAsync = promisify(execFile);
 
