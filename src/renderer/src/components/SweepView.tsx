@@ -5,7 +5,7 @@ import { useTags } from "@renderer/contexts/TagsContext";
 import { useSettings } from "@renderer/contexts/SettingsContext";
 import { usePin } from "@renderer/contexts/PinContext";
 import { KEYS, claimSpaceAndTab, isTyping } from "@renderer/lib/keys";
-import { HeartIcon, HeartStamp, heartFile, stampSize } from "@renderer/lib/heart";
+import { HeartIcon, HeartStamp, heartFile, sweepStampSize } from "@renderer/lib/heart";
 import { turnedAspect } from "@renderer/lib/turn";
 import { measureAspect, useLaneFullscreen } from "./lane";
 import { MediaSpot } from "@renderer/media/MediaLayer";
@@ -1721,7 +1721,7 @@ function StripTile({
                     onClick,
                 }}
             />
-            {stamp != null && <HeartStamp n={stamp.n} at={stamp.at} size={stampSize(height)} stick />}
+            {stamp != null && <HeartStamp n={stamp.n} at={stamp.at} size={sweepStampSize(height)} stick />}
         </div>
     );
 }

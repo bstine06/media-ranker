@@ -476,3 +476,9 @@ Sweep
 [ ] Overlay hidden (H): no cursor heart, clicks don't stamp (as before)
 Other views
 [ ] Compare, file view, Pass, Browse: still centred, floats up and fades
+Smaller Sweep hearts + tilt
+[ ] Sweep hearts are small (near the cursor heart's size, a bit bigger),
+    not a splash over the picture
+[ ] Every heart (Sweep and the other views) turns as it pops in and lands
+    tilted, a different random amount each time (up to 15° either way);
+    Sweep's stays at that tilt, the others float off at it

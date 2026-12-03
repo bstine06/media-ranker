@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { DbFile } from "@renderer/shared/types/types";
 import { KEYS, isTyping } from "./keys";
 
@@ -33,6 +33,8 @@ export function HeartStamp({
     at?: { x: number; y: number };
     stick?: boolean;
 }): JSX.Element {
+    // Each stamp lands at its own tilt, -15° to 15°.
+    const tilt = useMemo(() => Math.random() * 30 - 15, [n]);
     return (
         <HeartIcon
             key={n}
@@ -40,6 +42,7 @@ export function HeartStamp({
             style={{
                 left: `${at.x * 100}%`,
                 top: `${at.y * 100}%`,
+                ["--tilt" as string]: `${tilt}deg`,
                 width: size,
                 height: size,
                 filter: "drop-shadow(0 4px 18px rgba(0,0,0,0.45))",
@@ -53,6 +56,10 @@ export function HeartStamp({
  *  view's media area) this tall: the same for every file in it, whatever
  *  its shape. */
 export const stampSize = (containerHeight: number): number => Math.max(40, Math.min(140, containerHeight * 0.3));
+
+/** Sweep's stamps: much smaller (they stay on the file, near the heart
+ *  cursor's size rather than a splash over the picture). */
+export const sweepStampSize = (laneHeight: number): number => Math.max(26, Math.min(56, laneHeight * 0.08));
 
 type StampAt = { id: number; rect: { left: number; top: number; width: number; height: number }; size: number };
 const listeners = new Set<(s: StampAt) => void>();
