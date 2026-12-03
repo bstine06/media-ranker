@@ -315,9 +315,11 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
     const {
         sweepTagId,
         setSweepTagId,
-        sweepRandom,
         sweepInterval,
     } = useSettings();
+    // Timed random rerolls were Sweep's (its toolbar turned them on); Sweep
+    // no longer tags, so they stay off. ` still picks one at random.
+    const sweepRandom = false;
 
     // Random only lands on tags meant for full coverage; any tag can be picked.
     const randomTags = useMemo(() => everyTag.filter(fullCoverage), [everyTag]);

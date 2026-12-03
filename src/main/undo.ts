@@ -45,6 +45,7 @@ const TRACKED_TABLES = [
     "tag_implications",
     "tag_implied",
     "comparisons",
+    "hearts",
     "kept_comparisons",
     "tag_checks",
     "feeds",

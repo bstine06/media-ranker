@@ -61,5 +61,13 @@ html, body, #root {
 @keyframes sweep-pick-fill { from { transform: scaleX(0); } to { transform: scaleX(1); } }
 @keyframes sweep-flash { 0% { opacity: 0; } 15% { opacity: 1; } 100% { opacity: 0; } }
 @keyframes sweep-flash-twice { 0% { opacity: 0; } 12% { opacity: 1; } 35% { opacity: 0.1; } 50% { opacity: 1; } 100% { opacity: 0; } }
+/* A heart stamp: pops in, holds, floats up and fades. */
+@keyframes heart-stamp {
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(0.4); }
+    18% { opacity: 1; transform: translate(-50%, -50%) scale(1.15); }
+    30% { transform: translate(-50%, -50%) scale(1); }
+    70% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+    100% { opacity: 0; transform: translate(-50%, -62%) scale(1.05); }
+}
 @keyframes sweep-ending { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
 .sweep-countdown-fill[data-ending="1"] { animation: sweep-ending 0.7s ease-in-out infinite; }

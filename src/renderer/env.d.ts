@@ -271,6 +271,22 @@ declare global {
                 /** Only files without this tag (Sweep). */
                 withoutTagId?: number | null,
             ) => Promise<import("./types").DbFile | null>;
+            /** Sweep's next file: little-seen files first, settled ones
+             *  rarely; `plain` (overlay hidden): any at random. */
+            getSweepFile: (
+                folderPrefixes: string[] | null,
+                filter: FilterNode | null,
+                excludeIds: number[],
+                plain: boolean,
+            ) => Promise<import("./types").DbFile | null>;
+            /** Sweep: time on screen without a heart, weighted by screen share. */
+            addSweepSkips: (entries: { fileId: number; weight: number }[]) => Promise<void>;
+            /** "Place this properly": into Compare's queue. False: nothing
+             *  changed (already waiting, hearted this session). */
+            heartFile: (fileId: number) => Promise<boolean>;
+            /** Hearted files in this Compare pool still waiting, first first. */
+            getHeartQueue: (from: PoolFilter) => Promise<number[]>;
+            onHeartsChanged: (callback: () => void) => () => void;
             /** The next files to compare (`include`: with these, if they fit;
              *  `pin`: with this one, whatever the filters say). */
             getSet: (

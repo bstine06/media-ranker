@@ -391,3 +391,65 @@ Tick each box as you go. Note anything odd next to the item.
     Not section and suggestions still there
 [ ] Tags still go on with the tag pointer (T, type, pick; Space), new tags too
 [ ] Folder panel, Pass lobby and Tag Manager boxes unchanged
+
+
+── 26. SWEEP IS FOR TASTE: HEARTS + SKIPS ──────────────────────────────
+Sweep, no tagging
+[ ] No tag pointer in Sweep: no tag label, Tab / T / right click / ` do
+    nothing; Space does nothing; right click shows no menu
+[ ] Toolbar: just Speed (no "Sweeping for", Skipping answered, Random)
+[ ] A plain white triangle marks the active file; follows the mouse; rests
+    at the top of its lane when the mouse leaves; W moves it down a lane
+[ ] Bottom-right hint starts "click or S: heart"
+[ ] G, R, K, X, F, 1–4, 5 / 6, Q / E, + / − still work as before
+[ ] End card (tiny collection): "No more files…" and the scope; no tag pill,
+    no "Pass this tag"
+[ ] Other views: the tag pointer no longer rerolls on a timer (` still does)
+Hearts in Sweep
+[ ] Click a tile: a pink heart pops on it and fades (~0.8 s), moving with
+    the tile; the history gets "Hearted [file]"
+[ ] S hearts the file under the triangle (same stamp)
+[ ] Heart the same file again this session: stamp shows, no new history
+    entry
+[ ] ⌘Z right after a heart: "Undid: Hearted …"; Compare's count drops back
+H (overlay hidden)
+[ ] H hides the toolbar, triangle and hint; H again brings them back
+[ ] While hidden: clicks and S do nothing (no stamp, no history entry)
+[ ] While hidden the feed is plain random (settled / top files come up as
+    often as any)
+[ ] H inside the file view over Sweep (G) doesn't toggle Sweep's overlay
+Skips
+[ ] Sweep a while, quit, reopen: the files seen most come up less; fresh
+    ones more; settled files rarely; heavily skipped ones still turn up
+    now and then
+[ ] Skips don't count while stopped, rewinding, fast-forwarding, scrubbing,
+    with the window in the back, or with the overlay hidden
+[ ] With 3 lanes, a file counts about a third as much per second (hard to
+    see; check sweep_skips weights in the db)
+[ ] Hearting a file throws away its skip for that pass
+[ ] Old per-tag Sweep seconds are gone (db version 3; tag_checks rows with
+    only seconds deleted, firm noes kept); a pre-migration backup was made
+Hearts everywhere (S)
+[ ] Compare: S hearts the file in the lens (stamp on that card)
+[ ] File view (from Browse, Sweep, Pass, Compare): S hearts the file on
+    screen (stamp on it); works with the overlay hidden too; Compare / Sweep
+    / Pass underneath don't also react
+[ ] Pass: S hearts the current file (stamp over the lane)
+[ ] Browse grid / rows: S hearts the tile under the mouse (stamp on it)
+[ ] S in a text box types an s (no heart)
+[ ] No "liked" mark appears on files anywhere except Compare's badge
+Compare queue
+[ ] With hearted files waiting: strip shows a pink heart + "N to place"
+    (only in the selected collections / filter); hidden when none
+[ ] Hearted files on cards: a small pink heart by the collection chip;
+    H hides it with the collection chip
+[ ] Hearted files come up first (not straight back after being on screen:
+    one queued file comes every other set)
+[ ] Most-hearted (across app sessions) first; then oldest heart
+[ ] With 4+ waiting, they often face each other
+[ ] A hearted file leaves the queue after 3 picks since the heart AND
+    settled (count drops, badge goes)
+[ ] Heart a settled, placed file: back in the queue for 3 more picks
+[ ] "Unsettled files" on: the queue doesn't take over (its own choice)
+[ ] Queue empty: Compare picks as before (whole library)
+[ ] ⌘Z of a pick that placed a file: it's back in the queue

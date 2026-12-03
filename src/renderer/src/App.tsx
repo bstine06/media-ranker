@@ -14,6 +14,7 @@ import PassView from "./components/PassView";
 import SweepView from "./components/SweepView";
 import TagManagerView from "./components/TagManagerView";
 import { CursorPointer } from "./components/TagPointer";
+import { HeartStamps } from "./lib/heart";
 import { HistoryDrawer, UndoToast } from "./components/History";
 import { PendingDock } from "./components/PendingDock";
 import SingleFileView from "./components/SingleFileView";
@@ -357,6 +358,7 @@ export default function App(): JSX.Element {
                     ))}
             </div>
             <CursorPointer />
+            <HeartStamps />
             <UndoToast />
         </div>
     );

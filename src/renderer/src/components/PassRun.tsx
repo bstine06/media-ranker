@@ -30,6 +30,7 @@ import { MediaScope, MediaSpot } from "@renderer/media/MediaLayer";
 import type { MediaControls } from "./MediaPlayer";
 import { Liftable } from "@renderer/media/Liftable";
 import { INSPECT_OUT_MS } from "@renderer/lib/inspect";
+import { heartFile } from "@renderer/lib/heart";
 import { turnedAspect } from "@renderer/lib/turn";
 import { TagPill } from "./TagPill";
 import { CollectionChip } from "./ScopeSummary";
@@ -771,6 +772,11 @@ export default function PassRun({
                 case "KeyK":
                     e.preventDefault();
                     if (!e.repeat && file) onCompare(file);
+                    break;
+                case KEYS.heart:
+                    // S: heart the file (a stamp on it), as everywhere.
+                    e.preventDefault();
+                    if (!e.repeat && file) heartFile(file, boxRef.current);
                     break;
             }
         };

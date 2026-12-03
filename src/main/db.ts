@@ -269,6 +269,28 @@ export function initDb(rootPath: string): Database.Database {
             PRIMARY KEY (file_id, tag_id)
         );
 
+        -- Hearts (S, or a click in Sweep): "place this one properly". A
+        -- hearted file is in Compare's queue until it has had 3 picks since
+        -- (comparison_count >= base_count + 3) and is settled; hearting it
+        -- again puts it back. sessions: how many app sessions hearted it
+        -- (the queue goes most-hearted first). Library data (undoable).
+        CREATE TABLE IF NOT EXISTS hearts (
+            file_id      INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+            base_count   INTEGER NOT NULL DEFAULT 0,
+            sessions     INTEGER NOT NULL DEFAULT 1,
+            last_session TEXT    NOT NULL DEFAULT '',
+            hearted_at   TEXT    NOT NULL DEFAULT (datetime('now'))
+        );
+
+        -- Sweep: each file's time on screen without a heart, weighted by the
+        -- share of the screen it took up (a skip). The feed shows files with
+        -- little of it first. Not undoable (like the old screen seconds).
+        CREATE TABLE IF NOT EXISTS sweep_skips (
+            file_id    INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+            weight     REAL    NOT NULL DEFAULT 0,
+            updated_at TEXT    NOT NULL DEFAULT (datetime('now'))
+        );
+
         -- The one unfinished Sweep pass (JSON, see PassContext), so it
         -- can be resumed after the app closes. Cleared when it finishes.
         CREATE TABLE IF NOT EXISTS pass_run (
@@ -343,6 +365,14 @@ export function initDb(rootPath: string): Database.Database {
     if (migrate) {
         // Version 2: tags differing only by case/spaces become one tag.
         if (version < 2) mergeCaseDuplicateTags(db);
+        // Version 3: Sweep's per-tag screen seconds are gone (Sweep no
+        // longer tags); real noes (rejected, passed) stay.
+        if (version < 3) {
+            db.exec(`
+                DELETE FROM tag_checks WHERE rejected = 0 AND passed = 0;
+                UPDATE tag_checks SET seconds = 0 WHERE seconds != 0;
+            `);
+        }
         dropTagsCoveredByInheritance();
         if (version < SCHEMA_VERSION) db.pragma(`user_version = ${SCHEMA_VERSION}`);
     }
@@ -351,8 +381,8 @@ export function initDb(rootPath: string): Database.Database {
 }
 
 // Data migrations done so far (PRAGMA user_version). 1: inherited folder
-// tags. 2: merged case-duplicate tags.
-const SCHEMA_VERSION = 2;
+// tags. 2: merged case-duplicate tags. 3: Sweep's tag seconds cleared.
+const SCHEMA_VERSION = 3;
 
 // Copies the database next to it, before a migration that deletes data.
 // Never overwrites an earlier backup. Returns false if it couldn't be made.

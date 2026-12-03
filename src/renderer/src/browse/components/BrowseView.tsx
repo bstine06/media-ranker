@@ -28,6 +28,7 @@ import { usePreloadNext } from "@renderer/hooks/usePreloadNext";
 import FolderTagPanel from "./FolderTagPanel";
 import { isEditable, setUndoOverride } from "@renderer/lib/undoOverride";
 import { useGuardedMove } from "@renderer/hooks/useGuardedMove";
+import { heartFile } from "@renderer/lib/heart";
 import { KEYS, isTyping } from "@renderer/lib/keys";
 import ConfirmDialog from "@renderer/components/ConfirmDialog";
 import { usePin } from "@renderer/contexts/PinContext";
@@ -220,8 +221,8 @@ export default function BrowseView({
 
     // G: the tile (or row) under the mouse in the file view, as in Sweep,
     // Pass and Compare; G again, or Esc, closes it. R: turns the tile (or
-    // row) under the mouse, zoomed or not (one undo step per press). Not
-    // while picking a folder picture. (An open tag picker keeps Esc for
+    // row) under the mouse, zoomed or not (one undo step per press). S:
+    // hearts it (a stamp on it). Not while picking a folder picture. (An open tag picker keeps Esc for
     // itself.)
     useEffect(() => {
         if (!active || editingMetadata) return;
@@ -234,11 +235,16 @@ export default function BrowseView({
                 closeFileView();
                 return;
             }
-            if (e.code !== "KeyG" && e.code !== KEYS.rotate) return;
+            if (e.code !== "KeyG" && e.code !== KEYS.rotate && e.code !== KEYS.heart) return;
             const el = document.querySelector<HTMLElement>("[data-browse-index]:hover");
             if (!el) return;
             e.preventDefault();
             const index = Number(el.dataset.browseIndex);
+            if (e.code === KEYS.heart) {
+                const file = sortedFilesRef.current[index];
+                if (file) heartFile(file, el);
+                return;
+            }
             if (e.code === KEYS.rotate) {
                 const file = sortedFilesRef.current[index];
                 if (file) window.api.turnFile(file.id).catch((err: unknown) => console.error("Rotate failed:", err));

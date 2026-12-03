@@ -1,39 +1,30 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { DbFile, DbTag, DbTagWithCategory, View } from "@renderer/shared/types/types";
+import { DbFile, View } from "@renderer/shared/types/types";
 import { useFolders } from "@renderer/contexts/FolderContext";
 import { useTags } from "@renderer/contexts/TagsContext";
 import { useSettings } from "@renderer/contexts/SettingsContext";
 import { usePin } from "@renderer/contexts/PinContext";
-import { useFileTags } from "@renderer/hooks/useFileTags";
 import { KEYS, claimSpaceAndTab, isTyping } from "@renderer/lib/keys";
-import {
-    useTagPointer,
-    useTagPointerSurface,
-    type FlashKind,
-    type PointerTarget,
-} from "@renderer/contexts/TagPointerContext";
-import { PointerLabel } from "./TagPointer";
+import { HeartStamp, heartFile, stampSize } from "@renderer/lib/heart";
 import { turnedAspect } from "@renderer/lib/turn";
 import { measureAspect, useLaneFullscreen } from "./lane";
 import { MediaSpot } from "@renderer/media/MediaLayer";
 import { Liftable } from "@renderer/media/Liftable";
 import { INSPECT_MS, INSPECT_OUT_MS } from "@renderer/lib/inspect";
-import { MediaFlash } from "./TagPointer";
 import SingleFileView from "./SingleFileView";
-import { TagPill } from "./TagPill";
 import { ScopeSummary } from "./ScopeSummary";
-import { usePass } from "@renderer/contexts/PassContext";
 import { filterKey, pruneFilter } from "@renderer/lib/tagFilters";
 
-// Sweep: tag one tag at a time, over files that don't have it yet. The tag
-// can be picked at random and rerolled on an interval.
+// Sweep: taste. Files stream past and a click (or S) hearts one: "place
+// this one properly" (it goes in Compare's queue, lib/heart). Time a file is
+// on screen without a heart is a skip, weighted by the share of the screen
+// it took up; the feed shows files with little of it first (main/hearts.ts).
+// No tagging here (that's Pass).
 //
 // One row scrolls steadily right to left, every file at full height (no
 // black bars). The file under the pointer is the active one; the pointer
-// follows the mouse over the strip. The tag is the app-wide tag pointer's
-// (contexts/TagPointerContext): its keys (Space, Tab / right click, `,
-// H) work the same here as everywhere; Sweep adds the strip's own.
-//   Space  toggle the tag on the active file (or click any file)
+// follows the mouse over the strip.
+//   click / S  heart the file (S: the active one)
 //   Q / E  the lanes' direction, E the forward key, Q the reverse key:
 //     the key of the way it's going: held, fast that way (back to the set
 //     speed on letting go); paused: goes that way (held: fast, then the set
@@ -41,22 +32,15 @@ import { filterKey, pruneFilter } from "@renderer/lib/tagFilters";
 //     moment, goes fast the other way (then the set speed that way)
 //   W  pointer to the next lane (2–3 lanes), same height in it
 //   Fast either way is 4× at once, climbing to 20×; so do the edges.
-//   5 / 6  set speed down / up (or scroll)    `  new random tag
+//   5 / 6  set speed down / up (or scroll)
 //   (4 is fast-forward on a focused video, app-wide: lib/fastForward)
-//   Tab / right click  hold: the strip stops and the pointer grows,
-//     with earlier tags stacked above it (smaller and smaller, 3 at a time):
-//     Tab steps back through them, Shift+Tab forward again, Space (or a
-//     click) picks one. Or type to search (suggestions below: Tab or ↓
-//     step down, wrapping; Enter, two spaces or a click picks). Esc or right
-//     click lets go.
 //   + / −  add a lane below / remove the bottom one (1 to 3 lanes; the
 //          pointer's lane is the one the keys act on)
 //   G  open in file view    R  rotate left    K  pin in Compare
 //   X  hear every video on screen (mixed, no clipping) / just the pointer's
 //   F  full screen (Esc leaves it)
-//   H  hide the pointer and menus (the pointer does nothing until it's back)
-
-const INTERVALS = [15, 30, 60, 120, 300];
+//   H  hide the overlay: a plain slideshow. Any file at random (top ones as
+//      often as the rest), no skips counted, no hearts.
 
 export default function SweepView({
     active,
@@ -72,22 +56,14 @@ export default function SweepView({
 }): JSX.Element {
     const { rootPath, folderPrefixes } = useFolders();
     const { activeFilter, activeFilterKey } = useTags();
-    const {
-        sweepRandom,
-        setSweepRandom,
-        sweepInterval,
-        setSweepInterval,
-        sweepSpeed,
-        setSweepSpeed,
-        sweepSkipAnswered,
-        toggleSweepSkipAnswered,
-    } = useSettings();
-    const { openLobby } = usePass();
-
-    const { tag, reroll, pickingRef, hidden } = useTagPointer();
+    const { sweepSpeed, setSweepSpeed } = useSettings();
     const { pin } = usePin();
-
-    const sweepTagId = tag?.id ?? null;
+    // H: the overlay hidden, a plain slideshow (see the top).
+    const [overlayHidden, setOverlayHidden] = useState(false);
+    const plainRef = useRef(overlayHidden);
+    plainRef.current = overlayHidden;
+    // (Sweep has no picker; the full screen hook asks.)
+    const pickingRef = useRef(false);
     // G: a file open in the file view over the sweep, as an inspection (as
     // over Compare and Pass): every lane stops at once, the sweep stays on
     // screen dimmed, and the tile's very player flies to the file view; on
@@ -99,17 +75,14 @@ export default function SweepView({
     );
 
     // Latest filters for fetching, without re-creating the layout.
-    // Skipping answered files: only files without a firm answer for the tag.
-    // Off: every file.
-    const poolTagId = sweepSkipAnswered ? sweepTagId : null;
-    const filters = useRef({ folderPrefixes, activeFilter, tagId: poolTagId });
-    filters.current = { folderPrefixes, activeFilter, tagId: poolTagId };
+    const filters = useRef({ folderPrefixes, activeFilter });
+    filters.current = { folderPrefixes, activeFilter };
 
-    // No file twice at once, in any lane (the sound doubled; no use for
-    // tagging either). What every lane has loaded (on screen or not) and
-    // what's on screen or about to be; what's been shown since the tag was
-    // picked (not fetched again unless every file has been); and files just
-    // fetched that a lane hasn't added yet.
+    // No file twice at once, in any lane (the sound doubled). What every
+    // lane has loaded (on screen or not) and what's on screen or about to
+    // be; what's been shown since the filters changed (not fetched again
+    // unless every file has been); and files just fetched that a lane hasn't
+    // added yet.
     const visible = useRef<{ loaded: number[]; near: number[] }>({ loaded: [], near: [] });
     const setVisible = useCallback((v: { loaded: number[]; near: number[] }) => {
         visible.current = v;
@@ -120,16 +93,16 @@ export default function SweepView({
     useEffect(() => {
         seen.current = new Set(visible.current.loaded);
         reserved.current = new Set();
-    }, [poolTagId, activeFilterKey]);
+    }, [activeFilterKey]);
 
     // One fetch at a time across lanes, so two lanes can't get the same file.
     const queue = useRef<Promise<unknown>>(Promise.resolve());
     const fetchFile = useCallback((): Promise<DbFile | null> => {
         const run = async (): Promise<DbFile | null> => {
-            const { folderPrefixes, activeFilter, tagId } = filters.current;
+            const { folderPrefixes, activeFilter } = filters.current;
             const loaded = [...visible.current.loaded, ...reserved.current];
             const get = (exclude: Iterable<number>) =>
-                window.api.getRandomFile(folderPrefixes, activeFilter, [...new Set(exclude)], tagId);
+                window.api.getSweepFile(folderPrefixes, activeFilter, [...new Set(exclude)], plainRef.current);
             let file = await get([...seen.current, ...loaded]);
             // Seen them all: start over, still nothing that's loaded.
             if (!file && seen.current.size > 0) {
@@ -167,11 +140,10 @@ export default function SweepView({
     );
 
     // F: full screen (just the strip: no sidebar, no toolbar). It's the
-    // window's own full screen, so Esc reaches us: Esc leaves it (unless the
-    // pointer's hold is open; Esc lets go of that first). H (the pointer put
-    // away, app-wide): content only, no pointer, toolbar or hints. Esc also
-    // leaves the single file view.
-    const contentOnly = hidden;
+    // window's own full screen, so Esc reaches us: Esc leaves it. H: content
+    // only, no pointer, toolbar or hints. Esc also leaves the single file
+    // view.
+    const contentOnly = overlayHidden;
     const closeInspected = useCallback(() => setInspect((i) => (i && !i.closing ? { ...i, closing: true } : i)), []);
     const onInspectShown = useCallback(() => setInspect((i) => (i && !i.shown ? { ...i, shown: true } : i)), []);
     const onInspectClosed = useCallback(() => setInspect(null), []);
@@ -193,6 +165,19 @@ export default function SweepView({
     // its lanes go on again only once the player has landed back.
     const sweeping = active && !inspect;
 
+    // H: the overlay away and back (only while Sweep has the keys).
+    useEffect(() => {
+        if (!sweeping) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.code !== "KeyH" || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+            if (isTyping() || document.querySelector("[data-modal]")) return;
+            e.preventDefault();
+            setOverlayHidden((h) => !h);
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [sweeping]);
+
     return (
         <div className="relative flex flex-1 flex-col overflow-hidden bg-neutral-950">
             {inspect && (
@@ -212,25 +197,13 @@ export default function SweepView({
             >
                 {/* No toolbar in full screen: just the strip. */}
                 {!contentOnly && !fullscreen && (
-                    <SweepToolbar
-                        tag={tag}
-                        skipAnswered={sweepSkipAnswered}
-                        onToggleSkipAnswered={toggleSweepSkipAnswered}
-                        random={sweepRandom}
-                        onToggleRandom={() => setSweepRandom(!sweepRandom)}
-                        interval={sweepInterval}
-                        onInterval={setSweepInterval}
-                        onReroll={reroll}
-                        speed={sweepSpeed}
-                        onSpeed={setSweepSpeed}
-                    />
+                    <SweepToolbar speed={sweepSpeed} onSpeed={setSweepSpeed} />
                 )}
                 {rootPath && (
                     <SweepStrip
                         key={rootPath}
                         rootPath={rootPath}
                         active={sweeping}
-                        tag={tag}
                         speed={sweepSpeed}
                         onSpeed={setSweepSpeed}
                         onInspect={openInspected}
@@ -240,16 +213,7 @@ export default function SweepView({
                         setVisible={setVisible}
                         onCompare={toCompare}
                         contentOnly={contentOnly}
-                        ending={{
-                            skipAnswered: sweepSkipAnswered,
-                            poolKey: `${poolTagId}:${activeFilterKey}:${JSON.stringify(folderPrefixes)}`,
-                            onPassTag: tag
-                                ? () => {
-                                      setView("pass");
-                                      openLobby(tag.id);
-                                  }
-                                : null,
-                        }}
+                        ending={{ poolKey: `${activeFilterKey}:${JSON.stringify(folderPrefixes)}` }}
                     />
                 )}
             </div>
@@ -293,9 +257,8 @@ const EDGE_FULL_RIGHT = 0.08;
 const SCRUB_RESUME_MS = 1000;
 /** A scrub's stop: how fast lanes ease to a halt (higher = shorter slide). */
 const SCRUB_STOP_EASE = 24;
-/** Coverage: a file counts as on screen once this share of its width is
- *  showing. */
-const CHECK_MIN_VISIBLE = 0.5;
+/** Skips gathered are saved this often (ms), for files gone off screen. */
+const SKIP_FLUSH_MS = 3000;
 /** Holding 3 jumps to BOOST_START × the set speed and climbs to BOOST_MAX ×
  *  within about a second. */
 const BOOST_START = 4;
@@ -343,7 +306,6 @@ interface LaneHandle {
 function SweepStrip({
     rootPath,
     active,
-    tag,
     speed,
     onSpeed,
     onInspect,
@@ -365,9 +327,8 @@ function SweepStrip({
     ending: LaneEnding;
     rootPath: string;
     active: boolean;
-    tag: DbTagWithCategory | null;
-    /** H: just the files, no pointer or hints. The strip's keys still work;
-     *  the pointer's don't (nothing is tagged or rerolled while it's away). */
+    /** H: just the files, no pointer or hints. The strip's keys still work,
+     *  but nothing is hearted and no skips are counted. */
     contentOnly: boolean;
     speed: number;
     onSpeed: (speed: number) => void;
@@ -397,18 +358,6 @@ function SweepStrip({
         };
     }, [pauseWhenUnfocused]);
 
-    const {
-        picking,
-        pickingRef,
-        togglePicker,
-        closePicker,
-        checkTagId,
-        addSeen,
-        setTarget,
-        clearTarget,
-        toggleTagOn,
-    } = useTagPointer();
-    useTagPointerSurface(active);
     const boxRef = useRef<HTMLDivElement>(null);
     const [box, setBox] = useState({ width: 0, height: 0 });
 
@@ -433,8 +382,8 @@ function SweepStrip({
     // the first press picked (the lock) until the mouse moves or the lanes
     // go again. With the setting on they stay stopped until 3. Otherwise
     // they pick up again SCRUB_RESUME_MS after the last scrub, as they were
-    // (a rewind comes back as forward). Pressing Q / E, opening the
-    // picker or leaving ends it: you've taken over.
+    // (a rewind comes back as forward). Pressing Q / E or leaving ends it:
+    // you've taken over.
     const scrubHoldRef = useRef(sweepScrubHold);
     scrubHoldRef.current = sweepScrubHold;
     // Lanes are stopped for a scrub (they ease to a halt fast).
@@ -651,9 +600,10 @@ function SweepStrip({
     }, []);
     const laneHeight = laneCount > 0 ? box.height / laneCount : box.height;
 
-    // Tag feedback on a file: a soft flash, `n` counting so each restarts.
-    const [flashes, setFlashes] = useState<Record<number, { kind: "on" | "already" | "denied"; n: number }>>({});
-    const flashCount = useRef(0);
+    // Heart stamps on tiles (they move, so each draws its own), by tile
+    // key; `n` counting so each restarts.
+    const [stamps, setStamps] = useState<Record<number, number>>({});
+    const stampCount = useRef(0);
 
     // The live set speed: scrolling changes it straight away (finer than the
     // rounded setting); the slider and 5 / 6 come in through `speed`. A new
@@ -673,41 +623,42 @@ function SweepStrip({
         if (Math.round(wheelSpeed.current) !== speed) applySpeed(speed);
     }, [speed, applySpeed]);
 
-    // ── Picker ───────────────────────────────────────────────────────────
-    // The tag pointer's picker (Tab, T or right click; see
-    // TagPointerContext) stops every lane while it's open; closing it, they
-    // carry on as they were (stopped stays stopped). Lanes paused for a
-    // scrub stay paused under it, and come back from it as they were
-    // before the scrub.
-    const resumeMotion = useRef<(1 | 0 | -1)[] | null>(null);
-    useEffect(() => {
-        if (picking && active) {
-            resumeMotion.current =
-                scrubResume.current ?? motionRef.current.map((m) => (m.dir === -1 ? 1 : m.dir));
-            cancelScrubResume();
-            applyEdgeRef.current(null, 0, []);
-            setMotion((m) => m.map(() => ({ dir: 0, boost: false })));
-        } else if (!picking && resumeMotion.current) {
-            const resume = resumeMotion.current;
-            resumeMotion.current = null;
-            setMotion(resume.map((dir) => ({ dir, boost: false })));
-        }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [picking]);
-
     // The pointer's lane's file under it: the one the keys act on.
     const activeItem = activeByLane[pointerLane];
 
-    // ── Coverage: time seen ──────────────────────────────────────────────
-    // While a tag is up, the lanes add up how long each file is on screen
-    // while really being watched (see StripLane), and hand it to the tag
-    // pointer (which applies the lean-back guard and saves it).
-    // Goes up when the tag changes, so lanes start each file's trip mark over.
-    const checkEpoch = useRef(0);
-    const tagId = tag?.id;
+    // ── Skips ────────────────────────────────────────────────────────────
+    // The lanes add up each file's time on screen, weighted by the share of
+    // the screen it takes (see StripLane), while the overlay is up. Saved
+    // once the file is off screen, unless it was hearted meanwhile: a
+    // heart throws away that trip's skip, and nothing more counts for it
+    // until it's gone by.
+    const skipBuffer = useRef(new Map<number, number>());
+    const heartedOnScreen = useRef(new Set<number>());
+    const countingRef = useRef(false);
+    countingRef.current = active && !contentOnly;
+    const addSkip = useCallback((fileId: number, weight: number) => {
+        if (heartedOnScreen.current.has(fileId)) return;
+        skipBuffer.current.set(fileId, (skipBuffer.current.get(fileId) ?? 0) + weight);
+    }, []);
+    const flushSkips = useCallback((all: boolean) => {
+        const near = new Set(visibleByLane.current.slice(0, laneCountRef.current).flatMap((l) => l?.near ?? []));
+        const entries: { fileId: number; weight: number }[] = [];
+        for (const [fileId, weight] of skipBuffer.current) {
+            if (!all && near.has(fileId)) continue;
+            entries.push({ fileId, weight });
+            skipBuffer.current.delete(fileId);
+        }
+        for (const id of heartedOnScreen.current) if (all || !near.has(id)) heartedOnScreen.current.delete(id);
+        if (entries.length) window.api.addSweepSkips(entries).catch(() => {});
+    }, []);
     useEffect(() => {
-        checkEpoch.current += 1;
-    }, [tagId]);
+        if (!active) return;
+        const t = setInterval(() => flushSkips(false), SKIP_FLUSH_MS);
+        return () => {
+            clearInterval(t);
+            flushSkips(true);
+        };
+    }, [active, flushSkips]);
 
     // ── Rotation (R) ─────────────────────────────────────────────────────
     // R adds a turn to the file's rotation setting at once (one undo entry;
@@ -767,49 +718,33 @@ function SweepStrip({
         window.api.turnFile(item.file.id).catch((err: unknown) => console.error("Rotate failed:", err));
     }, [activeItem]);
 
-    const { tags } = useFileTags(activeItem?.file.id ?? null);
-    const onFile = tag ? tags.find((t) => t.id === tag.id) : undefined;
-
-    // Toggle the tag on a file (Space on the active one, through the tag
-    // pointer; or a click on any), with a flash on its tile.
-    const flashTile = useCallback((key: number, kind: FlashKind) => {
-        const n = ++flashCount.current;
-        setFlashes((f) => ({ ...f, [key]: { kind, n } }));
-    }, []);
-    const toggleOn = useCallback(
-        async (item: StripItem) => {
-            const kind = await toggleTagOn(item.file);
-            if (kind) flashTile(item.key, kind);
+    // A heart (a click on any tile, or S on the active one): a stamp on
+    // the tile, and that trip's skip is thrown away. Not with the overlay
+    // hidden (a slideshow).
+    const heartItem = useCallback(
+        (item: StripItem) => {
+            if (contentOnly) return;
+            heartFile(item.file, null);
+            skipBuffer.current.delete(item.file.id);
+            heartedOnScreen.current.add(item.file.id);
+            const n = ++stampCount.current;
+            setStamps((m) => ({ ...m, [item.key]: n }));
         },
-        [toggleTagOn, flashTile],
+        [contentOnly],
     );
-
-    // The active file is the pointer's target: Space toggles it there.
-    useEffect(() => {
-        if (!active || !activeItem) return;
-        const t: PointerTarget = {
-            file: activeItem.file,
-            ownPointer: true,
-            onFlash: (kind) => flashTile(activeItem.key, kind),
-            anchorY: () => pointerRef.current?.getBoundingClientRect().top ?? null,
-        };
-        setTarget(t);
-        return () => clearTarget(t);
-    }, [active, activeItem, setTarget, clearTarget, flashTile]);
 
     const rotateLeftRef = useRef(rotateLeft);
     rotateLeftRef.current = rotateLeft;
-    const onTileClick = useCallback(
-        (item: StripItem) => (pickingRef.current ? closePicker() : toggleOn(item)),
-        [closePicker, toggleOn],
-    );
+    const onTileClick = heartItem;
+    const heartRef = useRef(heartItem);
+    heartRef.current = heartItem;
 
     // Keys
     const state = useRef({ activeItem, speed });
     state.current = { activeItem, speed };
     // A held Q / E: the lanes it acts on (letting go affects the same ones),
     // and, for the opposite key, the moment its pause turns into going fast
-    // the other way. Only presses the strip itself took (not the picker).
+    // the other way.
     const held = useRef<Record<"one" | "three", { lanes: number[]; timer: ReturnType<typeof setTimeout> | null; boosting: boolean } | null>>({
         one: null,
         three: null,
@@ -850,9 +785,13 @@ function SweepStrip({
     useEffect(() => {
         if (!active) return;
         const onKey = (e: KeyboardEvent) => {
-            if (e.metaKey || e.ctrlKey || e.altKey || isTyping() || pickingRef.current) return;
+            if (e.metaKey || e.ctrlKey || e.altKey || isTyping()) return;
             const { activeItem, speed } = state.current;
             switch (e.code) {
+                case KEYS.heart:
+                    e.preventDefault();
+                    if (!e.repeat && activeItem) heartRef.current(activeItem);
+                    break;
                 case "Digit5":
                 case "Digit6":
                     e.preventDefault();
@@ -931,7 +870,6 @@ function SweepStrip({
         // fast forward; it keeps going forward at the set speed. Letting go
         // of Q also turns those lanes forward again.
         const onKeyUp = (e: KeyboardEvent) => {
-            if (pickingRef.current) return;
             if (e.code === KEYS.next) releaseDir("three");
             if (e.code === KEYS.back) releaseDir("one");
         };
@@ -967,8 +905,6 @@ function SweepStrip({
     } | null>(null);
     boxHandlers.current = {
         mousemove: (e: MouseEvent) => {
-                // The pointer holds still while the picker is open.
-                if (pickingRef.current) return;
                 const rect = boxRef.current!.getBoundingClientRect();
                 const x = e.clientX - rect.left;
                 // Really moved: a 2 shift ends and the pointer follows the
@@ -995,7 +931,7 @@ function SweepStrip({
         mouseleave: () => {
                 // A file view coming up over the strip isn't the mouse
                 // leaving: the pointer keeps its place (see movedTo).
-                if (pickingRef.current || liftedRef.current) return;
+                if (liftedRef.current) return;
                 mouseX.current = null;
                 mouseY.current = null;
                 lastScreen.current = null;
@@ -1004,9 +940,8 @@ function SweepStrip({
                 placePointer(true);
         },
         contextmenu: (e: MouseEvent) => {
-                // Right click: hold; again: let go.
+                // No menu over the strip.
                 e.preventDefault();
-                togglePicker();
         },
         wheel: (e: WheelEvent) => {
                 // Scrolling (wheel or two fingers) sets the speed: up faster,
@@ -1045,12 +980,9 @@ function SweepStrip({
     return (
         <div
             ref={boxRef}
-            // The pointer stands in for the mouse here, so the cursor hides
-            // (back while picking, to click a result), over the tiles' players
-            // too (they set their own).
-            className={`relative min-h-0 flex-1 overflow-hidden bg-black select-none ${
-                picking ? "" : "cursor-none [&_*]:!cursor-none"
-            }`}
+            // The pointer stands in for the mouse here, so the cursor hides,
+            // over the tiles' players too (they set their own).
+            className="relative min-h-0 flex-1 overflow-hidden bg-black select-none cursor-none [&_*]:!cursor-none"
         >
             <div className="absolute inset-0 flex flex-col">
                 {Array.from({ length: laneCount }, (_, i) => (
@@ -1061,7 +993,7 @@ function SweepStrip({
                         active={active}
                         width={box.width}
                         height={laneHeight}
-                        tag={tag}
+                        screenShare={1 / laneCount}
                         fetchFile={fetchFile}
                         motion={motion[i] ?? CRUISE}
                         speedMult={laneSpeed(i)}
@@ -1069,15 +1001,13 @@ function SweepStrip({
                         wheelSpeed={wheelSpeed}
                         velocities={velocities}
                         edgeDepths={edgeDepths}
-                        pickingRef={pickingRef}
                         scrubbingRef={scrubbingRef}
-                        checkTagId={checkTagId}
-                        checkEpoch={checkEpoch}
-                        addSeen={addSeen}
+                        countingRef={countingRef}
+                        addSkip={addSkip}
                         isPointerLane={pointerLane === i}
                         mouseX={mouseX}
                         keyCounter={keyCounter}
-                        flashes={flashes}
+                        stamps={stamps}
                         onTileClick={onTileClick}
                         lockKey={lockKey}
                         inspectedId={inspectedId}
@@ -1089,19 +1019,19 @@ function SweepStrip({
                 ))}
             </div>
 
-            {/* The pointer, with the tag it applies (above the player flying
+            {/* The pointer (above the player flying
                 past while a file view is up) */}
             <Liftable over={boxRef} fade={liftFade}>
             <div
                 ref={pointerRef}
                 // w-max + nowrap: near an edge it runs off screen rather than wrap.
                 className={`pointer-events-none absolute z-20 w-max flex-col items-center whitespace-nowrap ${
-                    contentOnly && !picking ? "hidden" : "flex"
+                    contentOnly ? "hidden" : "flex"
                 }`}
                 // Moved by the mouse handlers above; React only sets the rest spot.
                 style={{ left: `${POINTER_AT * 100}%`, top: 0, transform: "translate(-50%, 0)" }}
             >
-                <PointerLabel onFile={onFile} originTop={mouseX.current == null} />
+                <SweepPointer originTop={mouseX.current == null} />
             </div>
             </Liftable>
 
@@ -1112,8 +1042,8 @@ function SweepStrip({
                 }`}
             >
                 {pointerMotion.dir === 1 ? (pointerMotion.boost ? "▶▶" : "▶") : pointerMotion.dir === -1 ? "◀◀" : "❚❚"}{" "}
-                {speed} px/s · 5 slower · 6 faster · {laneCount} lane{laneCount === 1 ? "" : "s"} (+ / −) ·{" "}
-                {sweepAllAudio ? "all audio (X)" : "pointer's audio (X)"}
+                click or S: heart · {speed} px/s · 5 slower · 6 faster · {laneCount} lane
+                {laneCount === 1 ? "" : "s"} (+ / −) · {sweepAllAudio ? "all audio (X)" : "pointer's audio (X)"}
             </div>
         </div>
     );
@@ -1131,7 +1061,7 @@ function StripLane({
     active,
     width,
     height,
-    tag,
+    screenShare,
     fetchFile,
     motion,
     speedMult,
@@ -1139,15 +1069,13 @@ function StripLane({
     wheelSpeed,
     velocities,
     edgeDepths,
-    pickingRef,
     scrubbingRef,
-    checkTagId,
-    checkEpoch,
-    addSeen,
+    countingRef,
+    addSkip,
     isPointerLane,
     mouseX,
     keyCounter,
-    flashes,
+    stamps,
     onTileClick,
     lockKey,
     inspectedId,
@@ -1162,7 +1090,9 @@ function StripLane({
     active: boolean;
     width: number;
     height: number;
-    tag: DbTagWithCategory | null;
+    /** The lane's share of the strip's height (skips are weighted by the
+     *  share of the screen a file takes). */
+    screenShare: number;
     fetchFile: () => Promise<DbFile | null>;
     motion: LaneMotion;
     /** Varispeed: this lane's speed against the set speed. */
@@ -1172,18 +1102,15 @@ function StripLane({
     wheelSpeed: React.MutableRefObject<number>;
     velocities: React.MutableRefObject<number[]>;
     edgeDepths: React.MutableRefObject<number[]>;
-    pickingRef: React.MutableRefObject<boolean>;
     /** Stopped for a scrub: stop fast. */
     scrubbingRef: React.MutableRefObject<boolean>;
-    /** The tag time seen counts toward, or null while nothing counts. */
-    checkTagId: React.MutableRefObject<number | null>;
-    /** Changes with the tag: start every trip mark over. */
-    checkEpoch: React.MutableRefObject<number>;
-    addSeen: (fileId: number, seconds: number) => void;
+    /** Skips count (the overlay is up). */
+    countingRef: React.MutableRefObject<boolean>;
+    addSkip: (fileId: number, weight: number) => void;
     isPointerLane: boolean;
     mouseX: React.MutableRefObject<number | null>;
     keyCounter: React.MutableRefObject<number>;
-    flashes: Record<number, { kind: "on" | "already" | "denied"; n: number }>;
+    stamps: Record<number, number>;
     onTileClick: (item: StripItem) => void;
     /** A scrub's tile: its player stays the focused one meanwhile. */
     lockKey: number | null;
@@ -1200,15 +1127,14 @@ function StripLane({
     // The row's left edge, in px from the strip's left edge.
     const offset = useRef(0);
     const boostLevel = useRef(1);
-    // Coverage: per tile on its current trip (by item key), the furthest
-    // left its left edge has been. Only new ground counts, so a stretch
-    // watched again after a rewind (or skipped by fast forward) doesn't.
+    // Skips: per tile on its current trip (by item key), the furthest left
+    // its left edge has been. Only new ground counts, so a stretch watched
+    // again after a rewind (or skipped by fast forward) doesn't.
     const tripMinX = useRef(new Map<number, number>());
-    const tripEpoch = useRef(-1);
     const fetching = useRef(false);
     const [exhausted, setExhausted] = useState(false);
     // Out of files: the row ends on a card and stops there, until a file
-    // turns up again (a new tag, the toggle, filters, or answers undone).
+    // turns up again (new filters, or one freed by another lane).
     const [ended, setEnded] = useState(false);
     const endedRef = useRef(false);
     endedRef.current = ended;
@@ -1455,16 +1381,15 @@ function StripLane({
         const anchorNew = width * POINTER_AT;
         offset.current = anchorNew - (anchorOld - offset.current) * k;
         if (rowRef.current) rowRef.current.style.transform = `translateX(${offset.current}px)`;
-        // Coverage's furthest-left marks were in the old scale: start over.
+        // The skips' furthest-left marks were in the old scale: start over.
         tripMinX.current.clear();
     }, [width, height]);
 
-    // A new tag (or the toggle, or filters) can bring files back, and so
-    // can waiting.
+    // New filters can bring files back, and so can waiting.
     useEffect(() => {
         setExhausted(false);
         setEnded(false);
-    }, [tag?.id, ending.poolKey]);
+    }, [ending.poolKey]);
     useEffect(() => {
         if (!exhausted) return;
         const t = setTimeout(() => setExhausted(false), 2000);
@@ -1522,7 +1447,7 @@ function StripLane({
             // A scrub stops it quickest, so it hardly slides.
             const ease = scrubbing
                 ? SCRUB_STOP_EASE
-                : motion.boost || depth > 0 || pickingRef.current || Math.abs(v) > cruise * 1.5
+                : motion.boost || depth > 0 || Math.abs(v) > cruise * 1.5
                   ? 12
                   : 4;
             // Stopping, starting and turning round happen at once (no
@@ -1555,15 +1480,11 @@ function StripLane({
 
             const list = itemsRef.current;
             const pointer = mouseX.current ?? width * POINTER_AT;
-            // Time seen counts only going forward at the lane's own speed:
-            // not stopped, rewinding, fast-forwarding, scrubbing or turning
-            // a file, and only with the window in front.
-            if (tripEpoch.current !== checkEpoch.current) {
-                tripEpoch.current = checkEpoch.current;
-                tripMinX.current.clear();
-            }
+            // Skips count only going forward at the lane's own speed: not
+            // stopped, rewinding, fast-forwarding, scrubbing or turning a
+            // file, and only with the window in front.
             const counting =
-                checkTagId.current != null &&
+                countingRef.current &&
                 motion.dir === 1 &&
                 !motion.boost &&
                 depth === 0 &&
@@ -1587,9 +1508,10 @@ function StripLane({
                 const mark = marks.get(it.key);
                 if (mark === undefined || x < mark) {
                     marks.set(it.key, x);
+                    // Weighted by the share of the screen it takes up.
                     const shown = Math.min(x + w, width) - Math.max(x, 0);
-                    if (counting && mark !== undefined && shown >= w * CHECK_MIN_VISIBLE) {
-                        addSeen(it.file.id, dt);
+                    if (counting && mark !== undefined && shown > 0 && width > 0) {
+                        addSkip(it.file.id, (dt * shown * screenShare) / width);
                     }
                 }
                 if (pointer >= x && pointer < x + w) under = i;
@@ -1626,7 +1548,7 @@ function StripLane({
         raf = requestAnimationFrame(frame);
         return () => cancelAnimationFrame(raf);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [active, motion.dir, motion.boost, holdStill, speedMult, width, widthOf, topUp]);
+    }, [active, motion.dir, motion.boost, holdStill, speedMult, width, widthOf, topUp, screenShare]);
 
     return (
         <div className="relative min-h-0 flex-1 overflow-hidden">
@@ -1643,7 +1565,7 @@ function StripLane({
                         returning={inspectedId != null}
                         play={active && i >= playing[0] && i <= playing[1]}
                         seen={active && i >= onScreen[0] && i <= onScreen[1]}
-                        flash={flashes[it.key]}
+                        stamp={stamps[it.key]}
                         height={height}
                         onShape={onShape}
                         onClick={() => onTileClick(it)}
@@ -1651,7 +1573,7 @@ function StripLane({
                 ))}
                 {/* Square, but never wider than the lane: in a narrow window
                     it fills the lane, its text centred in it. */}
-                {ended && <LaneEndCard size={Math.min(height, width)} tag={tag} ending={ending} />}
+                {ended && <LaneEndCard size={Math.min(height, width)} />}
             </div>
             {items.length === 0 && !ended && (
                 <div className="absolute inset-0 flex items-center justify-center text-xs text-neutral-600">
@@ -1664,28 +1586,16 @@ function StripLane({
 
 /** What a lane shows when it runs out of files. */
 interface LaneEnding {
-    skipAnswered: boolean;
     /** Changes when the pool might have files again. */
     poolKey: string;
-    /** Opens the Pass lobby with the tag (null: no tag). */
-    onPassTag: (() => void) | null;
 }
 
 /** The end of a lane that ran out: a square tile after its last file. */
-function LaneEndCard({
-    size,
-    tag,
-    ending,
-}: {
-    size: number;
-    tag: DbTagWithCategory | null;
-    ending: LaneEnding;
-}): JSX.Element {
+function LaneEndCard({ size }: { size: number }): JSX.Element {
     const { activeFilter, loadedFeed, filter } = useTags();
     const { folderPrefixes } = useFolders();
     const feedName =
         loadedFeed && filterKey(loadedFeed.tree) === filterKey(filter) ? loadedFeed.name : null;
-    const firm = ending.skipAnswered && tag;
     // Say plainly what's narrowing the pool: collections and the tag
     // filter both count, and either can be why it ran out.
     const someCollections = !!folderPrefixes;
@@ -1696,12 +1606,10 @@ function LaneEndCard({
             className="relative flex h-full shrink-0 flex-col items-center justify-center gap-3 overflow-y-auto bg-neutral-900 p-5 text-center"
             style={{ width: size }}
         >
-            {tag && <TagPill tag={tag} applied />}
             <span className="text-sm text-neutral-200">
                 {folderPrefixes?.length === 0
                     ? "No collections selected"
-                    : (firm ? "Nothing left without a firm answer" : "No more files") +
-                      (limits.length > 0 ? ` in the selected ${limits.join(" and ")}` : "")}
+                    : "No more files" + (limits.length > 0 ? ` in the selected ${limits.join(" and ")}` : "")}
             </span>
             <div className="flex flex-col items-center gap-1">
                 <span className="text-[10px] uppercase tracking-wide text-neutral-500">
@@ -1710,15 +1618,6 @@ function LaneEndCard({
                 <ScopeSummary folderPrefixes={folderPrefixes} filter={activeFilter} feedName={feedName} />
                 {!filtered && <span className="text-[11px] text-neutral-500">No tag filter</span>}
             </div>
-            <span className="text-[11px] text-neutral-500">Tab another tag · ` random</span>
-            {firm && ending.onPassTag && (
-                <button
-                    onClick={ending.onPassTag}
-                    className="rounded bg-neutral-200 px-3 py-1 text-xs font-medium text-neutral-900 hover:bg-white"
-                >
-                    Pass this tag
-                </button>
-            )}
         </div>
     );
 }
@@ -1732,7 +1631,7 @@ function StripTile({
     returning,
     play,
     seen,
-    flash,
+    stamp,
     height,
     onShape,
     onClick,
@@ -1756,9 +1655,8 @@ function StripTile({
     play: boolean;
     /** Some of it on screen: with X, heard. */
     seen: boolean;
-    /** The tag was just added ("on"), was already on and a second press
-     *  will remove it ("already"), or couldn't be changed ("denied"). */
-    flash?: { kind: "on" | "already" | "denied"; n: number };
+    /** Just hearted: a stamp (the number restarts it). */
+    stamp?: number;
     onClick: () => void;
 }): JSX.Element {
     // Heard: the pointer's file, or (X) every video with any part on screen
@@ -1804,114 +1702,17 @@ function StripTile({
                     onClick,
                 }}
             />
-            {/* Tag feedback on the tile's top and bottom edges. */}
-            <MediaFlash flash={flash ?? null} />
+            {stamp != null && <HeartStamp n={stamp} size={stampSize(width, height)} />}
         </div>
     );
 }
 
 // ─── Toolbar ───────────────────────────────────────────────────────────────
-// The tag (picked on the pointer: Tab, right click or T), random rerolls and
-// the scroll speed.
+// The scroll speed.
 
-function SweepToolbar({
-    tag,
-    skipAnswered,
-    onToggleSkipAnswered,
-    random,
-    onToggleRandom,
-    interval,
-    onInterval,
-    onReroll,
-    speed,
-    onSpeed,
-}: {
-    tag: DbTagWithCategory | null;
-    skipAnswered: boolean;
-    onToggleSkipAnswered: () => void;
-    random: boolean;
-    onToggleRandom: () => void;
-    interval: number;
-    onInterval: (seconds: number) => void;
-    onReroll: () => void;
-    speed: number;
-    onSpeed: (speed: number) => void;
-}): JSX.Element {
+function SweepToolbar({ speed, onSpeed }: { speed: number; onSpeed: (speed: number) => void }): JSX.Element {
     return (
         <div className="flex shrink-0 flex-wrap items-center gap-3 border-b border-neutral-800 px-4 py-2 text-xs text-neutral-400">
-            <span className="text-neutral-500">Sweeping for</span>
-            <span
-                className={`rounded-full px-2.5 py-0.5 font-medium ${
-                    tag ? "bg-neutral-200 text-neutral-900" : "bg-neutral-800 text-neutral-500"
-                }`}
-            >
-                {tag?.category && (
-                    <span className="mr-1 rounded-full bg-neutral-900 px-1 py-0.5 text-[10px] leading-none" style={{ color: tag.category.color }}>
-                        {tag.category.icon}
-                    </span>
-                )}
-                {tag?.name ?? "pick a tag (Tab)"}
-            </span>
-
-            <button
-                onClick={(e) => {
-                    onToggleSkipAnswered();
-                    e.currentTarget.blur();
-                }}
-                title={
-                    skipAnswered
-                        ? "Skipping files already answered for this tag (tagged, or a firm no). Click to show every file."
-                        : "Showing every file, answered or not. Click to skip files already answered for this tag."
-                }
-                className={`rounded px-2 py-0.5 text-[10px] font-medium transition-colors ${
-                    skipAnswered
-                        ? "bg-neutral-200 text-neutral-900 hover:bg-neutral-400"
-                        : "bg-neutral-800 text-neutral-400 hover:text-neutral-200"
-                }`}
-            >
-                {skipAnswered ? "Skipping answered" : "Showing everything"}
-            </button>
-
-            <div className="flex items-center gap-2">
-                <button
-                    onClick={onToggleRandom}
-                    className={`rounded px-2 py-0.5 text-[10px] font-medium transition-colors ${
-                        random
-                            ? "bg-neutral-200 text-neutral-900 hover:bg-neutral-400"
-                            : "bg-neutral-800 text-neutral-400 hover:text-neutral-200"
-                    }`}
-                >
-                    Random {random ? "on" : "off"}
-                </button>
-                {random && (
-                    <>
-                        <select
-                            value={interval}
-                            onChange={(e) => {
-                                onInterval(Number(e.target.value));
-                                // Back to the keys (Space would reopen it).
-                                e.currentTarget.blur();
-                            }}
-                            className="rounded border border-neutral-700 bg-neutral-950 px-1 py-0.5 text-xs text-neutral-300 outline-none"
-                            title="New random tag every…"
-                        >
-                            {INTERVALS.map((s) => (
-                                <option key={s} value={s}>
-                                    every {s < 60 ? `${s}s` : `${s / 60}m`}
-                                </option>
-                            ))}
-                        </select>
-                        <button
-                            onClick={onReroll}
-                            className="rounded px-2 py-0.5 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200 transition-colors"
-                            title="New random tag now (`)"
-                        >
-                            Reroll
-                        </button>
-                    </>
-                )}
-            </div>
-
             <label className="flex items-center gap-2" title="Scroll speed (5 / 6, or scroll)">
                 <span className="text-neutral-500">Speed</span>
                 <input
@@ -1926,7 +1727,23 @@ function SweepToolbar({
                     className="w-24 accent-neutral-300"
                 />
             </label>
-
         </div>
+    );
+}
+
+// ─── Pointer ───────────────────────────────────────────────────────────────
+// Marks the active file (the mouse is hidden over the strip). Its tip is the
+// bottom centre, unless `originTop`: resting, nothing pointed at.
+
+function SweepPointer({ originTop }: { originTop: boolean }): JSX.Element {
+    return (
+        <div
+            className="h-0 w-0 border-x-[7px] border-x-transparent"
+            style={
+                originTop
+                    ? { borderTop: "10px solid rgba(255,255,255,0.9)" }
+                    : { borderTop: "10px solid rgba(255,255,255,0.9)", filter: "drop-shadow(0 1px 2px rgba(0,0,0,0.6))" }
+            }
+        />
     );
 }

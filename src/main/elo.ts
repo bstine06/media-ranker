@@ -2,6 +2,7 @@ import { getDb, folderScopeSql, updateEloScores } from "./db";
 import type { DbFile } from "./db";
 import { filterSql, type FilterNode } from "./tagFilter";
 import { isUnsettled, lastCompared, outsideOf, picksChanged, scorePick, unsureOf } from "./scores";
+import { heartQueue } from "./hearts";
 
 /** What each win of a pick counts for: together, what picking one of `n`
  *  tells (1 bit for one of two, 1.58 for one of three). */
@@ -172,6 +173,30 @@ export function getSet(
             : (getDb().prepare(`SELECT * FROM files WHERE id = ? AND status = 'active'`).get(pin) as DbFile | undefined);
     const held = include.filter((id) => id !== pinned?.id).map((id) => files.find((f) => f.id === id));
     const set = [pinned, ...held].filter((f): f is DbFile => !!f).slice(0, size);
+    // Hearted files waiting to be placed go first (not while the
+    // "Unsettled files" button is on: that's its own choice). They face each
+    // other when they can: one pick then places more than one.
+    if (set.length === 0 && !options.unsettled && files.length >= 2) {
+        const inPool = new Set(files.map((f) => f.id));
+        const queued = heartQueue(pool.folderPrefixes, pool.filter).filter((q) => inPool.has(q.file.id));
+        const avoid = new Set(options.avoid);
+        const free = queued.filter((q) => !avoid.has(q.file.id));
+        if (free.length > 0) {
+            // The most-hearted first; among them, the one not compared for
+            // the longest (so a queue of several takes turns).
+            const top = free.filter((q) => q.sessions === free[0].sessions).map((q) => q.file);
+            set.push(longestUnseen(top)[0]);
+            const ids = new Set(queued.map((q) => q.file.id));
+            while (set.length < size) {
+                const others = files.filter((f) => !set.some((s) => s.id === f.id));
+                if (others.length === 0) break;
+                // Only from a few: one or two would make the same pair
+                // over and over, which says little.
+                const hearted = others.filter((f) => ids.has(f.id));
+                set.push(pickOpponent(set[0], hearted.length >= 3 ? hearted : others, options, set));
+            }
+        }
+    }
     if (set.length === 0) {
         if (files.length < 2) return null;
         let anchors = without(files, new Set(options.avoid));

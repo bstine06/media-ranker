@@ -7,7 +7,8 @@
 //   1 / 2 / 3   the focused video: back, play / pause, forward (also ← P →);
 //               hold 4: fast-forward (lib/fastForward)
 //   R rotate    F full screen    G file view    K pin in Compare
-//   X audio     H hide (the tag pointer; Compare's info)
+//   X audio     H hide (the tag pointer; Compare's info; Sweep's overlay)
+//   S heart: "place this one properly" (lib/heart; a click in Sweep too)
 // Space, Tab / Shift+Tab, T, ` and H belong to the tag pointer everywhere it is
 // (contexts/TagPointerContext). Compare has no pointer: there Space picks.
 
@@ -29,6 +30,8 @@ export const KEYS = {
      *  (pressed twice: once asks, again does it). */
     searchNo: "KeyN",
     searchYes: "KeyY",
+    /** Heart the file (S for sweet): into Compare's queue. */
+    heart: "KeyS",
 } as const;
 /** The same on the arrows and P, for the other hand. */
 export const isScrubBack = (code: string): boolean => code === KEYS.scrubBack || code === "ArrowLeft";

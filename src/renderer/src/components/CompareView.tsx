@@ -29,6 +29,7 @@ import { useLaneFullscreen } from "./lane";
 import SingleFileView from "./SingleFileView";
 import { useSettings } from "@renderer/contexts/SettingsContext";
 import { useStatus } from "@renderer/contexts/StatusContext";
+import { HeartIcon, heartFile } from "@renderer/lib/heart";
 import { INSPECT_EASE, INSPECT_MS, INSPECT_OUT_MS, pictureRect, shownVideo } from "@renderer/lib/inspect";
 
 async function preloadFile(rootPath: string, file: DbFile): Promise<void> {
@@ -273,6 +274,29 @@ export default function CompareView({
     const pool: PoolFilter = { folderPrefixes, filter: activeFilter };
     const poolRef = useRef(pool);
     poolRef.current = pool;
+
+    // Hearted files in this pool still waiting to be placed (they come
+    // first, see main/hearts.ts): a small heart on their cards, and the
+    // count in the strip. Fresh after every set, heart, pick and undo.
+    const [queued, setQueued] = useState<Set<number>>(new Set());
+    const queueSeq = useRef(0);
+    const refreshQueue = useCallback(() => {
+        const n = ++queueSeq.current;
+        window.api
+            .getHeartQueue(poolRef.current)
+            .then((ids) => {
+                if (n === queueSeq.current) setQueued(new Set(ids));
+            })
+            .catch(() => {});
+    }, []);
+    useEffect(() => {
+        const offs = [
+            window.api.onHeartsChanged(refreshQueue),
+            window.api.onRanksChanged(refreshQueue),
+            window.api.onHistoryApplied(() => refreshQueue()),
+        ];
+        return () => offs.forEach((off) => off());
+    }, [refreshQueue]);
     /** What the next files are fetched under. */
     const fetchKey = (): string =>
         JSON.stringify([
@@ -397,6 +421,9 @@ export default function CompareView({
         heldRef.current = [];
     }, [rootPath]);
     pairRef.current = pair;
+    useEffect(() => {
+        refreshQueue();
+    }, [pair, laneKey, tagKey, rootPath, refreshQueue]);
     const idsKey = pair?.map((f) => f.id).join(",") ?? "";
     useLayoutEffect(() => {
         const on = pairRef.current ?? [];
@@ -715,7 +742,7 @@ export default function CompareView({
             if (["Meta", "Control", "Alt", "Shift"].includes(e.key) || e.repeat) return;
             cutRef.current();
             if (e.metaKey || e.ctrlKey || e.altKey) return;
-            if (!["Space", KEYS.lensLeft, KEYS.lensRight, "ArrowDown", "Tab", "KeyG", "KeyK", KEYS.rotate].includes(e.code)) return;
+            if (!["Space", KEYS.lensLeft, KEYS.lensRight, "ArrowDown", "Tab", "KeyG", "KeyK", KEYS.rotate, KEYS.heart].includes(e.code)) return;
             e.preventDefault();
             e.stopImmediatePropagation();
         };
@@ -967,6 +994,14 @@ export default function CompareView({
                     else pin(file);
                     break;
                 }
+                case KEYS.heart: {
+                    // S: heart the focused file (a stamp on it).
+                    e.preventDefault();
+                    if (e.repeat || !pair) return;
+                    const file = pair[keys.focus];
+                    if (file) heartFile(file, cardsRef.current?.children[keys.focus] ?? null);
+                    break;
+                }
                 case "KeyG":
                     // G: the focused side in the file view, as in Sweep and Pass.
                     e.preventDefault();
@@ -1076,6 +1111,7 @@ export default function CompareView({
                             onPick={() => actRef.current(f)}
                             pinned={pinned?.id === f.id}
                             onUnpin={unpin}
+                            hearted={queued.has(f.id)}
                         />
                     </div>
                 ))}
@@ -1120,6 +1156,15 @@ export default function CompareView({
                 >
                     Unsettled files
                 </button>
+                {queued.size > 0 && (
+                    <span
+                        className="flex shrink-0 items-center gap-1 text-neutral-400"
+                        title="Hearted files still to be placed: they come first"
+                    >
+                        <HeartIcon className="h-3 w-3 text-pink-500" />
+                        <span className="tabular-nums">{queued.size} to place</span>
+                    </span>
+                )}
                 <div className="flex shrink-0 items-center" title="How many files at once (− / +)">
                     <button
                         disabled={compareCount === SIZES[0]}
@@ -1140,7 +1185,7 @@ export default function CompareView({
                     </button>
                 </div>
                 <span className="ml-auto truncate">
-                    Q / E move · Space pick
+                    Q / E move · Space pick · S heart
                     · K pin · G file view · R rotate · X audio · H hide info · F full screen
                 </span>
             </div>
@@ -1181,7 +1226,10 @@ function CompareCard({
     liftFade,
     enter,
     info,
+    hearted,
 }: {
+    /** Hearted and still waiting to be placed: a small heart (H hides it). */
+    hearted: boolean;
     /** While a file view is up: the top pieces sit above the flying player
      *  (the lift box), at this opacity. */
     liftFade: { opacity: number; ms: number } | null;
@@ -1233,6 +1281,7 @@ function CompareCard({
             info={info}
             pinned={pinned}
             onUnpin={onUnpin}
+            hearted={hearted}
         />
     );
 
@@ -1284,7 +1333,9 @@ function CardTop({
     info,
     pinned,
     onUnpin,
+    hearted,
 }: {
+    hearted: boolean;
     side: "a" | "m" | "b";
     /** The file's collection ("" = Unsorted). */
     collection: string;
@@ -1311,6 +1362,11 @@ function CardTop({
                     >
                         <PinIcon className="h-3.5 w-3.5" />
                     </button>
+                )}
+                {info && hearted && (
+                    <span className="rounded-full bg-black/60 p-1" title="Hearted: still to be placed">
+                        <HeartIcon className="h-3.5 w-3.5 text-pink-500" />
+                    </span>
                 )}
                 {info && <CollectionChip key={collection} path={collection} />}
             </div>

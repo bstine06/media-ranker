@@ -4,6 +4,7 @@ import { CropOverlay, useEditSession } from "./EditMode";
 import { DbFile } from "@renderer/shared/types/types";
 import { SlotResolver, useScrollSlots } from "@renderer/hooks/useScrollSlots";
 import { TagPanel } from "./TagPanel";
+import { heartFile } from "@renderer/lib/heart";
 import { KEYS, isTyping } from "@renderer/lib/keys";
 import { FolderIcon } from "./icons/FolderIcon";
 import ThumbnailImage from "@renderer/shared/components/ThumbnailImage";
@@ -344,13 +345,17 @@ export default function ScrollView({
         return () => clearTimeout(t);
     }, [zoneNote]);
 
-    // R: rotate the file on screen left. K: pin it in Compare.
-    // (The rest of the keys: lib/keys.ts.)
+    // R: rotate the file on screen left. K: pin it in Compare. S: heart it
+    // (a stamp on it). (The rest of the keys: lib/keys.ts.)
     useEffect(() => {
         if (!active || !currentFile || editing) return;
         const onKey = (e: KeyboardEvent) => {
             if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || isTyping()) return;
-            if (e.code === KEYS.rotate) {
+            if (e.code === KEYS.heart) {
+                if (document.querySelector("[data-modal]")) return;
+                e.preventDefault();
+                heartFile(currentFile, document.querySelector(playerSelector(mediaScope, currentFile.id)) ?? document.body);
+            } else if (e.code === KEYS.rotate) {
                 e.preventDefault();
                 rotateLeft();
             } else if (e.code === "KeyK" && onPin) {
@@ -360,7 +365,7 @@ export default function ScrollView({
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [active, onPin, currentFile, rotateLeft, editing]);
+    }, [active, onPin, currentFile, rotateLeft, editing, mediaScope]);
 
     const handleDelete = async () => {
         if (!currentFile) return;

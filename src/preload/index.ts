@@ -498,6 +498,20 @@ const api = {
         ),
 
     // ── Comparisons ────────────────────────────────────────────────────────
+    getSweepFile: (
+        folderPrefixes: string[] | null,
+        filter: FilterNode | null,
+        excludeIds: number[],
+        plain: boolean,
+    ): Promise<unknown | null> => ipcRenderer.invoke("get-sweep-file", folderPrefixes, filter, excludeIds, plain),
+    addSweepSkips: (entries: { fileId: number; weight: number }[]): Promise<void> =>
+        ipcRenderer.invoke("add-sweep-skips", entries),
+    heartFile: (fileId: number): Promise<boolean> => ipcRenderer.invoke("heart-file", fileId),
+    getHeartQueue: (from: unknown): Promise<number[]> => ipcRenderer.invoke("get-heart-queue", from),
+    onHeartsChanged: (callback: () => void) => {
+        const handler = () => callback();
+        return listen("hearts:changed", handler);
+    },
     getSet: (
         from: unknown,
         size: number,
