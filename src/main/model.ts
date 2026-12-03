@@ -748,7 +748,7 @@ function learnTags(): SkillsState {
     return skills;
 }
 
-// ── Model rounds: the files least sure about first ──
+// ── Ranking: search (by words) ──
 
 export interface ModelRanking {
     /** The candidates, least sure first (files not read yet last). */

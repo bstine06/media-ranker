@@ -1,5 +1,7 @@
 MEDIA RANKER — TEST CHECKLIST 9
-Branch feature/untested, version 0.21.0
+Branch feature/untested, version 0.21.0 (+ model rounds removed)
+
+My test plan: the user doesn't tick this; I work through it when asked.
 
 Started 2026-12-02. Everything still open from checklist 8, plus what's new.
 Left out: items checklist 8's results already passed (TESTING-RESULTS-8.txt),
@@ -21,26 +23,10 @@ Tick each box as you go. Note anything odd next to the item.
     "an empty beach": no note
 [ ] Enter or click away saves, Esc puts it back, ⌘Z undoes it; edit in
     one place, the other shows it
-[ ] A tag with 1–2 yes and 1–2 no and a description: a model round on it
-    starts (before, it went by the words only)
 [ ] A tag with plenty of answers: a description changes its % a little at
     most
-[ ] Quit and reopen, start a model round on a described tag: no extra
-    pause (the description isn't read again)
-[ ] Change "Beach" to "beach": no pause either
-
-
-── 2. NEW IN 0.20: MODEL ROUNDS THAT CAN'T BE ORDERED ──────────────────
-[ ] Lobby, Your own, Model round on a tag with no description and no noes
-    (or no yeses): Start greyed, "Model rounds on this tag need a
-    description, or at least one yes and one no."
-[ ] Add a description: Start works
-[ ] Start on a model round: the button says "Getting the round ready…"
-    until the round opens
-[ ] A tag whose yeses are only in files the Model hasn't read yet: the
-    start card has an amber "No model order: … Files are shuffled" (or
-    "sorted by …", matching the lobby's order); hover shows the raw error
-[ ] A normal model round: the usual grey "Model round · …" line
+[ ] Quit and reopen, open the Model view: described tags aren't read by
+    the text encoder again (no pause); "Beach" → "beach" doesn't either
 
 
 ── 3. NEW IN 0.19: MODEL DOWNLOAD RETRY ────────────────────────────────
@@ -50,8 +36,7 @@ Tick each box as you go. Note anything odd next to the item.
 
 
 ── 4. NEW IN 0.21: WHAT IT CAN SEE, REDONE ─────────────────────────────
-[ ] A green line above it: model rounds, search, Similar and duplicates
-    are ready; the table says it's only an assessment
+[ ] A green line above it: search, Similar and duplicates are ready; the table says it's only an assessment
 [ ] Tags with full coverage off (tag or category) aren't in the table;
     turning one off drops its row, on brings it back
 [ ] While working: "Checking tags · 4 of 37 · beach" under the table
@@ -102,19 +87,6 @@ Tick each box as you go. Note anything odd next to the item.
     explains); described tags with no answers get a row too
 [ ] Under 5 yes or 5 no: "Needs more answers · N more yes"
 [ ] Clearly visual tags with plenty of answers: "Can see it", near the top
-
-
-── 8. PASS: MODEL ROUNDS ON SCREEN ─────────────────────────────────────
-[ ] Lobby menu (N unanswered ▾) has "Model round"; it hides "+ secondary
-    tag"; without the Model, Start greyed with a note
-[ ] Start card: "Model round · …" and "Space = yes, here … E = not in this
-    file · W = skip"
-[ ] Videos ahead wait paused; the current one starts a second before its
-    moment; amber mark on the strip; the strip says "<tag> here?"
-[ ] Space on a video: note "yes at 1:42"
-[ ] Every 5 answers the files ahead re-order; what's on screen stays
-[ ] ⌘Z after Space takes the yes off
-[ ] Exit and Resume: same place, same order
 
 
 ── 9. BROWSE: SEARCH, SIMILAR, DUPLICATES ON SCREEN ────────────────────
@@ -326,3 +298,15 @@ Tick each box as you go. Note anything odd next to the item.
 [ ] Pass and Sweep with many large images: smooth, all get sharp; sweeping
     the mouse fast stays smooth
 [ ] Replace / bake / undo of a still: the old one stays until the new is in
+
+
+── 21. MODEL ROUNDS REMOVED (d02be76) ──────────────────────────────────
+[ ] Pass lobby, Your own: the menu has Unanswered / Recheck / Full audit
+    only; "+ secondary tag" always there
+[ ] A pass saved mid model round resumes as Unanswered, same files, same
+    place; a lobby left on Model round opens on Unanswered
+[ ] Pass videos play normally (none waiting paused, no amber mark, no
+    "here?"); Space on a video just tags it
+[ ] Start / end cards and the strip show no model wording
+[ ] Browse search still works, videos start at the match (amber mark)
+[ ] Model view's green line no longer mentions model rounds

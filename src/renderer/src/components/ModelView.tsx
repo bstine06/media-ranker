@@ -9,7 +9,7 @@ import { TagDescription } from "./TagDescription";
 // Model: the opt-in download of SigLIP 2 and the background reading of the
 // library (an embedding per image and per sampled video frame; main/model.ts),
 // what it can see per tag (with tag descriptions), and duplicates. Search and
-// find similar live in Browse, model rounds in Pass.
+// find similar live in Browse.
 
 const count = (n: number): string => Math.round(n).toLocaleString();
 const gb = (bytes: number): string =>
@@ -290,7 +290,7 @@ function Skills({ allRead, read }: { allRead: boolean; read: number }): JSX.Elem
         <div className="space-y-3">
             <div>
                 <p className="mb-3 max-w-2xl text-xs text-emerald-300/90">
-                    Ready: model rounds in Pass, search and Similar in Browse, duplicates below. Files not read yet
+                    Ready: search and Similar in Browse, duplicates below. Files not read yet
                     join in as they're read.
                 </p>
                 <h3 className="text-sm font-semibold text-neutral-200">What it can see</h3>

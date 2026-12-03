@@ -93,7 +93,7 @@ interface MediaPlayerProps {
     posterUrl?: string;
     /** A video starts here (seconds) instead of the beginning. */
     startAt?: number;
-    /** A mark on the playhead strip at this time (a model round's moment). */
+    /** A mark on the playhead strip at this time (e.g. a search match). */
     marker?: number;
 }
 

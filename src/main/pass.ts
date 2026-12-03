@@ -47,7 +47,7 @@ export interface PassSlot {
 // rule for it (or either). Null for "all": every file.
 function needsSql(slot: PassSlot, which: PassWhich = "needs-firm"): { sql: string; params: number[] } | null {
     if (which === "all") return null;
-    // A model round goes through the unanswered files (in the model's order).
+    // A saved model round (they're gone) goes through the unanswered files.
     if (which === "model") which = "needs-firm";
     const [cond, uses] = which === "recheck" ? [NOT_RULED, 2] : [NEEDS_FIRM, 3];
     const ids = (id: number) => Array<number>(uses).fill(id);
