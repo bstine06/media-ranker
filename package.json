@@ -8,7 +8,7 @@
     "prebuild": "npm test",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
-    "typecheck": "tsc --noEmit -p tsconfig.main.json && tsc --noEmit -p tsconfig.renderer.json && tsc --noEmit -p tsconfig.test.json",
+    "typecheck": "tsc --noEmit -p tsconfig.main.json && tsc --noEmit -p tsconfig.renderer.json && tsc --noEmit -p tsconfig.test.json && tsc --noEmit -p tsconfig.test-renderer.json",
     "dist": "electron-builder",
     "postinstall": "electron-builder install-app-deps",
     "rebuild": "electron-builder install-app-deps",

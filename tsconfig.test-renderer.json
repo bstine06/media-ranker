@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.renderer.json",
+  "include": ["test/renderer/**/*"],
+  "compilerOptions": {
+    "rootDir": ".",
+    "noEmit": true
+  }
+}

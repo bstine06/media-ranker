@@ -2,7 +2,7 @@
 // through files in exactly the order Browse shows them.
 import type { DbFile } from "@renderer/shared/types/types";
 import type { SortMode } from "@renderer/browse/types/browserTypes";
-import type { SortDirection } from "@renderer/contexts/SettingsContext";
+import type { PassOrder, SortDirection } from "./savedSettings";
 
 // Each sort's natural order ("down"); the up arrow reverses it.
 export const SORTS: Record<
@@ -64,7 +64,7 @@ export function sortFiles(files: DbFile[], mode: SortMode, direction: SortDirect
 }
 
 /** A pass's order: one of Browse's sorts, or shuffled (direction ignored). */
-export type PassOrder = SortMode | "shuffled";
+export type { PassOrder } from "./savedSettings";
 
 export function orderFiles(files: DbFile[], order: PassOrder, direction: SortDirection): DbFile[] {
     if (order !== "shuffled") return sortFiles(files, order, direction);
