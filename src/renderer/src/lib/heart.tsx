@@ -52,14 +52,10 @@ export function HeartStamp({
     );
 }
 
-/** How big a stamp is in a container (a lane, a Compare column, the file
- *  view's media area) this tall: the same for every file in it, whatever
- *  its shape. */
-export const stampSize = (containerHeight: number): number => Math.max(40, Math.min(140, containerHeight * 0.3));
-
-/** Sweep's stamps: much smaller (they stay on the file, near the heart
- *  cursor's size rather than a splash over the picture). */
-export const sweepStampSize = (laneHeight: number): number => Math.max(26, Math.min(56, laneHeight * 0.08));
+/** How big a stamp is in a lane this tall (Sweep): 8% of it, 26–56 px.
+ *  Every other view uses the window's height, so its hearts match a
+ *  one-lane Sweep's, whatever the file's shape or the box it's in. */
+export const stampSize = (laneHeight: number): number => Math.max(26, Math.min(56, laneHeight * 0.08));
 
 type StampAt = { id: number; rect: { left: number; top: number; width: number; height: number }; size: number };
 const listeners = new Set<(s: StampAt) => void>();
@@ -68,18 +64,16 @@ let stampId = 0;
 /**
  * Hearts a file. `at`: where to stamp it (centred on the media's element or
  * its box on screen); null: the caller draws its own stamp (Sweep's tiles
- * move). `sizeBy`: the container whose height sets the stamp's size (by
- * default `at` itself), so files of any shape get the same size heart.
+ * move).
  */
-export function heartFile(file: DbFile, at: Element | DOMRect | null, sizeBy?: Element | null): void {
+export function heartFile(file: DbFile, at: Element | DOMRect | null): void {
     window.api.heartFile(file.id).catch((err: unknown) => console.error("Heart failed:", err));
     if (!at) return;
     const r = at instanceof Element ? at.getBoundingClientRect() : at;
-    const h = sizeBy ? sizeBy.getBoundingClientRect().height : r.height;
     const s: StampAt = {
         id: ++stampId,
         rect: { left: r.left, top: r.top, width: r.width, height: r.height },
-        size: stampSize(h),
+        size: stampSize(window.innerHeight),
     };
     for (const l of listeners) l(s);
 }
@@ -114,7 +108,7 @@ export function HeartStamps(): JSX.Element {
  */
 export function useHeartKey(
     active: boolean,
-    target: () => { file: DbFile; at: Element | DOMRect | null; sizeBy?: Element | null } | null,
+    target: () => { file: DbFile; at: Element | DOMRect | null } | null,
 ): void {
     const targetRef = useRef(target);
     targetRef.current = target;
@@ -126,7 +120,7 @@ export function useHeartKey(
             const t = targetRef.current();
             if (!t) return;
             e.preventDefault();
-            heartFile(t.file, t.at, t.sizeBy);
+            heartFile(t.file, t.at);
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);

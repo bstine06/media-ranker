@@ -354,11 +354,7 @@ export default function ScrollView({
             if (e.code === KEYS.heart) {
                 if (document.querySelector("[data-modal]")) return;
                 e.preventDefault();
-                heartFile(
-                    currentFile,
-                    document.querySelector(playerSelector(mediaScope, currentFile.id)) ?? document.body,
-                    areaRef.current,
-                );
+                heartFile(currentFile, document.querySelector(playerSelector(mediaScope, currentFile.id)) ?? document.body);
             } else if (e.code === KEYS.rotate) {
                 e.preventDefault();
                 rotateLeft();
