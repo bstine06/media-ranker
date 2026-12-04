@@ -112,6 +112,9 @@ export default function PassView({
                         setRound={setCull}
                         active={active && !inspecting}
                         rootPath={rootPath}
+                        setView={setView}
+                        onCompare={toCompare}
+                        onPeekFile={onPeekFile}
                         onInspect={openInspected}
                         onExit={() => setCull(null)}
                         liftFade={liftFade}

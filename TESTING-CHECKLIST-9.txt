@@ -754,3 +754,6 @@ End
 [ ] Esc / Back: returns to the end card, choices kept
 [ ] Delete N files: they go, back to the lobby; ⌘Z brings ALL back
 [ ] Nothing marked to delete: "Nothing to delete", no button
+[ ] Review: G over a thumbnail opens it in the file view (flies from the
+    thumbnail); Q / E step through the review's files; Esc or G closes it
+    and it lands back on its thumbnail; the review is still there

@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { DbFile } from "@renderer/shared/types/types";
+import type { DbFile, View } from "@renderer/shared/types/types";
 import { KEYS, isTyping } from "@renderer/lib/keys";
 import { heartFile } from "@renderer/lib/heart";
 import { turnedAspect } from "@renderer/lib/turn";
-import { INSPECT_OUT_MS } from "@renderer/lib/inspect";
+import { INSPECT_MS, INSPECT_OUT_MS } from "@renderer/lib/inspect";
 import { plural } from "@renderer/lib/pending";
 import {
     atEnd,
@@ -19,12 +19,12 @@ import {
     type CullMark,
     type CullRound,
 } from "@renderer/lib/cull";
-import { MediaScope, MediaSpot } from "@renderer/media/MediaLayer";
+import { MediaScope, MediaSpot, type TileShape } from "@renderer/media/MediaLayer";
 import { Liftable } from "@renderer/media/Liftable";
 import { measureAspect } from "./lane";
 import { CollectionChip } from "./ScopeSummary";
 import { TrashIcon } from "./icons/TrashIcon";
-import { PeekThumb } from "./FolderPeek";
+import { PeekFile, PeekThumb } from "./FolderPeek";
 import ConfirmDialog from "./ConfirmDialog";
 
 // A cull round, running (see lib/cull): the scope's lowest-ranked files,
@@ -50,6 +50,9 @@ export default function CullRun({
     setRound,
     active,
     rootPath,
+    setView,
+    onCompare,
+    onPeekFile,
     onInspect,
     onExit,
     liftFade,
@@ -58,6 +61,10 @@ export default function CullRun({
     setRound: React.Dispatch<React.SetStateAction<CullRound | null>>;
     active: boolean;
     rootPath: string;
+    setView: (view: View) => void;
+    onCompare: (file: DbFile) => void;
+    /** A file opened over the review (and how to close it: Esc, G), or gone. */
+    onPeekFile: (close: (() => void) | null) => void;
     onInspect: (file: DbFile) => void;
     /** Out to the lobby (the round is dropped: nothing deleted). */
     onExit: () => void;
@@ -315,6 +322,10 @@ export default function CullRun({
                             files={round.files.filter((f) => review.includes(f.id))}
                             round={round}
                             rootPath={rootPath}
+                            active={active}
+                            setView={setView}
+                            onCompare={onCompare}
+                            onFileView={onPeekFile}
                             deleting={deleting}
                             onToggle={(id) => update((r) => cullReviewToggle(r, id))}
                             onDelete={() => void deleteGoing()}
@@ -458,14 +469,19 @@ function EndCard({
 }
 
 /**
- * The files going, before they go: whole thumbnails with hover zoom. A click
- * keeps one (its red frame goes; again, and it's going again). Delete on the
- * left: one undo step. Esc goes back to the round.
+ * The files going, before they go: whole thumbnails with hover zoom, G for
+ * the file view (Q / E through them). A click keeps one (its red frame goes;
+ * again, and it's going again). Delete on the left: one undo step. Esc goes
+ * back to the round.
  */
 function CullReview({
     files,
     round,
     rootPath,
+    active,
+    setView,
+    onCompare,
+    onFileView,
     deleting,
     onToggle,
     onDelete,
@@ -474,6 +490,10 @@ function CullReview({
     files: DbFile[];
     round: CullRound;
     rootPath: string;
+    active: boolean;
+    setView: (view: View) => void;
+    onCompare: (file: DbFile) => void;
+    onFileView: (close: (() => void) | null) => void;
     deleting: boolean;
     onToggle: (fileId: number) => void;
     onDelete: () => void;
@@ -482,21 +502,74 @@ function CullReview({
     const going = files.filter((f) => round.marks[f.id] === "delete").length;
     const actions = useRef({ onClose });
     actions.current = { onClose };
+
+    // ── G: a file open over it, Q / E through the grid's files (as in a tag
+    // pass's look at a collection) ──
+    const [view, setOpened] = useState<{
+        file: DbFile;
+        arrive: TileShape | null;
+        poster?: string;
+        shown: boolean;
+        closing: boolean;
+    } | null>(null);
+    const viewRef = useRef(view);
+    viewRef.current = view;
+    const filesRef = useRef(files);
+    filesRef.current = files;
+    const scrollRef = useRef<HTMLDivElement>(null);
+    const tileOf = (file: DbFile): { shape: TileShape; poster: string } | null => {
+        const box = scrollRef.current;
+        const el = box?.querySelector<HTMLElement>(`[data-peek-id="${file.id}"]`);
+        const img = el?.querySelector<HTMLImageElement>("img");
+        if (!box || !el || !img?.naturalWidth || !img.naturalHeight) return null;
+        const rect = el.getBoundingClientRect();
+        const b = box.getBoundingClientRect();
+        if (rect.width === 0 || rect.bottom <= b.top || rect.top >= b.bottom) return null;
+        return { shape: { rect, aspect: turnedAspect(file, img.naturalWidth / img.naturalHeight) }, poster: img.src };
+    };
+    const openFile = (file: DbFile): void => {
+        const t = tileOf(file);
+        setOpened({ file, arrive: t?.shape ?? null, poster: t?.poster, shown: false, closing: false });
+    };
+    const openRef = useRef(openFile);
+    openRef.current = openFile;
+    const closeFile = useCallback(() => {
+        if (!viewRef.current || viewRef.current.closing) return;
+        requestAnimationFrame(() => requestAnimationFrame(() => setOpened((v) => v && { ...v, closing: true })));
+    }, []);
+    const viewOpen = view != null;
+    useLayoutEffect(() => {
+        if (!viewOpen) return;
+        onFileView(closeFile);
+        return () => onFileView(null);
+    }, [viewOpen, closeFile, onFileView]);
+
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
             if (e.metaKey || e.ctrlKey || e.altKey) return;
+            // A file open: its keys.
+            if (viewRef.current) return;
             if (e.code === "Escape") {
                 e.preventDefault();
                 e.stopImmediatePropagation();
                 actions.current.onClose();
+            } else if (e.code === "KeyG") {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                const el = e.repeat ? null : scrollRef.current?.querySelector<HTMLElement>("[data-peek-id]:hover");
+                const file = el && filesRef.current.find((f) => f.id === Number(el.dataset.peekId));
+                if (file) openRef.current(file);
             }
         };
         window.addEventListener("keydown", onKey, true);
         return () => window.removeEventListener("keydown", onKey, true);
     }, []);
+
+    const dimmed = !!view?.shown && !view.closing;
     return (
+        <>
         <div
-            data-modal="cull-review"
+            data-modal={view && !view.closing ? undefined : "cull-review"}
             className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 p-6"
             onMouseDown={(e) => e.target === e.currentTarget && onClose()}
         >
@@ -505,7 +578,7 @@ function CullReview({
                     Delete these files?
                     <span className="ml-auto text-xs text-neutral-400">Click a file to keep it</span>
                 </div>
-                <div className="min-h-0 flex-1 overflow-y-auto px-4">
+                <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-4" style={{ overflowAnchor: "none" }}>
                     <div className="flex flex-wrap items-start gap-1">
                         {files.map((f) => (
                             <div
@@ -518,7 +591,7 @@ function CullReview({
                                     file={f}
                                     rootPath={rootPath}
                                     losing={round.marks[f.id] === "delete"}
-                                    previewOff={false}
+                                    previewOff={viewOpen}
                                 />
                             </div>
                         ))}
@@ -535,9 +608,40 @@ function CullReview({
                     <button onClick={onClose} className="text-sm text-neutral-400 hover:text-neutral-100">
                         Back
                     </button>
-                    <span className="ml-auto text-[11px] text-neutral-500">Esc back · ⌘Z undoes the delete</span>
+                    <span className="ml-auto text-[11px] text-neutral-500">
+                        Esc back · G file view · ⌘Z undoes the delete
+                    </span>
                 </div>
             </div>
         </div>
+        {view && (
+            <div className="absolute inset-0 z-[31] flex flex-col">
+                <div
+                    className="absolute inset-0 bg-neutral-950"
+                    style={{
+                        opacity: dimmed ? 0.94 : 0,
+                        transition: `opacity ${view.closing ? INSPECT_OUT_MS : INSPECT_MS}ms ease-out`,
+                    }}
+                />
+                <PeekFile
+                    files={files}
+                    first={view.file}
+                    active={active}
+                    rootPath={rootPath}
+                    setView={setView}
+                    onCompare={onCompare}
+                    onClose={closeFile}
+                    inspect={{
+                        closing: view.closing,
+                        onShown: () => setOpened((v) => (v && !v.shown ? { ...v, shown: true } : v)),
+                        onClosed: () => setOpened(null),
+                        arriveFrom: () => viewRef.current?.arrive ?? null,
+                        posterUrl: view.poster,
+                        leaveTo: (f) => tileOf(f)?.shape ?? null,
+                    }}
+                />
+            </div>
+        )}
+        </>
     );
 }
