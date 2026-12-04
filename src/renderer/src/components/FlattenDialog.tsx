@@ -4,6 +4,7 @@ import type { SubfolderReport } from "@renderer/shared/types/types";
 import { useTags } from "@renderer/contexts/TagsContext";
 import { useSubfolders } from "@renderer/contexts/SubfolderContext";
 import { searchTags } from "@renderer/lib/tagSearch";
+import { TagPill } from "./TagPill";
 
 // The offer to flatten a collection (main/flatten.ts): its subfolders'
 // names, each ticked to become a tag (or matched to one there is), what
@@ -26,7 +27,7 @@ function FlattenDialog({ report, onClose }: { report: SubfolderReport; onClose: 
     );
     const [busy, setBusy] = useState(false);
     const [errors, setErrors] = useState<string[]>([]);
-    const tagNames = useMemo(() => new Set(allTags.map((t) => t.name)), [allTags]);
+    const tagsByName = useMemo(() => new Map(allTags.map((t) => [t.name, t])), [allTags]);
 
     // Esc: not now. Keys stay here meanwhile.
     useEffect(() => {
@@ -101,7 +102,8 @@ function FlattenDialog({ report, onClose }: { report: SubfolderReport; onClose: 
                     {report.names.map((name) => {
                         const row = rows[name.key];
                         const tag = clean(row.tag);
-                        const exists = tag !== "" && tagNames.has(tag);
+                        const existing = tag !== "" ? tagsByName.get(tag) : undefined;
+                        const exists = !!existing;
                         // A tag there is that it's probably meant to be.
                         const near = !exists && tag ? searchTags(tag, allTags, 1)[0] : undefined;
                         return (
@@ -131,11 +133,14 @@ function FlattenDialog({ report, onClose }: { report: SubfolderReport; onClose: 
                                     />
                                     {row.on && (
                                         <div className="mt-0.5 text-[10px] text-neutral-500">
-                                            {exists ? (
-                                                "a tag there is"
+                                            {existing ? (
+                                                <span className="inline-flex items-center gap-1">
+                                                    adds your tag
+                                                    <TagPill tag={existing} applied={false} className="scale-90" />
+                                                </span>
                                             ) : near && tag ? (
                                                 <>
-                                                    new tag ·{" "}
+                                                    makes a new tag ·{" "}
                                                     <button
                                                         onClick={() => set(name.key, { tag: near.name })}
                                                         className="text-sky-300 hover:text-sky-200"
@@ -144,9 +149,9 @@ function FlattenDialog({ report, onClose }: { report: SubfolderReport; onClose: 
                                                     </button>
                                                 </>
                                             ) : tag ? (
-                                                "new tag"
+                                                "makes a new tag"
                                             ) : (
-                                                "no tag (empty)"
+                                                "no tag"
                                             )}
                                         </div>
                                     )}
