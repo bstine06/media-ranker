@@ -20,6 +20,7 @@ import { ensureDir, hashFile, generateSizedImage } from "./scanner";
 import { replaceTrackedFile } from "./replaceFile";
 import { keepPreviousVersion } from "./previousVersion";
 import { editPlan, writeEdited, outputExt, sameFormat, parseCrop } from "./edit";
+import { thumbDir } from "./libraryDir";
 
 /** What a bake did, for its undo step. */
 export type BakeResult =
@@ -43,7 +44,7 @@ export async function bakeFile(
     const outExt = outputExt(file);
     const plan = await editPlan(file, src);
     if (!plan.ok) throw new Error(plan.reason);
-    const tmpDir = join(rootPath, "_thumbnails");
+    const tmpDir = thumbDir(rootPath);
     ensureDir(tmpDir);
     const same = sameFormat(ext, outExt);
     const tmp = join(tmpDir, `.baking-${file.id}-${Date.now()}${same ? ext : outExt}`);

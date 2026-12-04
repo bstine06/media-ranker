@@ -38,6 +38,7 @@ import {
     setSearchMark,
 } from "./db";
 import type { TagSkill } from "./modelLearner";
+import { modelDbPath } from "./libraryDir";
 export type { TagSkill } from "./modelLearner";
 
 // ── The model files (pinned: a fixed revision, checked after download) ──
@@ -67,7 +68,7 @@ const FILES = [
 ];
 const TOTAL_BYTES = FILES.reduce((s, f) => s + f.size, 0);
 
-export const MODEL_INDEX_NAME = "_model_index.db";
+
 
 const modelsDir = () => path.join(app.getPath("userData"), "models");
 const modelDir = () => path.join(modelsDir(), MODEL_ID);
@@ -169,7 +170,7 @@ const keyOf = (f: { content_hash: string; rotation: number; crop: string | null 
 function openIndex(r: string): void {
     closeIndex();
     try {
-        const db = new Database(path.join(r, MODEL_INDEX_NAME));
+        const db = new Database(modelDbPath(r));
         db.pragma("journal_mode = WAL");
         db.exec(`
             CREATE TABLE IF NOT EXISTS items (
@@ -620,7 +621,7 @@ async function removeModel(): Promise<void> {
     // and indexed by a new download, or stay unused).
     if (root) {
         closeIndex();
-        for (const ext of ["", "-wal", "-shm"]) await unlink(path.join(root, MODEL_INDEX_NAME + ext)).catch(() => {});
+        for (const ext of ["", "-wal", "-shm"]) await unlink(modelDbPath(root) + ext).catch(() => {});
         openIndex(root);
     }
     queue = [];
@@ -775,7 +776,7 @@ function learnTags(force = false): SkillsState {
         }
         p.postMessage({
             type: "learn",
-            indexPath: path.join(root!, MODEL_INDEX_NAME),
+            indexPath: modelDbPath(root!),
             model: MODEL_ID,
             tags: stale.map((t) => ({
                 id: t.id,
@@ -914,7 +915,7 @@ function searchFiles(text: string, candidates: number[]): Promise<SearchRanking>
         p.postMessage({
             type: "search",
             id,
-            indexPath: path.join(root!, MODEL_INDEX_NAME),
+            indexPath: modelDbPath(root!),
             model: MODEL_ID,
             text: words,
             textVec: textVecFor(words),
@@ -980,7 +981,7 @@ function stopSearch(): void {
 function similarFiles(fileId: number, candidates: number[] | null): Promise<ModelRanking> {
     const none = { order: candidates ?? [], moments: {} };
     if (!installed || !root || !index) return Promise.resolve({ ...none, error: "The model isn't ready" });
-    const indexPath = path.join(root, MODEL_INDEX_NAME);
+    const indexPath = modelDbPath(root);
     let all = candidates;
     if (!all) {
         all = (getDb().prepare(`SELECT id FROM files WHERE status = 'active'`).all() as { id: number }[]).map((r) => r.id);
@@ -1054,7 +1055,7 @@ function findDuplicates(): DuplicateState {
         }
         p.postMessage({
             type: "duplicates",
-            indexPath: path.join(lib, MODEL_INDEX_NAME),
+            indexPath: modelDbPath(lib),
             model: MODEL_ID,
             files,
             ignored: getDuplicateIgnores(),
@@ -1097,7 +1098,7 @@ async function rebuildIndex(): Promise<void> {
     skillRoot = null;
     skills = { list: [], done: true, checking: null };
     closeIndex();
-    for (const ext of ["", "-wal", "-shm"]) await unlink(path.join(root, MODEL_INDEX_NAME + ext)).catch(() => {});
+    for (const ext of ["", "-wal", "-shm"]) await unlink(modelDbPath(root) + ext).catch(() => {});
     indexError = null;
     openIndex(root);
     queueStale = true;

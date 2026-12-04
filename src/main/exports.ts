@@ -18,8 +18,9 @@ import { basename, extname, join } from "path";
 import { findExport, getFileById, insertExport, type DbExport } from "./db";
 import { editsKey, editPlan, hasEdits, outputExt, writeEdited } from "./edit";
 import { ensureDir, generateSizedImage, getThumbnailPath, hashFile } from "./scanner";
+import { EXPORTS_REL } from "./libraryDir";
 
-export const EXPORTS_DIR = "_exports";
+export const EXPORTS_DIR = EXPORTS_REL;
 
 export interface ExportJob {
     id: number;

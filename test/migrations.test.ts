@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readdirSync } from "fs";
+import path from "path";
 import { initDb, closeDb, getDb, addTagToFile, getTagsForFile, upsertTagCategory } from "../src/main/db";
 import { recordPick } from "../src/main/elo";
 import { newLibrary, addFile, tag } from "./helpers";
@@ -8,7 +9,8 @@ import { newLibrary, addFile, tag } from "./helpers";
 // without losing anything that's still used.
 
 const version = () => getDb().pragma("user_version", { simple: true }) as number;
-const backups = (dir: string) => readdirSync(dir).filter((n) => n.includes(".pre-migration."));
+const backups = (dir: string) =>
+    readdirSync(path.join(dir, "_sift", "backups")).filter((n) => n.includes(".pre-migration."));
 
 /** Puts back the columns version 4 dropped, as an older library has them. */
 function addOldColumns() {

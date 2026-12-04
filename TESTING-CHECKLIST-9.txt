@@ -757,3 +757,21 @@ End
 [ ] Review: G over a thumbnail opens it in the file view (flies from the
     thumbnail); Q / E step through the review's files; Esc or G closes it
     and it lands back on its thumbnail; the review is still there
+
+── 41. THE _sift FOLDER ─────────────────────────────────────────────────
+(Before: copy a library aside if you want a fallback. The move is renames
+only, inside the library.)
+[ ] Open an existing library: its root now has one "_sift" folder and no
+    _media_index.db, _model_index.db, _thumbnails, _exports, .sift-undo
+[ ] Inside _sift: library.db (+ -wal/-shm while open), model.db,
+    thumbnails/, Exports/ (if you had exports), backups/ (old
+    pre-migration backups), undo/ (only while something's undoable)
+[ ] Ranks, tags, picks, Compare history all still there
+[ ] Thumbnails show at once (no rebuilding)
+[ ] Exports view: old exports still listed, open and drag out
+[ ] Model: search still works without rebuilding the index
+[ ] _sift doesn't show as a collection in the sidebar
+[ ] Delete a file: _sift/undo appears; ⌘Z brings it back; quit: undo/
+    goes away and the file is in the Trash
+[ ] Make a new export: it lands in _sift/Exports
+[ ] Creating a collection named "_sift": refused ("That name is reserved")

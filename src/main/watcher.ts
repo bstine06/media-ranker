@@ -31,6 +31,7 @@ import {
 } from "./scanner";
 import { saveRootPath, INTERNAL_NAMES } from "./config";
 import { unlink } from "fs/promises";
+import { thumbDir as thumbDirOf } from "./libraryDir";
 
 /** Folders the app is renaming itself: the watcher skips the rename
  *  events those cause (see rename-folder). */
@@ -155,7 +156,7 @@ export async function waitForWatcher(timeoutMs: number, onSlow: () => void): Pro
 export function watchFolder(rootPath: string, _win: BrowserWindow): void {
     if (watchers.has(rootPath)) return;
 
-    const thumbDir = join(rootPath, "_thumbnails");
+    const thumbDir = thumbDirOf(rootPath);
     ensureDir(thumbDir);
 
     // Folders are top-level, as in the scanner and in-app moves: a file

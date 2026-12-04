@@ -12,6 +12,7 @@ import { join } from "path";
 import { promisify } from "util";
 import { getFileByHashAny } from "./db";
 import { ffmpegBin } from "./imageConvert";
+import { thumbDir } from "./libraryDir";
 
 const run = promisify(execFile);
 
@@ -19,7 +20,7 @@ export type CopyStage = "sound" | "silent";
 
 const NAME = /^\.play-([0-9a-f]+)-(sound|silent)\.mp4$/i;
 const copyPath = (rootPath: string, hash: string, stage: CopyStage) =>
-    join(rootPath, "_thumbnails", `.play-${hash}-${stage}.mp4`);
+    join(thumbDir(rootPath), `.play-${hash}-${stage}.mp4`);
 
 /** The copies there are, by hash. A silent one was made because the one with
  *  sound didn't play: it's the one to use. Those of files long gone are
@@ -27,7 +28,7 @@ const copyPath = (rootPath: string, hash: string, stage: CopyStage) =>
 export async function listPlayableCopies(
     rootPath: string,
 ): Promise<{ hash: string; stage: CopyStage; path: string }[]> {
-    const dir = join(rootPath, "_thumbnails");
+    const dir = thumbDir(rootPath);
     const found = new Map<string, { hash: string; stage: CopyStage; path: string }>();
     for (const name of await readdir(dir).catch(() => [] as string[])) {
         if (!name.startsWith(".play-")) continue;
@@ -67,7 +68,7 @@ async function make(rootPath: string, hash: string, stage: CopyStage, out: strin
     // Written under a temp name so a half-written copy is never played.
     const tmp = `${out}.${process.pid}.tmp.mp4`;
     try {
-        await mkdir(join(rootPath, "_thumbnails"), { recursive: true });
+        await mkdir(thumbDir(rootPath), { recursive: true });
         const audio = stage === "sound" ? ["-map", "0:a:0?", "-c:a", "aac", "-ac", "2", "-b:a", "192k"] : ["-an"];
         await run(
             ffmpegBin(),

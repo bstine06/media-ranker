@@ -26,10 +26,13 @@ import { BrowserWindow, shell } from "electron";
 import path from "path";
 import fs from "fs/promises";
 import { existsSync } from "fs";
+import { HOLDING_REL } from "./libraryDir";
 
-export const HOLDING_DIR = ".sift-undo";
-/** What it was called before the rename: emptied the same way. */
-const OLD_HOLDING_DIR = ".media-ranker-undo";
+/** In the library's _sift folder (libraryDir.ts). */
+export const HOLDING_DIR = HOLDING_REL;
+/** Where older versions kept it: emptied the same way (opening a library
+ *  moves .sift-undo into _sift; one left behind is still found). */
+const OLD_HOLDING_DIRS = [".sift-undo", ".media-ranker-undo"];
 const MAX_ENTRIES = 200;
 
 // Tables whose rows are library data. Not pass_run (a bookmark) or
@@ -481,7 +484,7 @@ function insideLibrary(abs: string): boolean {
     const root = host?.rootPath();
     if (!root) return false;
     const r = path.relative(root, abs);
-    return !r.startsWith("..") && !path.isAbsolute(r) && !r.startsWith(HOLDING_DIR) && !r.startsWith(OLD_HOLDING_DIR);
+    return !r.startsWith("..") && !path.isAbsolute(r) && !r.startsWith(HOLDING_DIR) && !OLD_HOLDING_DIRS.some((d) => r.startsWith(d));
 }
 
 /** A file in `dir` (not below it) with this size and content hash. Only
@@ -722,7 +725,7 @@ async function runDisk(op: DiskOp, direction: "undo" | "redo"): Promise<() => vo
 }
 
 function isHeld(abs: string): boolean {
-    return [HOLDING_DIR, OLD_HOLDING_DIR].some((d) => abs.includes(`${path.sep}${d}${path.sep}`));
+    return [HOLDING_DIR, ...OLD_HOLDING_DIRS].some((d) => abs.includes(`${path.sep}${d}${path.sep}`));
 }
 
 /** Held files an entry owns in its current state. */
@@ -757,7 +760,7 @@ export function clearHistory(): void {
 /** Empties a library's holding folder (quitting, or leftovers from a crash
  *  at launch): to the Trash, except discards, which are deleted. */
 export async function flushHolding(root: string): Promise<void> {
-    for (const d of [HOLDING_DIR, OLD_HOLDING_DIR]) await flushDir(path.join(root, d));
+    for (const d of [HOLDING_DIR, ...OLD_HOLDING_DIRS]) await flushDir(path.join(root, d));
 }
 
 async function flushDir(dir: string): Promise<void> {
@@ -773,7 +776,7 @@ async function flushDir(dir: string): Promise<void> {
 }
 
 export function hasHeldFiles(root: string): boolean {
-    return [HOLDING_DIR, OLD_HOLDING_DIR].some((d) => existsSync(path.join(root, d)));
+    return [HOLDING_DIR, ...OLD_HOLDING_DIRS].some((d) => existsSync(path.join(root, d)));
 }
 
 function broadcastList(): void {

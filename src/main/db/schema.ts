@@ -1,21 +1,26 @@
 import Database from "better-sqlite3";
 import { join } from "path";
+import { mkdirSync } from "fs";
 import { getDb, closeDb, peekDb, setDb } from "./connection";
 import { dropTagsCoveredByInheritance, rebuildTagImplied } from "./inheritance";
 import { OUTSIDE } from "./picks";
 import { normalizeFolderIds } from "./folders";
 import { mergeCaseDuplicateTags } from "./tags";
+import { backupsDir, dbPath as libraryDbPath, moveIntoAppFolder } from "../libraryDir";
 
 // Opening a library: the tables, the views, the migrations (old
 // columns added, data versions with a backup first). The top layer:
 // nothing imports it but index.ts.
 
 export function initDb(rootPath: string): Database.Database {
-    const dbPath = join(rootPath, "_media_index.db");
+    const dbPath = libraryDbPath(rootPath);
 
     const open = peekDb();
     if (open && open.name === dbPath) return open;
     closeDb();
+    // An older library: its loose files into _sift first.
+    const moved = moveIntoAppFolder(rootPath);
+    if (moved.length > 0) console.log(`Moved ${moved.length} of the library's own files into _sift`);
 
     const db = new Database(dbPath);
     setDb(db);
@@ -276,7 +281,8 @@ const DROPPED_COLUMNS: [string, string][] = [
 // Never overwrites an earlier backup. Returns false if it couldn't be made.
 function backupDb(db: Database.Database, rootPath: string, label: string): boolean {
     const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-    const backup = join(rootPath, `_media_index.${label}.${stamp}.db`);
+    mkdirSync(backupsDir(rootPath), { recursive: true });
+    const backup = join(backupsDir(rootPath), `library.${label}.${stamp}.db`);
     try {
         db.exec(`VACUUM INTO '${backup.replace(/'/g, "''")}'`);
         return true;
@@ -609,6 +615,10 @@ function runMigrations(db: Database.Database): void {
         );
         CREATE INDEX IF NOT EXISTS idx_exports_source ON exports(source_id, edits_key);
     `);
+    // Exports moved into _sift/Exports with the rest (libraryDir.ts).
+    db.prepare(
+        `UPDATE exports SET path = '_sift/Exports/' || substr(path, 10) WHERE path LIKE '!_exports/%' ESCAPE '!'`,
+    ).run();
 
     // Migration 14: duplicate groups set aside (the Model's "Ignore"), as
     // pairs of files (a < b).

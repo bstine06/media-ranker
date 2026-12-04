@@ -29,6 +29,7 @@ import { ffmpegBin, imageToJpeg } from "./imageConvert";
 import { INTERNAL_NAMES } from "./config";
 import { pairsAmong } from "./livePhoto";
 import { BrowserWindow } from "electron";
+import { thumbDir as thumbDirOf } from "./libraryDir";
 
 const execFileAsync = promisify(execFile);
 
@@ -188,7 +189,7 @@ export async function scanFolder(
     win: BrowserWindow,
 ): Promise<ScanResult> {
     const { files, liveExts } = await pairLivePhotos(walkDir(rootPath, rootPath));
-    const thumbDir = join(rootPath, "_thumbnails");
+    const thumbDir = thumbDirOf(rootPath);
     ensureDir(thumbDir);
 
     let added = 0;
@@ -436,5 +437,5 @@ export function getFolderTree(rootPath: string): FolderNode[] {
 }
 
 export function getThumbnailPath(rootPath: string, hash: string): string {
-    return join(rootPath, "_thumbnails", `${hash}.jpg`);
+    return join(thumbDirOf(rootPath), `${hash}.jpg`);
 }

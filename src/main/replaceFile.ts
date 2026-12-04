@@ -4,6 +4,7 @@ import { join, basename } from 'path'
 import { shell } from 'electron'
 import { getDb, getFileByPath } from './db'
 import { hashFile, generateSizedImage, getMediaType, ensureDir } from './scanner'
+import { thumbDir as thumbDirOf } from "./libraryDir";
 
 export async function replaceTrackedFile(
   rootPath: string,
@@ -41,7 +42,7 @@ export async function replaceTrackedFile(
     ignoredPaths.delete(oldAbsPath)
   }
 
-  const thumbDir = join(rootPath, '_thumbnails')
+  const thumbDir = thumbDirOf(rootPath)
   ensureDir(thumbDir)
 
   await Promise.allSettled([

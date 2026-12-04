@@ -7,15 +7,16 @@
 
 import { join, extname } from "path";
 import { link, readdir, stat, unlink } from "fs/promises";
+import { thumbDir } from "./libraryDir";
 
 const PREVIOUS_VERSION_TTL_MS = 60_000;
 
 export function previousVersionPath(rootPath: string, hash: string, ext: string): string {
-    return join(rootPath, "_thumbnails", `.prev-${hash}${ext.toLowerCase()}`);
+    return join(thumbDir(rootPath), `.prev-${hash}${ext.toLowerCase()}`);
 }
 
 export async function keepPreviousVersion(rootPath: string, src: string, hash: string): Promise<void> {
-    const dir = join(rootPath, "_thumbnails");
+    const dir = thumbDir(rootPath);
     // Leftovers from earlier swaps (e.g. the app quit before cleanup).
     const names = await readdir(dir).catch(() => [] as string[]);
     await Promise.all(
