@@ -103,6 +103,9 @@ export default function HoverPreview({
             rotation,
             onReady: () => setReady(true),
             onAspect: handleAspect,
+            // A Live Photo plays once; no LIVE tag on a preview.
+            livePlay: file.live_ext ? file.id : null,
+            liveTag: false,
           }}
         />
         {ready && libraryRank && (

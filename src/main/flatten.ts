@@ -78,12 +78,13 @@ const stemExt = (name: string): [string, string] => {
 
 /** A name not in `taken` (lower case: the disk ignores case): "a.jpg",
  *  else "a (2).jpg", "a (3).jpg"… (as moves into a collection do). */
-function freeName(name: string, taken: Set<string>): string {
-    if (!taken.has(name.toLowerCase())) return name;
+/** A name not taken, for the file and its Live Photo clip (`liveExt`) alike. */
+function freeName(name: string, taken: Set<string>, liveExt: string | null = null): string {
     const [stem, ext] = stemExt(name);
+    const free = (s: string) => !taken.has((s + ext).toLowerCase()) && !(liveExt && taken.has((s + liveExt).toLowerCase()));
+    if (free(stem)) return name;
     for (let i = 2; ; i++) {
-        const candidate = `${stem} (${i})${ext}`;
-        if (!taken.has(candidate.toLowerCase())) return candidate;
+        if (free(`${stem} (${i})`)) return `${stem} (${i})${ext}`;
     }
 }
 
@@ -184,9 +185,10 @@ export async function flattenCollection(
             const src = path.join(root, f.path);
             try {
                 if (!existsSync(src)) throw new Error("not found");
-                const cars = await findSidecars(src, leaving);
-                const name = freeName(f.filename, taken);
+                const cars = await findSidecars(src, leaving, f.live_ext ?? null);
+                const name = freeName(f.filename, taken, f.live_ext ?? null);
                 taken.add(name.toLowerCase());
+                if (f.live_ext) taken.add((stemExt(name)[0] + f.live_ext).toLowerCase());
                 const dest = path.join(dir, name);
                 host.ignore([src, dest]);
                 await fs.rename(src, dest);

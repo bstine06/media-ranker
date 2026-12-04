@@ -77,6 +77,12 @@ export interface SpotPlayer {
     startAt?: number;
     /** A mark on the playhead strip at this time. */
     marker?: number;
+    /** A Live Photo: its clip plays once each time this changes to
+     *  something truthy (see MediaPlayer). */
+    livePlay?: string | number | null;
+    /** A Live Photo's LIVE tag (on by default; off with the view's
+     *  overlays hidden). */
+    liveTag?: boolean;
 }
 
 /** A plain picture of a file on screen (a Browse tile's thumbnail): the box
@@ -508,6 +514,8 @@ function Player({ spot, onReady }: { spot: Spot; onReady?: () => void }): JSX.El
             posterUrl={p.posterUrl}
             startAt={p.startAt}
             marker={p.marker}
+            livePlay={p.livePlay}
+            liveTag={p.liveTag}
             // Every layer player's sound goes through the app's mixer.
             mixed
         />

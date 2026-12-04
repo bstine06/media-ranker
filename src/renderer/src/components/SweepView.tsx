@@ -1030,6 +1030,7 @@ function SweepStrip({
                         onVisible={onLaneVisible}
                         register={registerLane}
                         ending={ending}
+                        tagsHidden={contentOnly}
                     />
                 ))}
             </div>
@@ -1098,8 +1099,11 @@ function StripLane({
     onVisible,
     register,
     ending,
+    tagsHidden,
 }: {
     ending: LaneEnding;
+    /** Overlay hidden (H): no LIVE tags on its tiles. */
+    tagsHidden: boolean;
     index: number;
     rootPath: string;
     active: boolean;
@@ -1584,6 +1588,7 @@ function StripLane({
                         height={height}
                         onShape={onShape}
                         onClick={() => onTileClick(it)}
+                        liveTag={!tagsHidden}
                     />
                 ))}
                 {/* Square, but never wider than the lane: in a narrow window
@@ -1654,8 +1659,11 @@ function StripTile({
     height,
     onShape,
     onClick,
+    liveTag,
 }: {
     item: StripItem;
+    /** A Live Photo's LIVE tag (not with the overlay hidden). */
+    liveTag: boolean;
     width: number;
     height: number;
     /** Reports the media's real shape (width / height) once loaded. */
@@ -1682,6 +1690,12 @@ function StripTile({
     // (not the ones still off screen getting a head start).
     const { sweepAllAudio } = useSettings();
     const audible = isActive || (sweepAllAudio && seen);
+    // A Live Photo plays its clip once, the first time the pointer lands on
+    // it; then it stays still (its LIVE tag plays it again).
+    const [livePlay, setLivePlay] = useState<number | null>(null);
+    useEffect(() => {
+        if (isActive && item.file.live_ext && livePlay == null) setLivePlay(item.key);
+    }, [isActive, item.file.live_ext, item.key, livePlay]);
 
     // The lane's height changed this render (see the width transition).
     // The ref only moves after commit, so a double render agrees.
@@ -1719,6 +1733,8 @@ function StripTile({
                     rotation: item.file.rotation,
                     onAspect: (aspect) => onShape(item.key, aspect),
                     onClick,
+                    livePlay,
+                    liveTag,
                 }}
             />
             {stamp != null && <HeartStamp n={stamp.n} at={stamp.at} size={stampSize(height)} stick />}

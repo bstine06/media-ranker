@@ -95,6 +95,13 @@ interface MediaPlayerProps {
     startAt?: number;
     /** A mark on the playhead strip at this time (e.g. a search match). */
     marker?: number;
+    /** A Live Photo (DbFile.live_ext): its clip plays once over the still
+     *  each time this changes to something truthy (the view decides when:
+     *  opening it, first focus, L). */
+    livePlay?: string | number | null;
+    /** A Live Photo's LIVE tag in the corner: hovering it plays the clip
+     *  again. On by default; off when the view's overlays are hidden. */
+    liveTag?: boolean;
 }
 
 export function MediaPlayer({
@@ -122,6 +129,8 @@ export function MediaPlayer({
     posterUrl,
     startAt,
     marker,
+    livePlay,
+    liveTag = true,
 }: MediaPlayerProps): JSX.Element {
     const videoRef = useRef<HTMLVideoElement | null>(null);
     // The video's own shape (width / height), once known.
@@ -130,6 +139,38 @@ export function MediaPlayer({
 
     const isVideo = file.media_type === "video";
     const isGif = file.media_type === "gif";
+
+    // ── Live Photo ──────────────────────────────────────────────────────────
+    // The still is the file; its clip (same name, live_ext) plays once over
+    // it, turned and cropped with it, then fades back to the still. Mounted
+    // only while it plays.
+    const clipUrl =
+        file.media_type === "photo" && file.live_ext
+            ? toMediaUrl(rootPath, file.path.replace(/\.[^./]+$/, file.live_ext))
+            : null;
+    const [liveRun, setLiveRun] = useState(0);
+    const [liveShowing, setLiveShowing] = useState(false);
+    const playLive = useCallback(() => {
+        setLiveShowing(false);
+        setLiveRun((n) => n + 1);
+    }, []);
+    const lastLivePlay = useRef<string | number | null | undefined>(undefined);
+    useEffect(() => {
+        if (livePlay === lastLivePlay.current) return;
+        lastLivePlay.current = livePlay;
+        if (livePlay && clipUrl) playLive();
+    }, [livePlay, clipUrl, playLive]);
+    // Another file in this player: nothing of the last one's clip carries over.
+    useEffect(() => {
+        setLiveRun(0);
+        setLiveShowing(false);
+    }, [file.id]);
+    const liveEnded = () => {
+        setLiveShowing(false);
+        // Gone once faded (the fade is 250 ms).
+        const run = liveRun;
+        setTimeout(() => setLiveRun((n) => (n === run ? 0 : n)), 300);
+    };
     const fullUrl = toMediaUrl(rootPath, file.path, file.content_hash);
     const cropRaw = crop === undefined ? file.crop : crop;
     const cropRect = parseCrop(cropRaw);
@@ -846,6 +887,24 @@ export function MediaPlayer({
                         draggable={false}
                     />
 
+                    {clipUrl && liveRun > 0 && (
+                        <video
+                            key={liveRun}
+                            src={clipUrl}
+                            className="pointer-events-none absolute inset-0 h-full w-full object-contain transition-opacity duration-[250ms]"
+                            style={{ opacity: liveShowing ? 1 : 0 }}
+                            autoPlay
+                            playsInline
+                            muted={muted}
+                            ref={(v) => {
+                                if (v) v.volume = volumeLevel(volume);
+                            }}
+                            onPlaying={() => setLiveShowing(true)}
+                            onEnded={liveEnded}
+                            onError={liveEnded}
+                        />
+                    )}
+
                     {showLoadingCover && !imgCover && <LoadingCover />}
                 </div>
                 </div>
@@ -896,6 +955,16 @@ export function MediaPlayer({
             {isGif && (
                 <div className="absolute right-2 top-2 rounded bg-black/60 px-1.5 py-0.5 text-xs text-white">
                     GIF
+                </div>
+            )}
+            {clipUrl && liveTag && (
+                // Hovering it plays the clip again.
+                <div
+                    className="absolute right-2 top-2 z-[4] rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium tracking-wider text-white/90"
+                    title="Live Photo (hover or L to play)"
+                    onMouseEnter={playLive}
+                >
+                    LIVE
                 </div>
             )}
 

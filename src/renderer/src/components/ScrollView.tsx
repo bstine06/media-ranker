@@ -346,8 +346,15 @@ export default function ScrollView({
         return () => clearTimeout(t);
     }, [zoneNote]);
 
+    // A Live Photo plays its clip once when it's opened (every time it comes
+    // to the front), and again with L.
+    const [liveAgain, setLiveAgain] = useState(0);
+    const liveToken = (f: DbFile | null | undefined, front: boolean): string | null =>
+        f?.live_ext && front && active ? `${f.id}:${liveAgain}` : null;
+
     // R: rotate the file on screen left. K: pin it in Compare. S: heart it
-    // (a stamp on it). (The rest of the keys: lib/keys.ts.)
+    // (a stamp on it). L: a Live Photo's clip again. (The rest of the keys:
+    // lib/keys.ts.)
     useEffect(() => {
         if (!active || !currentFile || editing) return;
         const onKey = (e: KeyboardEvent) => {
@@ -362,6 +369,9 @@ export default function ScrollView({
             } else if (e.code === "KeyK" && onPin) {
                 e.preventDefault();
                 onPin(currentFile);
+            } else if (e.code === KEYS.live && currentFile.live_ext) {
+                e.preventDefault();
+                setLiveAgain((n) => n + 1);
             }
         };
         window.addEventListener("keydown", onKey);
@@ -561,6 +571,7 @@ export default function ScrollView({
                                                 ? Math.max(0, momentOf(slotFiles[slot]!)! - 1)
                                                 : undefined,
                                             marker: momentOf(slotFiles[slot]!),
+                                            livePlay: liveToken(slotFiles[slot], slot === frontSlot),
                                             // Edit mode: the draft's turn, whole.
                                             rotation:
                                                 editing && slot === frontSlot
@@ -586,6 +597,7 @@ export default function ScrollView({
                                     }
                                     crop={editing && slot === frontSlot ? null : undefined}
                                     seeThrough={!!inspect}
+                                    livePlay={liveToken(slotFiles[slot], slot === frontSlot)}
                                 />
                             )}
                         </div>

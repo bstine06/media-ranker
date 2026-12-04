@@ -27,6 +27,9 @@ export interface DbFile {
     /** The format exports and bakes write (an extension, ".mp4"), or null
      *  for the file's own. */
     format: string | null;
+    /** A Live Photo: its clip's extension (".MOV"), beside it with the same
+     *  name; null: a plain file (main/livePhoto.ts). */
+    live_ext?: string | null;
 }
 
 /** An edited copy of a library file, in the Exports folder. Never changed

@@ -1,6 +1,6 @@
 // main/watcher.ts
 import chokidar, { FSWatcher } from "chokidar";
-import { join, relative, extname, basename } from "path";
+import { join, relative, extname, basename, dirname } from "path";
 import { statSync, existsSync } from "fs";
 import { BrowserWindow } from "electron";
 import {
@@ -17,8 +17,11 @@ import {
     updateFileFolderAndPath,
     normalizeFolderIds,
     dropTagsCoveredByInheritance,
+    setLiveExt,
+    getDb,
     type DbFile,
 } from "./db";
+import { clipPathOf, isLiveClipExt, isLivePhotoExt, partnerOf } from "./livePhoto";
 import {
     generateSizedImage,
     getMediaType,
@@ -251,6 +254,47 @@ export function watchFolder(rootPath: string, _win: BrowserWindow): void {
         }
     }
 
+    // ── Live Photos (livePhoto.ts) ──────────────────────────────────────────
+    const sendUpdated = (relativePath: string): void => {
+        const file = getFileByPathAny(relativePath);
+        if (file) getActiveWindow()?.webContents.send("media:updated", { relativePath, file });
+    };
+    /** A photo or clip showed up: if it makes a Live Photo with the file
+     *  beside it, the photo gets its clip and the clip isn't a file of its
+     *  own (a row it got before its photo arrived goes missing). Returns
+     *  whether `filePath` is a clip that's part of a photo. */
+    const linkLive = async (filePath: string): Promise<boolean> => {
+        if (!isLiveClipExt(filePath) && !isLivePhotoExt(filePath)) return false;
+        const pair = await partnerOf(filePath);
+        if (!pair) return false;
+        const photoRel = relative(rootPath, pair.photo);
+        if (setLiveExt(photoRel, extname(pair.clip))) sendUpdated(photoRel);
+        const clipRel = relative(rootPath, pair.clip);
+        const own = getFileByPathAny(clipRel);
+        if (own?.status === "active") {
+            markFileMissing(clipRel);
+            getActiveWindow()?.webContents.send("media:removed", { relativePath: clipRel });
+        }
+        return filePath === pair.clip;
+    };
+    /** A clip left: the photo it was part of (still beside where it was)
+     *  loses it, unless it's back (or moved along with its photo). */
+    const unlinkLive = (filePath: string): void => {
+        const dir = relative(rootPath, dirname(filePath));
+        const stem = basename(filePath, extname(filePath));
+        const like = (dir ? `${dir}/${stem}.` : `${stem}.`).replace(/[\\%_]/g, (c) => `\\${c}`);
+        const photos = getDb()
+            .prepare(`SELECT * FROM files WHERE live_ext IS NOT NULL AND path LIKE ? ESCAPE '\\'`)
+            .all(`${like}%`) as DbFile[];
+        for (const p of photos) {
+            setTimeout(() => {
+                const now = getFileByPathAny(p.path);
+                if (!now?.live_ext || existsSync(clipPathOf(join(rootPath, now.path), now.live_ext))) return;
+                if (setLiveExt(now.path, null)) sendUpdated(now.path);
+            }, RENAME_WINDOW_MS);
+        }
+    };
+
     const watcher = chokidar.watch(rootPath, {
         ignored: (filePath: string) => {
             if (ignoredPaths.has(filePath)) return true;
@@ -285,6 +329,8 @@ export function watchFolder(rootPath: string, _win: BrowserWindow): void {
                     await waitUntilFileStable(filePath);
                     // Library closed / switched while we waited.
                     if (watchers.get(rootPath) !== watcher) return;
+                    // A Live Photo's clip: part of its photo, not a file.
+                    if (isLiveClipExt(filePath) && (await linkLive(filePath))) return;
 
                     const stat = statSync(filePath);
                     const relativePath = relative(rootPath, filePath);
@@ -401,6 +447,10 @@ export function watchFolder(rootPath: string, _win: BrowserWindow): void {
                 } catch (err) {
                     console.error("Watcher failed to process:", filePath, err);
                 } finally {
+                    // A photo whose clip was already there.
+                    if (isLivePhotoExt(filePath) && watchers.get(rootPath) === watcher) {
+                        linkLive(filePath).catch((err) => console.error("Live Photo check failed:", filePath, err));
+                    }
                     addsInFlight--;
                     getActiveWindow()?.webContents.send("media:incoming-done", {
                         relativePath: relative(rootPath, filePath),
@@ -415,6 +465,7 @@ export function watchFolder(rootPath: string, _win: BrowserWindow): void {
         const relativePath = relative(rootPath, filePath);
         const record = getFileByPathAny(relativePath);
 
+        if (isLiveClipExt(filePath) && (!record || record.status === "missing")) unlinkLive(filePath);
         if (!record) return;
         if (record.status === "missing") return;
 

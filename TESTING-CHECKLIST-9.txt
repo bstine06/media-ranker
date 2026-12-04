@@ -694,3 +694,34 @@ Feel (hard to see quickly, over a session)
     as it was: safe to delete by hand once Sift works
 [ ] Delete a file, quit: the library has no .media-ranker-undo or
     .sift-undo folder left (show hidden files: ⇧⌘.)
+
+── 39. LIVE PHOTOS ─────────────────────────────────────────────────────
+(Needs the bundled ffmpeg: node_modules/ffmpeg-static/ffmpeg must exist.
+Real iPhone Live Photos: AirDrop or export "unmodified original" from
+Photos, giving IMG_x.HEIC + IMG_x.MOV, sometimes IMG_x.AAE)
+Pairing
+[ ] Drop a pair into a collection: ONE file shows (the still), not two
+[ ] A 10-second trip.mov beside trip.jpg (no Apple IDs) stays two files
+[ ] Rescan: still one file per pair; an old separate .mov row for a pair
+    goes missing (Remove missing files clears it)
+Viewing
+[ ] File view: opening a Live Photo plays its clip once, then the still;
+    L plays it again; hovering the LIVE tag (top right) plays it again
+[ ] Compare: the clip plays once the first time the lens lands on it in a
+    set; moving the lens away and back doesn't replay; L does
+[ ] Compare H: the LIVE tag hides with the rest
+[ ] Browse: no LIVE tag on grid tiles; hover preview plays the clip once
+[ ] Sweep: nothing plays on its own; landing the cursor on one plays it
+    once; the tag replays; overlay hidden: no tag
+[ ] Sound follows the usual volume; muted where the view mutes
+Moving / deleting
+[ ] Move a Live Photo to another collection: the .HEIC, .MOV and .AAE all
+    move (Finder); ⌘Z puts all three back
+[ ] Move it where IMG_x.MOV already exists: both get " (2)" together
+[ ] Delete it: all three go; ⌘Z brings them back
+[ ] Flatten a subfolder holding a pair: the clip comes along
+Rotate / crop / Bake
+[ ] Rotate a Live Photo: the clip plays turned the same way
+[ ] Bake a turn or crop: the still and the clip are both rewritten (open
+    the .MOV in QuickTime: turned/cropped); the .AAE is gone; ⌘Z restores
+    all three originals

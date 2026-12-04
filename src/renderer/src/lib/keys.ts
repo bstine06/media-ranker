@@ -30,8 +30,10 @@ export const KEYS = {
      *  (pressed twice: once asks, again does it). */
     searchNo: "KeyN",
     searchYes: "KeyY",
-    /** Heart the file (S for sweet): into Compare's queue. */
+    /** Queue the file for Compare (the code still says heart). */
     heart: "KeyS",
+    /** A Live Photo's clip, played again (file view, Compare). */
+    live: "KeyL",
 } as const;
 /** The same on the arrows and P, for the other hand. */
 export const isScrubBack = (code: string): boolean => code === KEYS.scrubBack || code === "ArrowLeft";

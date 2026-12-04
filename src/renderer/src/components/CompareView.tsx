@@ -84,6 +84,17 @@ export default function CompareView({
     // gets Space / 1 / 3 / T / K / G. The keys and the mouse move it.
     const [focusAt, setFocusAt] = useState(0);
     const focus = Math.max(0, Math.min(focusAt, (pair?.length ?? 1) - 1));
+    // Live Photos: a file's clip plays the first time it has the focus in a
+    // set, and again with L (its token changes); otherwise it stays still.
+    const [liveTokens, setLiveTokens] = useState<Record<number, string>>({});
+    const setIds = pair?.map((f) => f.id).join("-") ?? "";
+    useEffect(() => setLiveTokens({}), [setIds]);
+    useEffect(() => {
+        const f = pair?.[focus];
+        if (!f?.live_ext) return;
+        setLiveTokens((t) => (t[f.id] ? t : { ...t, [f.id]: `${setIds}:${f.id}` }));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [setIds, focus]);
     // A side open in the file view, as an inspection: its very player flies
     // from that side to the file view and back on closing (Compare stays
     // underneath, dimmed).
@@ -751,7 +762,7 @@ export default function CompareView({
             if (["Meta", "Control", "Alt", "Shift"].includes(e.key) || e.repeat) return;
             cutRef.current();
             if (e.metaKey || e.ctrlKey || e.altKey) return;
-            if (!["Space", KEYS.lensLeft, KEYS.lensRight, "ArrowDown", "Tab", "KeyG", "KeyK", KEYS.rotate, KEYS.heart].includes(e.code)) return;
+            if (!["Space", KEYS.lensLeft, KEYS.lensRight, "ArrowDown", "Tab", "KeyG", "KeyK", KEYS.rotate, KEYS.heart, KEYS.live].includes(e.code)) return;
             e.preventDefault();
             e.stopImmediatePropagation();
         };
@@ -1011,6 +1022,16 @@ export default function CompareView({
                     if (file) heartFile(file, cardsRef.current?.children[keys.focus] ?? null);
                     break;
                 }
+                case KEYS.live: {
+                    // L: the focused Live Photo's clip again.
+                    e.preventDefault();
+                    if (e.repeat || !pair) return;
+                    const file = pair[keys.focus];
+                    if (file?.live_ext) {
+                        setLiveTokens((t) => ({ ...t, [file.id]: `${t[file.id] ?? file.id}+` }));
+                    }
+                    break;
+                }
                 case "KeyG":
                     // G: the focused side in the file view, as in Sweep and Pass.
                     e.preventDefault();
@@ -1121,6 +1142,7 @@ export default function CompareView({
                             pinned={pinned?.id === f.id}
                             onUnpin={unpin}
                             hearted={queued.has(f.id)}
+                            livePlay={liveTokens[f.id] ?? null}
                         />
                     </div>
                 ))}
@@ -1257,9 +1279,12 @@ function CompareCard({
     enter,
     info,
     hearted,
+    livePlay,
 }: {
-    /** Hearted and still waiting to be placed: a small heart (H hides it). */
+    /** Queued and still waiting to be placed: a small mark (H hides it). */
     hearted: boolean;
+    /** A Live Photo's clip plays when this changes (see MediaPlayer). */
+    livePlay: string | null;
     /** While a file view is up: the top pieces sit above the flying player
      *  (the lift box), at this opacity. */
     liftFade: { opacity: number; ms: number } | null;
@@ -1343,6 +1368,9 @@ function CompareCard({
                         // bar (the player's own keys).
                         focused: focused && !disabled,
                         rotation: file.rotation,
+                        livePlay,
+                        // The LIVE tag hides with the rest (H).
+                        liveTag: info,
                     }}
                 />
                 <Liftable over={mediaRef} fade={liftFade}>

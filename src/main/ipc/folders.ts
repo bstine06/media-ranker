@@ -219,13 +219,16 @@ export function registerFoldersHandlers(): void {
             }
             const win = BrowserWindow.getAllWindows()[0];
 
-            const freeName = (dir: string, filename: string): string => {
-                if (!existsSync(path.join(dir, filename))) return filename;
+            // A name free there, for the file and its Live Photo clip
+            // (`liveExt`) alike, so the pair keeps one name.
+            const freeName = (dir: string, filename: string, liveExt: string | null = null): string => {
                 const ext = path.extname(filename);
                 const stem = filename.slice(0, filename.length - ext.length);
+                const free = (s: string) =>
+                    !existsSync(path.join(dir, s + ext)) && !(liveExt && existsSync(path.join(dir, s + liveExt)));
+                if (free(stem)) return filename;
                 for (let i = 2; ; i++) {
-                    const candidate = `${stem} (${i})${ext}`;
-                    if (!existsSync(path.join(dir, candidate))) return candidate;
+                    if (free(`${stem} (${i})`)) return `${stem} (${i})${ext}`;
                 }
             };
 
@@ -240,15 +243,15 @@ export function registerFoldersHandlers(): void {
                 }
                 try {
                     if (path.dirname(src) === targetDir) continue; // already there
-                    // Its sidecars, found before it moves (they follow it).
-                    const cars = await findSidecars(src, leaving);
-
                     const rel = path.relative(root, src);
                     const insideLibrary =
                         !rel.startsWith("..") && !path.isAbsolute(rel);
                     const record = insideLibrary ? getFileByPath(rel) : undefined;
+                    // Its sidecars (and Live Photo clip), found before it
+                    // moves (they follow it).
+                    const cars = await findSidecars(src, leaving, record?.live_ext ?? null);
 
-                    const filename = freeName(targetDir, path.basename(src));
+                    const filename = freeName(targetDir, path.basename(src), record?.live_ext ?? null);
                     const dest = path.join(targetDir, filename);
 
                     if (!record) {

@@ -218,6 +218,16 @@ export function updateFileFolderAndPath(
     if (moved) dropTagsCoveredByInheritance({ fileId: moved.id });
 }
 
+/** A Live Photo's clip (its extension, ".MOV"), or none, for the file at
+ *  `relativePath`. Returns whether it changed. */
+export function setLiveExt(relativePath: string, ext: string | null): boolean {
+    return (
+        getDb()
+            .prepare(`UPDATE files SET live_ext = ? WHERE path = ? AND live_ext IS NOT ?`)
+            .run(ext, relativePath, ext).changes > 0
+    );
+}
+
 // ── File status + cleanup ────────────────────────────────────────────────────
 
 export function setFileStatus(

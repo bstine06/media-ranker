@@ -9,15 +9,17 @@
 // The original goes to the undo holding folder (one undo puts it and the
 // edits back); it reaches the Trash when its entry leaves the history.
 
-import { unlink, rename, stat } from "fs/promises";
+import { unlink, rename, stat, readdir } from "fs/promises";
 import { existsSync } from "fs";
 import { basename, dirname, extname, join, relative } from "path";
 import { getDb, type DbFile } from "./db";
 import { holdingPath } from "./undo";
+import type { Step } from "./undo";
+import { clipPathOf } from "./livePhoto";
 import { ensureDir, hashFile, generateSizedImage } from "./scanner";
 import { replaceTrackedFile } from "./replaceFile";
 import { keepPreviousVersion } from "./previousVersion";
-import { editPlan, writeEdited, outputExt, sameFormat } from "./edit";
+import { editPlan, writeEdited, outputExt, sameFormat, parseCrop } from "./edit";
 
 /** What a bake did, for its undo step. */
 export type BakeResult =
@@ -86,5 +88,57 @@ export async function bakeFile(
         return { kind: "reformat", held, oldAbs: src, newAbs };
     } finally {
         await unlink(tmp).catch(() => {});
+    }
+}
+
+/**
+ * After baking `file` (as it was before), what sits beside it: a Live
+ * Photo's clip gets the same turn and crop (so it still plays over the
+ * still the right way up), and an .aae goes (Apple's edit instructions for
+ * the picture as it was; the baked file is the edit now). Both are moves in
+ * `step`, so the same undo puts them back. A clip that can't be baked stays
+ * as it was.
+ */
+export async function bakeBeside(rootPath: string, file: DbFile, step: Step, ignoredPaths: Set<string>): Promise<void> {
+    const src = join(rootPath, file.path);
+    const dir = dirname(src);
+    const stem = basename(file.path, extname(file.path)).toLowerCase();
+    const turnsOrCrops = file.rotation % 4 !== 0 || parseCrop(file.crop) != null;
+    if (file.live_ext && turnsOrCrops) {
+        const clip = clipPathOf(src, file.live_ext);
+        if (existsSync(clip)) {
+            // Written straight into the holding folder (a discard if it's
+            // ever left there), then swapped in.
+            const baked = await holdingPath(basename(clip), { discard: true });
+            try {
+                const edits = { path: relative(rootPath, clip), media_type: "video" as const, rotation: file.rotation, crop: file.crop, format: null };
+                await writeEdited(edits, clip, baked);
+                const held = await holdingPath(basename(clip));
+                ignoredPaths.add(clip);
+                try {
+                    await rename(clip, held);
+                    step.disk({ kind: "move", from: clip, to: held, sidecar: true });
+                    await rename(baked, clip);
+                    step.disk({ kind: "move", from: baked, to: clip, sidecar: true });
+                } finally {
+                    setTimeout(() => ignoredPaths.delete(clip), 1500);
+                }
+            } catch (err) {
+                console.error("Couldn't bake the Live Photo clip:", clip, err);
+                await unlink(baked).catch(() => {});
+            }
+        }
+    }
+    const names = await readdir(dir).catch(() => [] as string[]);
+    for (const n of names) {
+        if (extname(n).toLowerCase() !== ".aae" || basename(n, extname(n)).toLowerCase() !== stem) continue;
+        const aae = join(dir, n);
+        try {
+            const held = await holdingPath(n);
+            await rename(aae, held);
+            step.disk({ kind: "move", from: aae, to: held, sidecar: true });
+        } catch (err) {
+            console.error("Couldn't set aside the .aae:", aae, err);
+        }
     }
 }

@@ -25,7 +25,7 @@ import { existsSync } from "fs";
 import { validateFilter } from "../tagFilter";
 import { ignoredPaths } from "../watcher";
 import { replaceTrackedFile } from "../replaceFile";
-import { bakeFile } from "../bake";
+import { bakeBeside, bakeFile } from "../bake";
 import fs from "fs/promises";
 import { beginStep, holdingPath, record } from "../undo";
 import { getFilesByIds } from "../pass";
@@ -177,6 +177,7 @@ export function registerFilesHandlers(): void {
         if (!hasEdits(file)) return file;
         const step = beginStep(`Baked ${file.filename}`);
         const res = await bakeFile(library.rootPath, file, ignoredPaths, (fn) => step.db(fn));
+        await bakeBeside(library.rootPath, file, step, ignoredPaths);
         if (res.kind === "swap") step.disk({ kind: "swap", fileId: file.id, held: res.held });
         else step.disk({ kind: "reformat", fileId: file.id, held: res.held, oldAbs: res.oldAbs, newAbs: res.newAbs });
         step.meta = { kind: "turn", fileId: file.id };
@@ -221,7 +222,7 @@ export function registerFilesHandlers(): void {
             try {
                 const absolutePath = path.join(root, file.path);
                 // Its sidecars go too (into the holding folder, back on undo).
-                const cars = await findSidecars(absolutePath, leaving);
+                const cars = await findSidecars(absolutePath, leaving, file.live_ext ?? null);
                 const held = await holdingPath(file.filename);
                 ignoredPaths.add(absolutePath);
                 try {

@@ -591,6 +591,9 @@ function runMigrations(db: Database.Database): void {
     // DbFile.format), and exports: edited copies in the Exports folder.
     if (!fileCols.has("crop")) db.exec(`ALTER TABLE files ADD COLUMN crop TEXT`);
     if (!fileCols.has("format")) db.exec(`ALTER TABLE files ADD COLUMN format TEXT`);
+    // Live Photos (livePhoto.ts): the clip's extension (".MOV") beside a photo
+    // of the same name, which is one file with it.
+    if (!fileCols.has("live_ext")) db.exec(`ALTER TABLE files ADD COLUMN live_ext TEXT`);
     db.exec(`
         CREATE TABLE IF NOT EXISTS exports (
             id           INTEGER PRIMARY KEY AUTOINCREMENT,

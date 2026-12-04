@@ -7,7 +7,7 @@ import {
     mkdirSync,
 } from "fs";
 import { access, unlink } from "fs/promises";
-import { join, relative, extname, basename } from "path";
+import { join, relative, extname, basename, dirname } from "path";
 import { execFile } from "child_process";
 import { promisify } from "util";
 import {
@@ -22,10 +22,12 @@ import {
     updateFileFolderAndPath,
     normalizeFolderIds,
     dropTagsCoveredByInheritance,
+    setLiveExt,
 } from "./db";
 import { getMediaType, type MediaType } from "./formats";
 import { ffmpegBin, imageToJpeg } from "./imageConvert";
 import { INTERNAL_NAMES } from "./config";
+import { pairsAmong } from "./livePhoto";
 import { BrowserWindow } from "electron";
 
 const execFileAsync = promisify(execFile);
@@ -119,6 +121,29 @@ export async function generateSizedImage(
     ]);
 }
 
+/** Live Photos among the files found (livePhoto.ts): each clip leaves the
+ *  list (it's part of its photo), and its extension is kept by the photo's
+ *  path. */
+async function pairLivePhotos(found: ScannedFile[]): Promise<{ files: ScannedFile[]; liveExts: Map<string, string> }> {
+    const byDir = new Map<string, ScannedFile[]>();
+    for (const f of found) {
+        const dir = dirname(f.absolutePath);
+        byDir.set(dir, [...(byDir.get(dir) ?? []), f]);
+    }
+    const clips = new Set<string>();
+    const liveExts = new Map<string, string>();
+    for (const [dir, list] of byDir) {
+        const pairs = await pairsAmong(dir, list.map((f) => f.filename)).catch(() => new Map<string, string>());
+        for (const [photo, clip] of pairs) {
+            const p = list.find((f) => f.filename === photo)!;
+            const c = list.find((f) => f.filename === clip)!;
+            clips.add(c.relativePath);
+            liveExts.set(p.relativePath, extname(clip));
+        }
+    }
+    return { files: found.filter((f) => !clips.has(f.relativePath)), liveExts };
+}
+
 function walkDir(dirPath: string, rootPath: string): ScannedFile[] {
     const results: ScannedFile[] = [];
 
@@ -162,7 +187,7 @@ export async function scanFolder(
     rootPath: string,
     win: BrowserWindow,
 ): Promise<ScanResult> {
-    const files = walkDir(rootPath, rootPath);
+    const { files, liveExts } = await pairLivePhotos(walkDir(rootPath, rootPath));
     const thumbDir = join(rootPath, "_thumbnails");
     ensureDir(thumbDir);
 
@@ -321,6 +346,12 @@ export async function scanFolder(
             console.error(`Failed to process ${file.absolutePath}:`, err);
             unsupported++;
         }
+    }
+
+    // Live Photos: each photo's clip, or none (a clip that left, or a pair
+    // that no longer passes).
+    for (const file of files) {
+        if (file.mediaType === "photo") setLiveExt(file.relativePath, liveExts.get(file.relativePath) ?? null);
     }
 
     // Files skipped above (unchanged on disk) keep whatever folder_id they
