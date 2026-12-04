@@ -228,13 +228,24 @@ function partnerIn(names: string[], name: string): string | null {
     );
 }
 
-/** The pairs among one folder's file names: photo name → clip name. */
-export async function pairsAmong(dir: string, names: string[]): Promise<Map<string, string>> {
+/** The pairs among one folder's file names: photo name → clip name.
+ *  `known`: a pair already found before (the photo's row has the clip's
+ *  extension) is taken as it is, without reading either file again. */
+export async function pairsAmong(
+    dir: string,
+    names: string[],
+    known: (photo: string, clip: string) => boolean = () => false,
+): Promise<Map<string, string>> {
+    // Clips by name without extension (any case).
+    const clips = new Map<string, string>();
+    for (const n of names) if (isLiveClipExt(n) && !clips.has(stemOf(n))) clips.set(stemOf(n), n);
     const out = new Map<string, string>();
+    if (clips.size === 0) return out;
     for (const name of names) {
         if (!isLivePhotoExt(name)) continue;
-        const clip = partnerIn(names, name);
-        if (clip && (await isPair(path.join(dir, name), path.join(dir, clip)))) out.set(name, clip);
+        const clip = clips.get(stemOf(name));
+        if (!clip) continue;
+        if (known(name, clip) || (await isPair(path.join(dir, name), path.join(dir, clip)))) out.set(name, clip);
     }
     return out;
 }

@@ -172,13 +172,10 @@ export default function CullRun({
     const [review, setReview] = useState<number[] | null>(null);
     const [confirmExit, setConfirmExit] = useState(false);
     const summary = cullSummary(round);
-    const openReview = useCallback(() => {
-        // The files shown stay put while clicks keep or un-keep them.
-        setRound((r) => {
-            if (r) setReview(cullGoing(r).map((f) => f.id));
-            return r;
-        });
-    }, [setRound]);
+    // The files shown stay put while clicks keep or un-keep them.
+    const roundRef = useRef(round);
+    roundRef.current = round;
+    const openReview = useCallback(() => setReview(cullGoing(roundRef.current).map((f) => f.id)), []);
     const [deleting, setDeleting] = useState(false);
     const deleteGoing = async () => {
         const ids = cullGoing(round).map((f) => f.id);

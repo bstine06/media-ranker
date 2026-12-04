@@ -74,7 +74,7 @@ export function hashFile(filePath: string): Promise<string> {
 }
 
 export function ensureDir(dirPath: string): void {
-    if (!existsSync(dirPath)) mkdirSync(dirPath);
+    if (!existsSync(dirPath)) mkdirSync(dirPath, { recursive: true });
 }
 
 // Helper to ensure a thumbnail exists, generating it if not
@@ -129,17 +129,22 @@ async function pairLivePhotos(found: ScannedFile[]): Promise<{ files: ScannedFil
     const byDir = new Map<string, ScannedFile[]>();
     for (const f of found) {
         const dir = dirname(f.absolutePath);
-        byDir.set(dir, [...(byDir.get(dir) ?? []), f]);
+        const list = byDir.get(dir);
+        if (list) list.push(f);
+        else byDir.set(dir, [f]);
     }
     const clips = new Set<string>();
     const liveExts = new Map<string, string>();
     for (const [dir, list] of byDir) {
-        const pairs = await pairsAmong(dir, list.map((f) => f.filename)).catch(() => new Map<string, string>());
+        const byName = new Map(list.map((f) => [f.filename, f]));
+        // Found on an earlier scan (the photo's row has this clip's
+        // extension): not read again, so a scan stays quick.
+        const known = (photo: string, clip: string): boolean =>
+            getFileByPathAny(byName.get(photo)!.relativePath)?.live_ext === extname(clip);
+        const pairs = await pairsAmong(dir, list.map((f) => f.filename), known).catch(() => new Map<string, string>());
         for (const [photo, clip] of pairs) {
-            const p = list.find((f) => f.filename === photo)!;
-            const c = list.find((f) => f.filename === clip)!;
-            clips.add(c.relativePath);
-            liveExts.set(p.relativePath, extname(clip));
+            clips.add(byName.get(clip)!.relativePath);
+            liveExts.set(byName.get(photo)!.relativePath, extname(clip));
         }
     }
     return { files: found.filter((f) => !clips.has(f.relativePath)), liveExts };
