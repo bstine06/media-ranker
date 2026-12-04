@@ -583,16 +583,25 @@ function CullReview({
                         {files.map((f) => (
                             <div
                                 key={f.id}
-                                className={`cursor-pointer ${round.marks[f.id] === "delete" ? "" : "opacity-60"}`}
+                                className="relative cursor-pointer"
                                 onClick={() => onToggle(f.id)}
                                 title={round.marks[f.id] === "delete" ? "Keep this one" : "Delete this one after all"}
                             >
-                                <PeekThumb
-                                    file={f}
-                                    rootPath={rootPath}
-                                    losing={round.marks[f.id] === "delete"}
-                                    previewOff={viewOpen}
-                                />
+                                <div className={round.marks[f.id] === "delete" ? "" : "opacity-30"}>
+                                    <PeekThumb file={f} rootPath={rootPath} losing={false} previewOff={viewOpen} />
+                                </div>
+                                {round.marks[f.id] === "delete" ? (
+                                    <>
+                                        <div className="pointer-events-none absolute inset-0 border-4 border-red-500" />
+                                        <span className="pointer-events-none absolute left-1.5 top-1.5 flex items-center gap-1 rounded-full bg-black/75 px-1.5 py-0.5 text-[10px] font-medium text-red-300">
+                                            <TrashIcon className="h-2.5 w-2.5" /> delete
+                                        </span>
+                                    </>
+                                ) : (
+                                    <span className="pointer-events-none absolute left-1.5 top-1.5 rounded-full bg-black/75 px-1.5 py-0.5 text-[10px] font-medium text-neutral-200">
+                                        kept
+                                    </span>
+                                )}
                             </div>
                         ))}
                     </div>

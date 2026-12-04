@@ -25,6 +25,22 @@ export function ScopeSummary({
     files?: number | null;
 }): JSX.Element {
     const tree = pruneFilter(filter);
+    // Unsorted is always part of a selection, also while it's empty and
+    // hidden in the sidebar: no chip for it then.
+    const [unsortedEmpty, setUnsortedEmpty] = useState(false);
+    const hasUnsorted = !!folderPrefixes?.includes("");
+    useEffect(() => {
+        if (!hasUnsorted) return;
+        let gone = false;
+        window.api
+            .countRootFiles()
+            .then((n) => !gone && setUnsortedEmpty(n === 0))
+            .catch(() => {});
+        return () => {
+            gone = true;
+        };
+    }, [hasUnsorted, files]);
+    const chips = folderPrefixes?.filter((p) => !(p === "" && unsortedEmpty && folderPrefixes.length > 1)) ?? null;
     return (
         <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -32,8 +48,8 @@ export function ScopeSummary({
                     <span className="rounded-full bg-amber-950/60 px-2.5 py-1 text-xs text-amber-200">
                         No collections selected
                     </span>
-                ) : folderPrefixes ? (
-                    folderPrefixes.map((p) => <CollectionChip key={p} path={p} />)
+                ) : chips ? (
+                    chips.map((p) => <CollectionChip key={p} path={p} />)
                 ) : (
                     <span className="rounded-full bg-neutral-800 px-2.5 py-1 text-xs text-neutral-300">
                         All collections

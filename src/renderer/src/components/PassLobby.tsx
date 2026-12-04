@@ -164,7 +164,9 @@ export default function PassLobby({
                         />
                     </div>
                     <div className="flex items-center gap-2">
-                        <span className="text-neutral-500">Order</span>
+                        <span className="text-neutral-500" title="The order files come in during a tag round (a cull always goes worst first)">
+                            Tag round order
+                        </span>
                         <select
                             value={passOrder}
                             onChange={(e) => setPassOrder(e.target.value as PassOrder)}
