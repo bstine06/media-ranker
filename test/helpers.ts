@@ -14,7 +14,7 @@ afterEach(() => {
 
 /** A fresh, empty library in a temp folder (removed after the test). */
 export function newLibrary(): string {
-    const dir = mkdtempSync(join(tmpdir(), "unfuck-test-"));
+    const dir = mkdtempSync(join(tmpdir(), "sift-test-"));
     made.push(dir);
     initDb(dir);
     return dir;
