@@ -25,6 +25,7 @@ import type { TileShape } from "@renderer/media/MediaLayer";
 import { turnedAspect } from "@renderer/lib/turn";
 import { INSPECT_MS, INSPECT_OUT_MS } from "@renderer/lib/inspect";
 import { searchTags } from "@renderer/lib/tagSearch";
+import { tagDescription } from "@renderer/lib/tagDescription";
 import { showInFolder } from "@renderer/lib/filesystem";
 import { TagIcon } from "@renderer/components/icons/TagIcon";
 import { usePreloadNext } from "@renderer/hooks/usePreloadNext";
@@ -195,7 +196,7 @@ export default function BrowseView({
     useEffect(() => {
         listScroll.current = 0;
     }, [activeFolder, showUnsorted]);
-    const { refreshTags, activeFilter, filter, loadedFeed, applyFilter, clearFilter, allTags } = useTags();
+    const { refreshTags, activeFilter, filter, loadedFeed, applyFilter, clearFilter, allTags, tagMap } = useTags();
     const {
         tileSize,
         browseSortMode: sortMode,
@@ -708,15 +709,15 @@ export default function BrowseView({
     const [pills, setPills] = useState<DbTagWithCategory[]>([]);
     const [pillFileIds, setPillFileIds] = useState<Set<number> | null>(null);
     const [suggestAt, setSuggestAt] = useState(0);
+    // (Tags need no Model: without it the box takes tags only.)
     const suggestions = useMemo(() => {
-        if (!canSearch) return [];
         const taken = new Set(pills.map((p) => p.id));
         return searchTags(
             searchText.trim().toLowerCase(),
             allTags.filter((t) => !taken.has(t.id)),
             3,
         );
-    }, [searchText, allTags, pills, canSearch]);
+    }, [searchText, allTags, pills]);
     useEffect(() => setSuggestAt(0), [searchText]);
     const pickSuggestion = (tag: DbTagWithCategory) => {
         setPills((p) => [...p, tag]);
@@ -744,6 +745,34 @@ export default function BrowseView({
         // (files: a tag added or taken off changes who has it.)
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [pillKey, files]);
+    // Guesses under the pills: shown files without the pills' tags that the
+    // Model clearly matches to the pills' descriptions (each its name unless
+    // written; switched off: adds nothing) and any words, averaged. Listed
+    // after the tagged files, below a line. None without the Model.
+    const [guesses, setGuesses] = useState<number[]>([]);
+    const pillTexts = pills
+        .map((p) => tagDescription(tagMap.get(p.id) ?? p))
+        .filter((t): t is string => !!t);
+    const pillTextKey = pillTexts.join("\u0000");
+    useEffect(() => {
+        const words = searchText.trim();
+        if (pills.length === 0 || !canSearch || !pillFileIds || pillTexts.length === 0) {
+            setGuesses([]);
+            return;
+        }
+        const candidates = files.filter((f) => !pillFileIds.has(f.id)).map((f) => f.id);
+        let stale = false;
+        const timer = setTimeout(() => {
+            void window.api.modelGuess(words ? [...pillTexts, words] : pillTexts, candidates).then((r) => {
+                if (!stale) setGuesses(r.error ? [] : r.order.slice(0, r.sure));
+            });
+        }, 350);
+        return () => {
+            stale = true;
+            clearTimeout(timer);
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [pillTextKey, pillFileIds, searchText, canSearch, files]);
     // The files the search works on: the shown ones, narrowed by the pills.
     const searchPool = useMemo(
         () => (pills.length === 0 ? files : files.filter((f) => pillFileIds?.has(f.id))),
@@ -797,7 +826,7 @@ export default function BrowseView({
     const [searchHistoryVersion, setSearchHistoryVersion] = useState(0);
     const searchRowRef = useRef<HTMLDivElement>(null);
     const recordSearch = (text = searchText) => {
-        if (!text.trim()) return;
+        if (!text.trim() || !canSearch) return;
         void window.api.modelSearchRecord(text).then(() => setSearchHistoryVersion((v) => v + 1));
     };
     useEffect(() => {
@@ -948,7 +977,7 @@ export default function BrowseView({
     };
 
     const ranking = similar ? similarResult : search;
-    const sortedFiles = useMemo(() => {
+    const rankedFiles = useMemo(() => {
         const plain = sortFiles(similar ? files : searchPool, sortMode, sortDirection);
         if (!ranking || ranking.error) return plain;
         // Best match first; files it hasn't read yet after, in the usual order.
@@ -959,11 +988,26 @@ export default function BrowseView({
             .filter((f) => !hidden.has(f.id))
             .sort((a, b) => (at.get(a.id) ?? Infinity) - (at.get(b.id) ?? Infinity));
     }, [files, searchPool, sortMode, sortDirection, ranking, similar, search]);
+    // Tag pills: the tagged files, then the guesses (best first).
+    const pillMode = !similar && pills.length > 0;
+    const guessFiles = useMemo(() => {
+        if (!pillMode || guesses.length === 0) return [];
+        const byId = new Map(files.map((f) => [f.id, f]));
+        return guesses.map((id) => byId.get(id)).filter((f): f is DbFile => !!f);
+    }, [pillMode, guesses, files]);
+    const sortedFiles = useMemo(
+        () => (guessFiles.length ? [...rankedFiles, ...guessFiles] : rankedFiles),
+        [rankedFiles, guessFiles],
+    );
     // A search: where the likely matches end (a line there); null: no line.
-    const sureEnd =
-        !similar && search && !search.error && sortedFiles.length > 0 && search.sure < sortedFiles.length
-            ? search.sure
-            : null;
+    // With pills: where the tagged files end and the guesses begin.
+    const sureEnd = pillMode
+        ? guessFiles.length
+            ? rankedFiles.length
+            : null
+        : !similar && search && !search.error && sortedFiles.length > 0 && search.sure < sortedFiles.length
+          ? search.sure
+          : null;
     const sortedFilesRef = useRef(sortedFiles);
     sortedFilesRef.current = sortedFiles;
 
@@ -1274,7 +1318,7 @@ export default function BrowseView({
                     index: browseScrollIndex + 1,
                     total: sortedFiles.length,
                     sure:
-                        !similar && search && !search.error
+                        !similar && !pillMode && search && !search.error
                             ? Math.min(search.sure, sortedFiles.length)
                             : undefined,
                 }}
@@ -1520,7 +1564,6 @@ export default function BrowseView({
                 ))}
             <input
                 value={searchText}
-                disabled={!canSearch}
                 hidden={!!similar}
                 onChange={(e) => setSearchText(e.target.value)}
                 onFocus={() => !searchText && setHistoryOpen(true)}
@@ -1550,15 +1593,15 @@ export default function BrowseView({
                     canSearch
                         ? "Search by what's in it, e.g. a dog on the beach at sunset"
                         : modelStatus?.installed
-                          ? "Search needs the Model working (Model view)"
-                          : "Search needs the Model (Model view)"
+                          ? "Tags (word search needs the Model working: Model view)"
+                          : "Tags (word search needs the Model: Model view)"
                 }
                 className="min-w-0 flex-1 bg-transparent py-0.5 text-xs text-neutral-200 placeholder-neutral-600 outline-none disabled:cursor-not-allowed"
             />
             {(similar ? similarBusy : searching) && (
                 <span className="shrink-0 text-[11px] text-neutral-600">Searching…</span>
             )}
-            {!similar && pills.length > 0 && pillFileIds && searchPool.length === 0 && (
+            {!similar && pills.length > 0 && pillFileIds && searchPool.length === 0 && guessFiles.length === 0 && (
                 <span className="shrink-0 text-[11px] text-neutral-500">
                     No files here with {pills.length === 1 ? "this tag" : "all these tags"}
                 </span>
@@ -1742,7 +1785,7 @@ export default function BrowseView({
                               ]
                         ).map(([from, to], part) => (
                             <Fragment key={part}>
-                            {sureEnd != null && part === 1 && <SureLine sure={sureEnd} />}
+                            {sureEnd != null && part === 1 && <SureLine sure={sureEnd} guesses={pillMode ? guessFiles.length : null} />}
                             {to > from && (
                         <div
                             className="grid-media p-4"
@@ -1816,7 +1859,9 @@ export default function BrowseView({
                     >
                         {sortedFiles.map((file, index) => (
                             <Fragment key={file.id}>
-                            {sureEnd != null && index === sureEnd && <SureLine sure={sureEnd} />}
+                            {sureEnd != null && index === sureEnd && (
+                                <SureLine sure={sureEnd} guesses={pillMode ? guessFiles.length : null} />
+                            )}
                             <div data-browse-index={index} onContextMenu={(e) => openFileMenu(e, file)}>
                             <BrowseRow
                                 file={file}
@@ -2015,15 +2060,19 @@ function FolderDeleteEffects({
 }
 
 /** In a search's results: where the likely matches end and the guesses
- *  begin (at the top: no clear matches, all guesses). */
-function SureLine({ sure }: { sure: number }): JSX.Element {
+ *  begin (at the top: no clear matches, all guesses). With tag pills
+ *  (`guesses`): where the tagged files end and the Model's likely matches
+ *  begin. */
+function SureLine({ sure, guesses = null }: { sure: number; guesses?: number | null }): JSX.Element {
     return (
         <div className="flex items-center gap-3 px-5 py-2 text-[11px] text-neutral-500">
             <span className="h-px flex-1 bg-neutral-700" />
             <span className="shrink-0">
-                {sure === 0
-                    ? "No clear matches · these are guesses, best first"
-                    : `${sure} likely match${sure === 1 ? "" : "es"} above · guesses below`}
+                {guesses != null
+                    ? `Not tagged · ${guesses} likely match${guesses === 1 ? "" : "es"} below`
+                    : sure === 0
+                      ? "No clear matches · these are guesses, best first"
+                      : `${sure} likely match${sure === 1 ? "" : "es"} above · guesses below`}
             </span>
             <span className="h-px flex-1 bg-neutral-700" />
         </div>

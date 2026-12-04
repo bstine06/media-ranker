@@ -4,6 +4,9 @@ import { TagPill } from "./TagPill";
 
 // A tag's description for the Model: the same value in Tag Manager and in
 // the Model view. Saved on Enter or leaving the box; Esc puts it back.
+// Empty, the tag's name stands in (shown greyed in the box). The switch
+// turns it off: the text is kept, but the Model gets nothing for the tag
+// (no hint when learning, no guesses under its pill in Browse search).
 //
 // It reads as the end of a sentence ("Files tagged [beach] show: …"), the
 // way the Model reads it ("this is a photo of …"). Capped well inside the
@@ -16,11 +19,17 @@ const HELP =
     'A short caption, like "a sandy beach with ocean waves". Plain phrases work best: ' +
     'no lists, no "not" or "without", only what can be seen.';
 
+const OFF_HELP =
+    "On: the Model uses this to guess which files fit the tag, and Browse search shows those guesses " +
+    "under a tag pill. Off: for tags that can't be seen in a picture (like 'favourite' or 'to print'), " +
+    "where guesses would be noise. The text is kept.";
+
 const NEGATION = /\b(?:no|not|without|except|excluding|never)\b|\b\w+n['’]t\b/i;
 
 export function TagDescription({ tagId, compact = false }: { tagId: number; compact?: boolean }): JSX.Element {
-    const { tagMap, setTagDescription } = useTags();
+    const { tagMap, setTagDescription, setTagDescriptionOff } = useTags();
     const tag = tagMap.get(tagId);
+    const off = !!tag?.description_off;
     const saved = tag?.description ?? "";
     const [text, setText] = useState(saved);
     const [focused, setFocused] = useState(false);
@@ -32,41 +41,61 @@ export function TagDescription({ tagId, compact = false }: { tagId: number; comp
     const size = compact ? "text-[11px]" : "text-xs";
     return (
         <div className="flex flex-col gap-1">
-            <div
-                className={`flex flex-wrap items-center gap-x-1.5 gap-y-1 rounded-md border bg-neutral-950 px-2 ${
-                    compact ? "py-1" : "py-1.5"
-                } ${focused ? "border-neutral-500" : "border-neutral-700"}`}
-            >
-                <span className={`${size} whitespace-nowrap text-neutral-500`}>Files tagged</span>
-                {tag && <TagPill tag={tag} applied className="!py-0 text-[11px]" />}
-                <span className={`${size} whitespace-nowrap text-neutral-500`}>show:</span>
-                <input
-                    value={text}
-                    onChange={(e) => setText(e.target.value)}
-                    onFocus={() => setFocused(true)}
-                    onBlur={() => {
-                        setFocused(false);
-                        save();
-                    }}
-                    onKeyDown={(e) => {
-                        e.stopPropagation();
-                        if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-                        else if (e.key === "Escape") {
-                            setText(saved);
-                            // Blur after the reset, so nothing is saved.
-                            setTimeout(() => (e.target as HTMLInputElement).blur());
-                        }
-                    }}
-                    maxLength={DESCRIPTION_MAX}
-                    placeholder={compact ? "add a description…" : "e.g. a sandy beach with ocean waves"}
-                    className={`${size} min-w-[8rem] flex-1 bg-transparent text-neutral-200 placeholder-neutral-600 outline-none`}
-                />
-                <span
-                    title={HELP}
-                    className="flex h-4 w-4 shrink-0 cursor-help items-center justify-center rounded-full border border-neutral-600 text-[10px] text-neutral-400"
+            <div className="flex items-center gap-2">
+                <div
+                    className={`flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1 rounded-md border bg-neutral-950 px-2 ${
+                        compact ? "py-1" : "py-1.5"
+                    } ${focused ? "border-neutral-500" : "border-neutral-700"} ${off ? "opacity-40" : ""}`}
                 >
-                    ?
-                </span>
+                    <span className={`${size} whitespace-nowrap text-neutral-500`}>Files tagged</span>
+                    {tag && <TagPill tag={tag} applied className="!py-0 text-[11px]" />}
+                    <span className={`${size} whitespace-nowrap text-neutral-500`}>show:</span>
+                    <input
+                        value={text}
+                        onChange={(e) => setText(e.target.value)}
+                        onFocus={() => setFocused(true)}
+                        onBlur={() => {
+                            setFocused(false);
+                            save();
+                        }}
+                        onKeyDown={(e) => {
+                            e.stopPropagation();
+                            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                            else if (e.key === "Escape") {
+                                setText(saved);
+                                // Blur after the reset, so nothing is saved.
+                                setTimeout(() => (e.target as HTMLInputElement).blur());
+                            }
+                        }}
+                        maxLength={DESCRIPTION_MAX}
+                        disabled={off}
+                        placeholder={tag?.name ?? ""}
+                        className={`${size} min-w-[8rem] flex-1 bg-transparent text-neutral-200 placeholder-neutral-600 outline-none`}
+                    />
+                    <span
+                        title={HELP}
+                        className="flex h-4 w-4 shrink-0 cursor-help items-center justify-center rounded-full border border-neutral-600 text-[10px] text-neutral-400"
+                    >
+                        ?
+                    </span>
+                </div>
+                <button
+                    type="button"
+                    onClick={() => void setTagDescriptionOff(tagId, !off)}
+                    title={OFF_HELP}
+                    role="switch"
+                    aria-checked={!off}
+                    className="flex shrink-0 cursor-pointer items-center gap-1.5 text-[11px] text-neutral-400 hover:text-neutral-200"
+                >
+                    <span
+                        className={`relative h-3.5 w-6 rounded-full transition-colors ${off ? "bg-neutral-700" : "bg-emerald-600"}`}
+                    >
+                        <span
+                            className={`absolute top-0.5 h-2.5 w-2.5 rounded-full bg-white transition-all ${off ? "left-0.5" : "left-3"}`}
+                        />
+                    </span>
+                    {off ? "Off" : "On"}
+                </button>
             </div>
             {(negation || focused) && (
                 <div className="flex items-start justify-between gap-3 text-[11px] text-neutral-500">

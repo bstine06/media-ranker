@@ -441,6 +441,11 @@ declare global {
                 /** Files marked "not this": left out. */
                 hidden: number[];
             }>;
+            /** Tag pills' guesses: several texts averaged into one search. */
+            modelGuess: (
+                texts: string[],
+                candidates: number[],
+            ) => Promise<{ order: number[]; moments: Record<number, number>; error?: string; sure: number; hidden: number[] }>;
             modelSearchMarks: (text: string) => Promise<{ fileId: number; kind: "yes" | "no" }[]>;
             modelSearchMark: (text: string, fileId: number, kind: "yes" | "no" | null) => Promise<void>;
             modelSearchClear: (text: string) => Promise<void>;
@@ -514,6 +519,7 @@ declare global {
             ignoreDuplicates: (fileIds: number[]) => Promise<void>;
             getDuplicateIgnores: () => Promise<string[]>;
             setTagDescription: (tagId: number, text: string) => Promise<void>;
+            setTagDescriptionOff: (tagId: number, off: boolean) => Promise<void>;
             setTagSweep: (tagId: number, on: boolean) => Promise<void>;
             setCategoryTagsSweep: (categoryId: number, on: boolean) => Promise<void>;
             deleteTagCategory: (id: number) => Promise<void>;

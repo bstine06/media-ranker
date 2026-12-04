@@ -98,8 +98,10 @@ interface Tags {
     reorderTags: (categoryId: number | null, tagIds: number[]) => Promise<void>;
     /** Whether a tag is meant for full coverage. */
     setTagSweep: (tagId: number, on: boolean) => Promise<void>;
-    /** Words for the Model (empty: none). */
+    /** Words for the Model (empty: the tag's name stands in). */
     setTagDescription: (tagId: number, text: string) => Promise<void>;
+    /** The description off (kept, not given to the Model) or on. */
+    setTagDescriptionOff: (tagId: number, off: boolean) => Promise<void>;
     /** Every tag in a category in or out of Sweep. */
     setCategoryTagsSweep: (categoryId: number, on: boolean) => Promise<void>;
 
@@ -134,6 +136,7 @@ const TagsContext = createContext<Tags>({
     reorderTags: async () => {},
     setTagSweep: async () => {},
     setTagDescription: async () => {},
+    setTagDescriptionOff: async () => {},
     setCategoryTagsSweep: async () => {},
     getTagsWithCategory: () => [],
     tagMap: new Map(),
@@ -360,6 +363,11 @@ export function TagsProvider({ children }: { children: React.ReactNode }) {
         await window.api.setTagDescription(tagId, text);
     }, []);
 
+    const setTagDescriptionOff = useCallback(async (tagId: number, off: boolean) => {
+        setAllTags((prev) => prev.map((t) => (t.id === tagId ? { ...t, description_off: off ? 1 : 0 } : t)));
+        await window.api.setTagDescriptionOff(tagId, off);
+    }, []);
+
     const setCategoryTagsSweep = useCallback(async (categoryId: number, on: boolean) => {
         setAllTags((prev) =>
             prev.map((t) => (t.category_id === categoryId ? { ...t, sweep: on ? 1 : 0 } : t)),
@@ -432,6 +440,7 @@ export function TagsProvider({ children }: { children: React.ReactNode }) {
                 reorderTags,
                 setTagSweep,
                 setTagDescription,
+                setTagDescriptionOff,
                 setCategoryTagsSweep,
                 getTagsWithCategory,
                 tagMap

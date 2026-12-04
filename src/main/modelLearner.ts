@@ -658,9 +658,12 @@ async function fingerprints(f: DupFile): Promise<bigint[]> {
 
 // ── Search (a process kept open: embeddings and the text encoder stay
 // loaded between searches and marks) ──
-// In:  { type: "search", id, indexPath, model, text, textVec?, textModel,
-//        tokenizer, yes, no, candidates }
-// Out: { type: "searched", id, order, moments, sure, textVec?, error? }:
+// In:  { type: "search", id, indexPath, model, text, textVec?, parts?,
+//        textModel, tokenizer, yes, no, candidates }
+//      parts: several texts instead of one (tag pills' guesses), each
+//      embedded on its own (vec: kept from before) and averaged.
+// Out: { type: "searched", id, order, moments, sure, textVec?, partVecs?,
+//        error? }:
 //      read candidates best first (files marked "not this" left out), each
 //      video's best-matching moment; `sure`: how many at the top stand
 //      clearly apart from the rest (likely matches; the rest are guesses).
@@ -679,6 +682,7 @@ interface SearchMsg {
     model: string;
     text: string;
     textVec?: number[];
+    parts?: { text: string; vec?: number[] }[];
     textModel?: string;
     tokenizer?: string;
     yes: number[];
@@ -710,9 +714,24 @@ async function search(msg: SearchMsg): Promise<void> {
                 file_id: number;
             }[]).map((r) => r.file_id),
         );
-        const text = msg.textVec
-            ? Float32Array.from(msg.textVec)
-            : (await embedTexts([msg.text], msg.textModel, msg.tokenizer, true))[0];
+        let partVecs: (number[] | null)[] | undefined;
+        let text: Float32Array;
+        if (msg.parts?.length) {
+            const need = msg.parts.filter((p) => !p.vec).map((p) => p.text);
+            const made = need.length ? await embedTexts(need, msg.textModel, msg.tokenizer, true) : [];
+            let k = 0;
+            const vecs = msg.parts.map((p) => (p.vec ? Float32Array.from(p.vec) : made[k++]));
+            partVecs = msg.parts.map((p, i) => (p.vec ? null : Array.from(vecs[i])));
+            // The average, back to unit length (so scores compare as before).
+            text = new Float32Array(vecs[0].length);
+            for (const v of vecs) for (let j = 0; j < v.length; j++) text[j] += v[j];
+            const len = Math.hypot(...text) || 1;
+            for (let j = 0; j < text.length; j++) text[j] /= len;
+        } else {
+            text = msg.textVec
+                ? Float32Array.from(msg.textVec)
+                : (await embedTexts([msg.text], msg.textModel, msg.tokenizer, true))[0];
+        }
         const bestFrame = (id: number) => {
             const bag = ix.bagOf(id);
             let top = -Infinity;
@@ -780,7 +799,8 @@ async function search(msg: SearchMsg): Promise<void> {
             order: [...scored.map((x) => x.id), ...unread],
             moments,
             sure,
-            textVec: msg.textVec ? undefined : Array.from(text),
+            textVec: msg.textVec || msg.parts ? undefined : Array.from(text),
+            partVecs,
         });
     } catch (err) {
         fail(String(err));

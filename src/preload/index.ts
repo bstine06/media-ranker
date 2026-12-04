@@ -595,6 +595,8 @@ const api = {
     },
     modelSearch: (text: string, candidates: number[]): Promise<SearchRanking> =>
         ipcRenderer.invoke("model:search", text, candidates),
+    modelGuess: (texts: string[], candidates: number[]): Promise<SearchRanking> =>
+        ipcRenderer.invoke("model:guess", texts, candidates),
     modelSearchMarks: (text: string): Promise<{ fileId: number; kind: "yes" | "no" }[]> =>
         ipcRenderer.invoke("model:search-marks", text),
     modelSearchMark: (text: string, fileId: number, kind: "yes" | "no" | null): Promise<void> =>
@@ -686,6 +688,8 @@ const api = {
         ipcRenderer.invoke("reorder-tags", categoryId, tagIds),
     ignoreDuplicates: (fileIds: number[]): Promise<void> => ipcRenderer.invoke("ignore-duplicates", fileIds),
     getDuplicateIgnores: (): Promise<string[]> => ipcRenderer.invoke("get-duplicate-ignores"),
+    setTagDescriptionOff: (tagId: number, off: boolean): Promise<void> =>
+        ipcRenderer.invoke("set-tag-description-off", tagId, off),
     setTagDescription: (tagId: number, text: string): Promise<void> =>
         ipcRenderer.invoke("set-tag-description", tagId, text),
     setTagSweep: (tagId: number, on: boolean): Promise<void> =>

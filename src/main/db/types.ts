@@ -69,6 +69,8 @@ export interface DbTag {
     /** Words for the Model: what the tag shows (a head start for a tag
      *  with few answers). */
     description?: string | null;
+    /** 1: the description is kept but not given to the Model. */
+    description_off?: number;
 }
 
 export interface DbTagCategory {

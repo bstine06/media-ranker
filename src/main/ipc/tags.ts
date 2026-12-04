@@ -21,6 +21,7 @@ import {
     reorderTags,
     setCategoryTagsSweep,
     setTagDescription,
+    setTagDescriptionOff,
     setTagSweep,
     updateTag,
     updateTagCategory,
@@ -116,6 +117,11 @@ export function registerTagsHandlers(): void {
     };
     ipcMain.handle("set-tag-description", (_event, tagId: number, text: string) =>
         record(`Described ${tagLabel(tagId)}`, () => setTagDescription(tagId, text)),
+    );
+    ipcMain.handle("set-tag-description-off", (_event, tagId: number, off: boolean) =>
+        record(`${off ? "Turned off" : "Turned on"} the description of ${tagLabel(tagId)}`, () =>
+            setTagDescriptionOff(tagId, off),
+        ),
     );
     ipcMain.handle("set-tag-sweep", (_event, tagId: number, on: boolean) =>
         record(`Full coverage ${on ? "on" : "off"} for ${tagLabel(tagId)}`, () =>

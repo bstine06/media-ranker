@@ -727,6 +727,12 @@ function runMigrations(db: Database.Database): void {
         db.exec(`ALTER TABLE folders ADD COLUMN keep_subfolders INTEGER NOT NULL DEFAULT 0`);
     }
 
+    // Migration 18: a tag's description switched off (kept, but not given to
+    // the Model; see tagDescription in db/tags.ts).
+    if (!(db.prepare(`PRAGMA table_info(tags)`).all() as { name: string }[]).some((c) => c.name === "description_off")) {
+        db.exec(`ALTER TABLE tags ADD COLUMN description_off INTEGER NOT NULL DEFAULT 0`);
+    }
+
     // Migration 17: a cull round under way (one, like pass_run: a bookmark,
     // not undo-tracked), so it outlasts a restart.
     db.exec(`

@@ -36,6 +36,7 @@ import {
     getTagAnswers,
     getTagMoments,
     setSearchMark,
+    tagDescription,
 } from "./db";
 import type { TagSkill } from "./modelLearner";
 import { modelDbPath } from "./libraryDir";
@@ -695,10 +696,17 @@ function learnTags(force = false): SkillsState {
     );
     const rows = getDb()
         .prepare(
-            `SELECT t.id, t.description, t.sweep AS on_tag, COALESCE(c.sweep, 1) AS on_cat
+            `SELECT t.id, t.name, t.description, t.description_off, t.sweep AS on_tag, COALESCE(c.sweep, 1) AS on_cat
              FROM tags t LEFT JOIN tag_categories c ON c.id = t.category_id`,
         )
-        .all() as { id: number; description: string | null; on_tag: number; on_cat: number }[];
+        .all() as {
+        id: number;
+        name: string;
+        description: string | null;
+        description_off: number;
+        on_tag: number;
+        on_cat: number;
+    }[];
     const tagInfo = new Map(rows.map((r) => [r.id, r]));
     const tags = getTagAnswers()
         .filter((t) => {
@@ -709,7 +717,9 @@ function learnTags(force = false): SkillsState {
             const yes = t.yes.filter((id) => read.has(id));
             const no = t.no.filter((id) => read.has(id));
             const moments = getTagMoments(t.tagId);
-            const description = tagInfo.get(t.tagId)?.description ?? undefined;
+            const info = tagInfo.get(t.tagId);
+            // Its description, else its name; none if switched off.
+            const description = (info && tagDescription(info)) ?? undefined;
             const descKey = description ? textKey(description) : null;
             const key = createHash("sha1").update(JSON.stringify([yes, no, moments, descKey])).digest("hex");
             return { id: t.tagId, yes, no, moments, description, descKey, key };
@@ -928,6 +938,39 @@ function searchFiles(text: string, candidates: number[]): Promise<SearchRanking>
     });
 }
 
+/** Guesses for tag pills in Browse search: these files, best first, for
+ *  several texts at once (the pills' descriptions and any words), each
+ *  embedded on its own and averaged, so no text crowds out another and
+ *  there's no length limit. No marks. `sure`: how many at the top are
+ *  likely matches (the only ones shown). */
+function guessFiles(texts: string[], candidates: number[]): Promise<SearchRanking> {
+    const parts = texts.map((t) => t.trim().replace(/\s+/g, " ").slice(0, 300)).filter(Boolean);
+    const none = { order: candidates, moments: {}, sure: 0, hidden: [] as number[] };
+    if (!installed || !root || !index) return Promise.resolve({ ...none, error: "The model isn't ready" });
+    if (parts.length === 0 || candidates.length === 0) return Promise.resolve(none);
+    const id = ++searchSeq;
+    const p = searchProcess();
+    return new Promise((resolve) => {
+        searchWaiting.set(id, (r) => {
+            r.partVecs?.forEach((v, i) => v && keepTextVec(parts[i], v, false));
+            resolve({ order: r.order, moments: r.moments, sure: r.sure, hidden: [], error: r.error });
+        });
+        p.postMessage({
+            type: "search",
+            id,
+            indexPath: modelDbPath(root!),
+            model: MODEL_ID,
+            text: parts.join(" · "),
+            parts: parts.map((text) => ({ text, vec: textVecFor(text) })),
+            textModel: path.join(modelDir(), "text_model.onnx"),
+            tokenizer: path.join(modelDir(), "tokenizer.json"),
+            yes: [],
+            no: [],
+            candidates,
+        });
+    });
+}
+
 /** A search's ranking: `sure` = how many at the top are likely matches;
  *  `hidden` = files marked "not this" (left out). */
 export interface SearchRanking extends ModelRanking {
@@ -942,7 +985,16 @@ const SEARCH_IDLE_MS = 3 * 60 * 1000;
 let searchProc: UtilityProcess | null = null;
 let searchSeq = 0;
 let searchIdle: ReturnType<typeof setTimeout> | null = null;
-type Searched = { id: number; order: number[]; moments: Record<number, number>; sure: number; textVec?: number[]; error?: string };
+type Searched = {
+    id: number;
+    order: number[];
+    moments: Record<number, number>;
+    sure: number;
+    textVec?: number[];
+    /** With `parts`: each part's embedding, if it had to be made. */
+    partVecs?: (number[] | null)[];
+    error?: string;
+};
 const searchWaiting = new Map<number, (r: Searched) => void>();
 
 function searchProcess(): UtilityProcess {
@@ -1139,6 +1191,7 @@ export function initModel(): void {
     ipcMain.handle("model:status", () => getModelStatus());
     ipcMain.handle("model:learn", (_e, force?: boolean) => learnTags(!!force));
     ipcMain.handle("model:search", (_e, text: string, candidates: number[]) => searchFiles(text, candidates));
+    ipcMain.handle("model:guess", (_e, texts: string[], candidates: number[]) => guessFiles(texts, candidates));
     ipcMain.handle("model:search-marks", (_e, text: string) => getSearchMarks(text));
     ipcMain.handle("model:search-mark", (_e, text: string, fileId: number, kind: "yes" | "no" | null) =>
         setSearchMark(text, fileId, kind),

@@ -410,8 +410,20 @@ export function getRelatedTags(tagId: number, limit = 30): { id: number; n: numb
         .all(tagId, limit) as { id: number; n: number }[];
 }
 
-/** A tag's description for the Model (empty: none). */
+/** A tag's description for the Model (empty: the tag's name stands in). */
 export function setTagDescription(tagId: number, text: string): void {
     const clean = text.trim().replace(/\s+/g, " ").slice(0, 120);
     getDb().prepare(`UPDATE tags SET description = ? WHERE id = ?`).run(clean || null, tagId);
+}
+
+/** A tag's description off (kept, not given to the Model) or on again. */
+export function setTagDescriptionOff(tagId: number, off: boolean): void {
+    getDb().prepare(`UPDATE tags SET description_off = ? WHERE id = ?`).run(off ? 1 : 0, tagId);
+}
+
+/** What the Model reads for a tag: its description, else its name; null
+ *  with the description switched off. (Same rule: lib/tagDescription.ts.) */
+export function tagDescription(t: { name: string; description?: string | null; description_off?: number }): string | null {
+    if (t.description_off) return null;
+    return t.description?.trim() || t.name;
 }

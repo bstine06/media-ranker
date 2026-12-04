@@ -262,7 +262,7 @@ function Skills({ allRead, read }: { allRead: boolean; read: number }): JSX.Elem
     const [skills, setSkills] = useState<SkillsState | null>(null);
     // Descriptions count in the learning: a changed one checks that tag again.
     // (And so does turning full coverage on or off.)
-    const descriptions = allTags.map((t) => `${t.id}:${fullCoverage(t)}:${t.description ?? ""}`).join("|");
+    const descriptions = allTags.map((t) => `${t.id}:${fullCoverage(t)}:${t.description ?? ""}:${t.description_off ?? 0}`).join("|");
     useEffect(() => {
         let live = true;
         window.api
@@ -281,7 +281,7 @@ function Skills({ allRead, read }: { allRead: boolean; read: number }): JSX.Elem
     const order = { sees: 0, more: 1, cant: 2 };
     // Tags with a description but no answers yet get a row too.
     const described = allTags
-        .filter((t) => t.description && fullCoverage(t) && !skills.list.some((k) => k.id === t.id))
+        .filter((t) => t.description && !t.description_off && fullCoverage(t) && !skills.list.some((k) => k.id === t.id))
         .map((t): TagSkill => ({ id: t.id, yes: 0, no: 0, verdict: "more", auc: null }));
     const list = [...skills.list, ...(skills.done ? described : [])].sort(
         (a, b) => order[a.verdict] - order[b.verdict] || (b.auc ?? 0) - (a.auc ?? 0) || b.yes + b.no - (a.yes + a.no),
