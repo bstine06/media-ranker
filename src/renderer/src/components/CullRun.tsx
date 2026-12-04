@@ -21,7 +21,7 @@ import {
 } from "@renderer/lib/cull";
 import { MediaScope, MediaSpot, type TileShape } from "@renderer/media/MediaLayer";
 import { Liftable } from "@renderer/media/Liftable";
-import { measureAspect } from "./lane";
+import { laneSlot, layoutRow, useAspects, useBoxSize, useRowGlide } from "./lane";
 import { CollectionChip } from "./ScopeSummary";
 import { TrashIcon } from "./icons/TrashIcon";
 import { PeekFile, PeekThumb } from "./FolderPeek";
@@ -40,8 +40,6 @@ import ConfirmDialog from "./ConfirmDialog";
 /** Spots drawn on each side of the current one. */
 const NEIGHBOURS = 4;
 const STRIP_PX = 30;
-const GLIDE_MS = 280;
-const GLIDE_EASE = "cubic-bezier(0.25, 0.8, 0.3, 1)";
 /** Space on the end card waits this long after it comes up. */
 const END_GUARD_MS = 500;
 
@@ -77,17 +75,7 @@ export default function CullRun({
 
     // ── Size ──
     const boxRef = useRef<HTMLDivElement>(null);
-    const [box, setBox] = useState({ width: 0, height: 0 });
-    useLayoutEffect(() => {
-        const el = boxRef.current;
-        if (!el) return;
-        const ro = new ResizeObserver(() => {
-            if (el.clientWidth > 0) setBox({ width: el.clientWidth, height: el.clientHeight });
-        });
-        ro.observe(el);
-        setBox({ width: el.clientWidth, height: el.clientHeight });
-        return () => ro.disconnect();
-    }, []);
+    const box = useBoxSize(boxRef);
     const W = box.width;
     const laneH = Math.max(0, box.height - STRIP_PX);
 
@@ -98,75 +86,20 @@ export default function CullRun({
     for (let i = Math.max(0, round.pos - NEIGHBOURS); i <= Math.min(n, round.pos + NEIGHBOURS); i++) spots.push(i);
     const keyOf = (i: number) => (i < n ? `file-${round.files[i].id}` : "end");
 
-    const [aspects, setAspects] = useState<Record<number, number>>({});
-    useEffect(() => {
-        const need = spots.filter((i) => i < n).map((i) => round.files[i]).filter((f) => aspects[f.id] == null);
-        if (need.length === 0) return;
-        let gone = false;
-        Promise.all(need.map(async (f) => [f.id, await measureAspect(f)] as const)).then((rows) => {
-            if (!gone) setAspects((a) => ({ ...a, ...Object.fromEntries(rows) }));
-        });
-        return () => {
-            gone = true;
-        };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [round.pos, round.files]);
-    const onShape = useCallback((id: number, aspect: number) => {
-        setAspects((a) => (Math.abs((a[id] ?? 0) - aspect) < 0.01 ? a : { ...a, [id]: aspect }));
-    }, []);
-    const slotOf = (i: number) => {
-        const f = round.files[i];
-        const a = f ? turnedAspect(f, aspects[f.id] ?? (f.media_type === "video" ? 16 / 9 : 1)) : 1;
-        const w = Math.min(a * laneH, W);
-        const h = a > 0 ? w / a : laneH;
-        return { w, h, top: (laneH - h) / 2 };
-    };
-    const placed: { i: number; x: number; w: number; h: number; top: number }[] = [];
-    {
-        const cur = slotOf(round.pos);
-        const curLeft = (W - cur.w) / 2;
-        let x = curLeft;
-        for (const i of spots.filter((i) => i < round.pos).reverse()) {
-            const s = slotOf(i);
-            x -= s.w;
-            placed.unshift({ i, x, ...s });
-        }
-        placed.push({ i: round.pos, x: curLeft, ...cur });
-        x = curLeft + cur.w;
-        for (const i of spots.filter((i) => i > round.pos)) {
-            const s = slotOf(i);
-            placed.push({ i, x, ...s });
-            x += s.w;
-        }
-    }
+    const { aspectOf, onShape } = useAspects(spots.filter((i) => i < n).map((i) => round.files[i]));
+    const slotOf = (i: number) => laneSlot(i < n ? aspectOf(round.files[i]) : 1, laneH, W);
+    const placed = layoutRow(
+        spots.filter((i) => i < round.pos).reverse(),
+        round.pos,
+        spots.filter((i) => i > round.pos),
+        slotOf,
+        W,
+    );
 
     // A step: the row slides from where it was to rest (as in a tag pass).
     const rowRef = useRef<HTMLDivElement>(null);
-    const lastKey = useRef("");
-    const layoutRef = useRef(new Map<string, { x: number; w: number }>());
     const currentKey = keyOf(round.pos);
-    useLayoutEffect(() => {
-        const row = rowRef.current;
-        const prevKey = lastKey.current;
-        const layout = new Map(placed.map((p) => [keyOf(p.i), { x: p.x, w: p.w }]));
-        const old = prevKey ? (layout.get(prevKey) ?? null) : null;
-        layoutRef.current = layout;
-        lastKey.current = currentKey;
-        if (!row || !prevKey || prevKey === currentKey) return;
-        if (!old) {
-            row.style.transition = "none";
-            row.style.transform = "translate3d(0, 0, 0)";
-            return;
-        }
-        const m = new DOMMatrixReadOnly(getComputedStyle(row).transform);
-        const from = m.m41 + W / 2 - (old.x + old.w / 2);
-        row.style.transition = "none";
-        row.style.transform = `translate3d(${from}px, 0, 0)`;
-        void row.offsetWidth;
-        row.style.transition = `transform ${GLIDE_MS}ms ${GLIDE_EASE}`;
-        row.style.transform = "translate3d(0, 0, 0)";
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [currentKey]);
+    useRowGlide(rowRef, currentKey, new Map(placed.map((p) => [keyOf(p.item), { x: p.x, w: p.w }])), W);
 
     // ── Review & delete ──
     const [review, setReview] = useState<number[] | null>(null);
@@ -270,7 +203,7 @@ export default function CullRun({
             <div ref={boxRef} className="relative flex-1 overflow-hidden">
                 <div ref={rowRef} className="absolute inset-x-0 top-0" style={{ height: laneH, willChange: "transform" }}>
                     <div className="absolute top-0 flex" style={{ left: placed[0]?.x ?? 0, height: laneH }}>
-                        {placed.map(({ i, w, h, top }) => {
+                        {placed.map(({ item: i, w, h, top }) => {
                             const isCurrent = i === round.pos;
                             const file = round.files[i];
                             return (

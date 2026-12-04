@@ -25,13 +25,12 @@ import { useTags } from "@renderer/contexts/TagsContext";
 import { useFileTags, publishFileTags } from "@renderer/hooks/useFileTags";
 import { KEYS, isTyping } from "@renderer/lib/keys";
 import { PointerLabel, MediaFlash } from "./TagPointer";
-import { measureAspect } from "./lane";
+import { laneSlot, layoutRow, useAspects, useBoxSize, useRowGlide } from "./lane";
 import { MediaScope, MediaSpot } from "@renderer/media/MediaLayer";
 import type { MediaControls } from "./MediaPlayer";
 import { Liftable } from "@renderer/media/Liftable";
 import { INSPECT_OUT_MS } from "@renderer/lib/inspect";
 import { heartFile } from "@renderer/lib/heart";
-import { turnedAspect } from "@renderer/lib/turn";
 import { TagPill } from "./TagPill";
 import { CollectionChip } from "./ScopeSummary";
 import { RichText, TagRef } from "./InlineRefs";
@@ -73,8 +72,6 @@ const STRIP_PX = 30;
 
 /** A step glides the whole strip, like Sweep's moving lane: the tiles sit
  *  edge to edge in one row and only the row moves. */
-const GLIDE_MS = 280;
-const GLIDE_EASE = "cubic-bezier(0.25, 0.8, 0.3, 1)";
 
 /** A tile's key: the same element across steps (and across a reorder of
  *  the job's tags), so it can glide. */
@@ -118,18 +115,8 @@ export default function PassRun({
 
     // ── Size ──
     const boxRef = useRef<HTMLDivElement>(null);
-    const [box, setBox] = useState({ width: 0, height: 0 });
-    useLayoutEffect(() => {
-        const el = boxRef.current;
-        if (!el) return;
-        // (Hidden with the view, it keeps its size: nothing jumps on coming back.)
-        const ro = new ResizeObserver(() => {
-            if (el.clientWidth > 0) setBox({ width: el.clientWidth, height: el.clientHeight });
-        });
-        ro.observe(el);
-        setBox({ width: el.clientWidth, height: el.clientHeight });
-        return () => ro.disconnect();
-    }, []);
+    // (Hidden with the view, it keeps its size: nothing jumps on coming back.)
+    const box = useBoxSize(boxRef);
     const W = box.width;
     const H = box.height;
 
@@ -155,30 +142,16 @@ export default function PassRun({
     }, [run]);
 
     // ── Shapes (width / height) ──
-    const [aspects, setAspects] = useState<Record<number, number>>({});
-    useEffect(() => {
-        const files = [current, ...left, ...right]
-            .filter((it): it is Extract<PassItem, { kind: "file" }> => it?.kind === "file")
-            .map((it) => it.file)
-            .filter((f) => aspects[f.id] == null);
-        if (files.length === 0) return;
-        let gone = false;
-        Promise.all(files.map(async (f) => [f.id, await measureAspect(f)] as const)).then((rows) => {
-            if (!gone) setAspects((a) => ({ ...a, ...Object.fromEntries(rows) }));
-        });
-        return () => {
-            gone = true;
-        };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [current, left, right]);
-    const onShape = useCallback((id: number, aspect: number) => {
-        setAspects((a) => (Math.abs((a[id] ?? 0) - aspect) < 0.01 ? a : { ...a, [id]: aspect }));
-    }, []);
+    const laneFiles = useMemo(
+        () =>
+            [current, ...left, ...right]
+                .filter((it): it is Extract<PassItem, { kind: "file" }> => it?.kind === "file")
+                .map((it) => it.file),
+        [current, left, right],
+    );
+    const { aspectOf: fileAspect, onShape } = useAspects(laneFiles);
     // The media's own shape; the tile takes the turned one.
-    const aspectOf = (it: PassItem) =>
-        it.kind === "file"
-            ? turnedAspect(it.file, aspects[it.file.id] ?? (it.file.media_type === "video" ? 16 / 9 : 1))
-            : 1;
+    const aspectOf = (it: PassItem) => (it.kind === "file" ? fileAspect(it.file) : 1);
 
     // ── The tag being passed on, and the pointer ──
     const tagId = run ? (run.tags[run.t]?.tagId ?? null) : null;
@@ -330,31 +303,13 @@ export default function PassRun({
     const hasPairs = !!run?.tags.some((x) => x.upperId != null || x.which === "needs-firm");
     const stripPx = STRIP_PX + (hasPairs ? 22 : 0);
     const laneH = Math.max(0, H - stripPx);
-    // Every tile's size is fixed wherever it is in the lane: full height,
-    // unless that would be wider than the screen; then it's one screen
-    // wide, its media fit inside and centred (black above and below). So
-    // nothing resizes on a step, the row just slides.
-    const slotOf = (it: PassItem) => {
-        const a = aspectOf(it);
-        const w = Math.min(a * laneH, W);
-        const h = a > 0 ? w / a : laneH;
-        return { w, h, top: (laneH - h) / 2 };
-    };
+    // Every tile's size is fixed wherever it is in the lane (laneSlot).
+    const slotOf = (it: PassItem) => laneSlot(aspectOf(it), laneH, W);
     const curSlot = current ? slotOf(current) : { w: 0, h: laneH, top: 0 };
     const curW = curSlot.w;
     const curH = curSlot.h;
     const curLeft = (W - curW) / 2;
     const curTop = curSlot.top;
-    // One row, edge to edge, the current spot centred. Nearby spots off
-    // screen are laid out too, so they slide in.
-    const placed: {
-        it: PassItem;
-        x: number;
-        w: number;
-        h: number;
-        top: number;
-        isCurrent: boolean;
-    }[] = [];
     // A file in the lane twice (the end of one tag and the start of the
     // next): it has one player, for the spot nearest the current one. The
     // other shows its thumbnail.
@@ -372,53 +327,13 @@ export default function PassRun({
             inLane.add(it.file.id);
         }
     }
-    if (current) {
-        let x = curLeft;
-        for (const it of left) {
-            const { w, h, top } = slotOf(it);
-            x -= w;
-            placed.unshift({ it, x, w, h, top, isCurrent: false });
-        }
-        placed.push({ it: current, x: curLeft, w: curW, h: curH, top: curTop, isCurrent: true });
-        x = curLeft + curW;
-        for (const it of right) {
-            const { w, h, top } = slotOf(it);
-            placed.push({ it, x, w, h, top, isCurrent: false });
-            x += w;
-        }
-    }
+    // One row, edge to edge, the current spot centred.
+    const placed = current ? layoutRow(left, current, right, slotOf, W) : [];
 
-    // A step: the row is laid out around the new spot at once, then put back
-    // where it was on screen (the old spot in the middle, or wherever a
-    // glide in progress had it) and slides from there to rest. One moving
-    // piece, so no gaps open between tiles.
+    // A step: the row slides from where it was on screen to rest.
     const rowRef = useRef<HTMLDivElement>(null);
-    const lastKey = useRef<string>("");
-    const layoutRef = useRef(new Map<string, { x: number; w: number }>());
     const keyOfCurrent = current && run ? itemKey(run, current) : "";
-    useLayoutEffect(() => {
-        const row = rowRef.current;
-        const prevKey = lastKey.current;
-        const layout = new Map(placed.map((p) => [itemKey(run!, p.it), { x: p.x, w: p.w }]));
-        layoutRef.current = layout;
-        lastKey.current = keyOfCurrent;
-        if (!row || !prevKey || prevKey === keyOfCurrent) return;
-        const old = layout.get(prevKey);
-        if (!old) {
-            row.style.transition = "none";
-            row.style.transform = "translate3d(0, 0, 0)";
-            return;
-        }
-        // Where the row is on screen right now (mid-glide or at rest).
-        const m = new DOMMatrixReadOnly(getComputedStyle(row).transform);
-        const from = m.m41 + W / 2 - (old.x + old.w / 2);
-        row.style.transition = "none";
-        row.style.transform = `translate3d(${from}px, 0, 0)`;
-        void row.offsetWidth; // apply it before the glide starts
-        row.style.transition = `transform ${GLIDE_MS}ms ${GLIDE_EASE}`;
-        row.style.transform = "translate3d(0, 0, 0)";
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [keyOfCurrent]);
+    useRowGlide(rowRef, keyOfCurrent, new Map(placed.map((p) => [itemKey(run!, p.item), { x: p.x, w: p.w }])), W);
 
     // ── The pointer label: follows the mouse, kept on the current spot ──
     const mouse = useRef<{ x: number; y: number } | null>(null);
@@ -817,7 +732,7 @@ export default function PassRun({
                         className="absolute top-0 flex"
                         style={{ left: placed[0]?.x ?? 0, height: laneH }}
                     >
-                    {placed.map(({ it, w, h, top, isCurrent }) => {
+                    {placed.map(({ item: it, w, h, top, isCurrent }) => {
                         const key = itemKey(run, it);
                         return (
                             <div
