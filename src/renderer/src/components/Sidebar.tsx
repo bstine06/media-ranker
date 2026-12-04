@@ -2,7 +2,7 @@ import { useSubfolders } from "@renderer/contexts/SubfolderContext";
 import { useEffect, useRef, useState } from "react";
 import { useHistoryVersion } from "@renderer/hooks/useHistoryVersion";
 import { createPortal } from "react-dom";
-import type { DbFile, DbTag, FolderNode, View } from "../shared/types/types";
+import type { DbFile, DbTag, FolderNode, TierSize, View } from "../shared/types/types";
 import NavItem from "./NavItem";
 import { useExports } from "@renderer/contexts/ExportsContext";
 import { SweepIcon } from "./icons/SweepIcon";
@@ -542,7 +542,16 @@ function SettingsModal({
         setPassFfFactor,
         compareTransition,
         toggleCompareTransition,
+        compareTopSize,
+        setCompareTopSize,
+        compareBottomSize,
+        setCompareBottomSize,
     } = useSettings();
+    // What the top / bottom sizes are a share of.
+    const [librarySize, setLibrarySize] = useState<number | null>(null);
+    useEffect(() => {
+        window.api.getLibrarySize().then(setLibrarySize).catch(() => {});
+    }, []);
     // A confirm opened from inside handles its own Escape.
     const confirmOpen = useRef(false);
 
@@ -642,6 +651,18 @@ function SettingsModal({
                                 on={compareBothAudio}
                                 onToggle={toggleCompareBothAudio}
                             />
+                            <TierSizeRow
+                                label="Top"
+                                size={compareTopSize}
+                                librarySize={librarySize}
+                                onChange={setCompareTopSize}
+                            />
+                            <TierSizeRow
+                                label="Bottom"
+                                size={compareBottomSize}
+                                librarySize={librarySize}
+                                onChange={setCompareBottomSize}
+                            />
                         </SettingsGroup>
                         <SettingsGroup title="Sweep">
                             <ToggleRow
@@ -709,6 +730,78 @@ function SettingsModal({
             </div>
         </div>,
         document.body,
+    );
+}
+
+/**
+ * How big the top or bottom group is (Compare's Top / Bottom toggles): a %
+ * of the library or a number of files. Either box can be typed in; the one
+ * typed in last is kept as the library grows (white, with "Kept as …"), and
+ * the other follows it (grey). Each is at most half the library.
+ */
+function TierSizeRow({
+    label,
+    size,
+    librarySize,
+    onChange,
+}: {
+    label: string;
+    size: TierSize;
+    librarySize: number | null;
+    onChange: (size: TierSize) => void;
+}): JSX.Element {
+    const n = librarySize;
+    const half = n == null ? null : Math.floor(n / 2);
+    const files =
+        size.unit === "files" ? size.value : n == null ? null : Math.min(half!, Math.round((n * size.value) / 100));
+    const percent = size.unit === "percent" ? size.value : n ? (Math.min(size.value, half!) / n) * 100 : null;
+    const fmtPercent = (p: number) => String(Math.round(p * 10) / 10);
+    // What's being typed, until the box loses focus (so "1." or "" can be on
+    // the way to a number).
+    const [draft, setDraft] = useState<{ unit: TierSize["unit"]; text: string } | null>(null);
+
+    const type = (unit: TierSize["unit"], text: string) => {
+        setDraft({ unit, text });
+        const v = Number(text);
+        if (text.trim() === "" || !Number.isFinite(v)) return;
+        if (unit === "percent" && v > 0) onChange({ unit, value: Math.min(50, v) });
+        if (unit === "files" && v >= 1) {
+            const whole = Math.round(v);
+            onChange({ unit, value: half != null && half >= 1 ? Math.min(half, whole) : whole });
+        }
+    };
+    const box = (unit: TierSize["unit"], shown: string, suffix: string) => {
+        const kept = size.unit === unit;
+        return (
+            <label className="flex items-center gap-1">
+                <input
+                    type="number"
+                    inputMode="decimal"
+                    min={unit === "percent" ? 0.1 : 1}
+                    max={unit === "percent" ? 50 : (half ?? undefined)}
+                    step={unit === "percent" ? 0.1 : 1}
+                    value={draft?.unit === unit ? draft.text : shown}
+                    onChange={(e) => type(unit, e.target.value)}
+                    onBlur={() => setDraft(null)}
+                    className={`w-16 rounded border border-neutral-700 bg-neutral-950 px-1.5 py-0.5 text-right text-xs tabular-nums outline-none focus:border-neutral-500 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none ${
+                        kept ? "text-neutral-100" : "text-neutral-500"
+                    }`}
+                />
+                <span className={kept ? "text-neutral-300" : "text-neutral-500"}>{suffix}</span>
+            </label>
+        );
+    };
+    return (
+        <div className="flex items-center justify-between gap-3 py-2">
+            <p className="text-xs text-neutral-400">{label}</p>
+            <div className="flex items-center gap-2 text-[11px]">
+                {box("percent", percent == null ? "" : fmtPercent(percent), "%")}
+                {box("files", files == null ? "" : String(files), "files")}
+                <span className="w-28 text-right text-neutral-500">
+                    Kept as {size.unit === "percent" ? "%" : "file count"}
+                </span>
+            </div>
+        </div>
     );
 }
 

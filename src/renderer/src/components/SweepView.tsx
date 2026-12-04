@@ -5,7 +5,7 @@ import { useTags } from "@renderer/contexts/TagsContext";
 import { useSettings } from "@renderer/contexts/SettingsContext";
 import { usePin } from "@renderer/contexts/PinContext";
 import { KEYS, claimSpaceAndTab, isTyping } from "@renderer/lib/keys";
-import { HeartIcon, HeartStamp, heartFile, stampSize } from "@renderer/lib/heart";
+import { CompareMark, HeartStamp, heartFile, stampSize } from "@renderer/lib/heart";
 import { turnedAspect } from "@renderer/lib/turn";
 import { measureAspect, useLaneFullscreen } from "./lane";
 import { MediaSpot } from "@renderer/media/MediaLayer";
@@ -1057,7 +1057,7 @@ function SweepStrip({
                 }`}
             >
                 {pointerMotion.dir === 1 ? (pointerMotion.boost ? "▶▶" : "▶") : pointerMotion.dir === -1 ? "◀◀" : "❚❚"}{" "}
-                click or S: heart · {speed} px/s · 5 slower · 6 faster · {laneCount} lane
+                click or S: to Compare · {speed} px/s · 5 slower · 6 faster · {laneCount} lane
                 {laneCount === 1 ? "" : "s"} (+ / −) · {sweepAllAudio ? "all audio (X)" : "pointer's audio (X)"}
             </div>
         </div>
@@ -1751,13 +1751,13 @@ function SweepToolbar({ speed, onSpeed }: { speed: number; onSpeed: (speed: numb
 }
 
 // ─── Pointer ───────────────────────────────────────────────────────────────
-// The heart cursor: marks the active file (the mouse is hidden over the
+// The cursor (Compare's mark): marks the active file (the mouse is hidden over the
 // strip) and shows what a click does. Centred on the mouse; resting (nothing
 // pointed at, `originTop`), it sits at the top of its lane.
 
 function SweepPointer({ originTop }: { originTop: boolean }): JSX.Element {
     return (
-        <HeartIcon
+        <CompareMark
             className="h-[18px] w-[18px] text-white/90"
             style={originTop ? undefined : { filter: "drop-shadow(0 1px 2px rgba(0,0,0,0.6))" }}
         />

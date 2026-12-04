@@ -496,3 +496,190 @@ Smaller Sweep hearts + tilt
 [ ] Tag pointer: no countdown bar under the tag; ` still picks a random tag
 [ ] File view: × on a no removes it; ⌘Z brings it back
 [ ] Folder pictures still show turned/cropped right (edits-by-hash)
+
+
+── 29. BACKEND SPLIT + SETTINGS / ICON / HOVER ZOOM CLEANUP ────────────
+(Nothing should look or act different. Logic is covered by npm test.)
+Backend split (index.ts → ipc/, turn.ts)
+[ ] App opens the library, scans, shows files as before
+[ ] Rename a collection: no duplicate/ghost folder appears afterwards
+[ ] Compare pick, tag a file, ⌘Z: all work
+[ ] Rotate a file and Bake it; export an edited file: both still work
+Settings
+[ ] Change a few settings (tile size, volume, a Sweep toggle, Browse sort),
+    quit, reopen: they're kept
+[ ] Compare transition toggle still flips on/off; Compare count +/− works
+[ ] Pause when unfocused: switch apps, videos pause; back, they resume
+[ ] Drag the sidebar and tag panel edges: widths kept after reopen
+Icons
+[ ] Sidebar icons (Compare, Sweep, Pass, Model, Stats, tags, folders) and
+    tile buttons (folder, pin, trash) look the same as before
+Hover zoom
+[ ] Hover zoom works on Browse grid tiles and Browse rows
+[ ] Hover zoom works in the pending-changes list and in a folder peek
+[ ] Hover zoom off in settings: none anywhere; file view up: none in Browse
+
+
+── 30. FILE VIEW: MOUSE STEPPING ───────────────────────────────────────
+(The gesture rule is covered by npm test; these are the on-screen checks.)
+Wheel and swipes (mouse over the picture)
+[ ] Mouse wheel: one click down = next file, up = previous; separate
+    clicks step once each
+[ ] A fast spin of the wheel steps once, not many
+[ ] Trackpad two-finger swipe up/down and left/right each step once;
+    swipe left / scroll down = next
+[ ] A long fling steps once; a new swipe right after steps again
+[ ] Resting fingers on the trackpad don't step
+[ ] Opened over Browse: the grid underneath doesn't scroll
+[ ] Opened over Sweep (G): Sweep's speed doesn't change
+[ ] Scrolling over the tag panel still scrolls the panel, not files
+[ ] Edit mode: scrolling does nothing
+Edge buttons
+[ ] Mouse near the picture's left edge: a round ‹ fades in; right edge: ›
+    (left of the tag panel, not over it); away from the edges: gone
+[ ] Clicking them steps like Q / E
+[ ] First file: no ‹; last file: no ›  (where the "3 / 40" count shows)
+[ ] They don't block the Back button or tag pointer clicks elsewhere
+[ ] Edit mode: no buttons
+(§30 update: wheel / swipe stepping REMOVED. Skip the "Wheel and swipes"
+items above; only the edge buttons remain. Also check: scrolling over
+the picture does nothing, and Browse's grid / Sweep's speed behave as
+before the change.)
+
+
+── 31. TAG-FILTERED PICKS DON'T SETTLE FILES ───────────────────────────
+(Logic covered by npm test: test/settling.test.ts.)
+[ ] Compare with a tag filter on: picks work, scores move, ⌘Z undoes
+[ ] Compare with no filter / a collection filter: as before
+[ ] Over time: the Unsettled files count doesn't drop from tag-filtered
+    sessions alone; plain Compare brings those files in against others
+(§31 update: REVERTED. Skip §31; tag-filtered picks count as before.)
+
+
+── 32. BROWSE SEARCH: TAG SUGGESTIONS + PILLS ──────────────────────────
+(The tag matching is covered by npm test; these are the on-screen checks.)
+Suggestions
+[ ] Type a tag name (e.g. "beach"): up to 3 tag suggestions appear under
+    the box, best first, with the category's colour/icon; results keep
+    updating from the words meanwhile
+[ ] A typo ("beahc") still suggests the tag
+[ ] Keep typing ("beach ball"): suggestions go when nothing matches; the
+    results are the model's for the words
+[ ] One space just types a space; Space Space picks the highlighted tag
+[ ] ↑ / ↓ move the highlight; hover highlights; click picks
+[ ] Clicking a suggestion doesn't lose focus (keep typing straight away)
+Pills
+[ ] Picked: the tag shows as a pill in the box, the text clears; the grid
+    shows only files with that tag (within the sidebar's selection)
+[ ] Words typed after the pill rank those files (likely-matches line as
+    usual)
+[ ] A second pill: only files with BOTH tags
+[ ] Backspace in an empty box removes the last pill; a pill's × removes it
+[ ] Esc or the search ✕ clears words AND pills
+[ ] The sidebar's tag filter is unchanged throughout; switching to
+    Compare / Sweep shows no pill effect
+[ ] A pill no file here has: "No files here with this tag", empty grid
+[ ] Tag a file (in the file view) while a pill is on: it joins / leaves
+    the results
+[ ] Find similar (right-click) clears the search and pills
+[ ] Tag pointer: its search still works as before (moved code)
+
+
+── 33. SIDECARS TRAVEL WITH THEIR FILES ────────────────────────────────
+(Make a test collection in Finder: IMG_1.jpg + IMG_1.xmp + IMG_1.jpg.json,
+and a Live Photo pair IMG_2.jpg + IMG_2.mov + IMG_2.aae)
+[ ] Move IMG_1.jpg to another collection: both sidecars go with it
+[ ] ⌘Z: the file and both sidecars are back; ⇧⌘Z moves them again
+[ ] Move into a collection that already has an IMG_1.jpg: it becomes
+    "IMG_1 (2).jpg" and the sidecars "IMG_1 (2).xmp", "IMG_1 (2).jpg.json"
+[ ] Move only IMG_2.jpg: IMG_2.aae STAYS (the .mov is still there)
+[ ] Move IMG_2.jpg and IMG_2.mov together: IMG_2.aae goes with them
+[ ] Delete IMG_1.jpg: the sidecars disappear from the folder too; ⌘Z
+    brings all three back
+[ ] Undo of a move shows no extra messages about the sidecars
+
+── 34. SUBFOLDERS: FLATTEN ─────────────────────────────────────────────
+(Test collection in Finder: cats/top.jpg, cats/Kittens/a.jpg + a.xmp,
+cats/Kittens/Sleeping/b.jpg, cats/New Folder/top.jpg,
+cats/notes/readme.txt)
+Asking
+[ ] Opening the library: the flatten dialog appears for "cats" on its own
+[ ] Rows: Kittens (2), New Folder (1), Sleeping (1); New Folder unticked
+[ ] "1 gets a new name, like photo (2).jpg" line shows
+[ ] Not now: closes; not asked again this session; asked again after
+    reopening the app
+[ ] Keep subfolders: never asked again (also after reopening)
+[ ] Sidebar: a small marker beside "cats" while it has files in
+    subfolders; hover says how many; click opens the dialog
+[ ] Browse header for "cats": a Flatten… button beside Edit (none on a
+    flat collection)
+The dialog
+[ ] Edit a tag name: the hint says "new tag" or "a tag there is"
+[ ] Type something close to a tag there is: "“x” instead?" appears;
+    clicking it fills the name in
+[ ] Untick a row: its tag box greys out; the summary count drops
+[ ] Esc / clicking outside = Not now
+Flattening
+[ ] Flatten: a.jpg, a.xmp, b.jpg, top (2).jpg land in cats/; Kittens,
+    Sleeping and New Folder are gone in Finder; notes/ stays
+[ ] a.jpg has "kittens"; b.jpg has "kittens" and "sleeping"; top (2).jpg
+    has no tag
+[ ] The marker and the Flatten… button are gone
+[ ] ⌘Z: everything back in its subfolders (Finder shows the folders
+    again), tags gone; ⇧⌘Z flattens again
+[ ] History shows one step: "Flattened cats"
+Later
+[ ] After flattening, make a new subfolder with a photo in Finder: the
+    dialog appears again (same session)
+[ ] A collection whose subfolders were kept: a new subfolder in Finder
+    only brings the marker, no dialog
+[ ] File view of a file still in a subfolder: a quiet "in cats/Kittens"
+    line under the collection name
+[ ] Subfolders never show as their own entries in Browse or the sidebar
+
+── 35. SHOW SIMILAR: CLICK = WHOLE LIBRARY ─────────────────────────────
+(Model downloaded; file view or Browse side-scrolling view)
+[ ] Left click the similar button: similar files from the whole library
+    show right away, no menu
+[ ] Hover title: "Find similar in whole library (right-click for more)"
+[ ] Right click it: the menu opens (Similar in its collection / Similar
+    in whole library); no system right-click menu
+[ ] Both menu items still work; right click again closes the menu
+[ ] Menu open, then left click the button: menu closes, whole-library
+    search runs
+
+── 36. COMPARE'S MARK (WAS THE HEART) ──────────────────────────────────
+[ ] Sidebar: Compare's icon is two overlapping rounded tiles (outline)
+[ ] Sweep: the cursor over the strip is the same shape, white
+[ ] Sweep: click a file: a pink filled stamp of that shape lands under the
+    cursor and rides along with the tile until it leaves
+[ ] Sweep hint line reads "click or S: to Compare"
+[ ] S in Browse / file view / Pass: the pink stamp floats and fades
+[ ] Compare: a queued file's card has the small pink mark (top left, hidden
+    by H); hover title "Queued: still to be placed"
+[ ] Compare strip: pink mark + "N to place" while files are queued
+[ ] File view: the Show similar button is now an ≈ sign
+
+── 37. COMPARE: TOP / BOTTOM ───────────────────────────────────────────
+Strip
+[ ] The "Unsettled files" button is gone; "Top" and "Bottom" buttons in
+    its place, both off at first, then "Whole library"
+[ ] Top on: "Settling the top"; Bottom on: "Settling the bottom"; both:
+    "Settling the top and bottom"; both off: "Whole library"
+[ ] Clicking them never takes the focus (Space still picks after)
+[ ] They stay as set after quitting and reopening
+[ ] Queued files (from Sweep / S) still come first with either on
+Settings → Compare
+[ ] Two rows, Top and Bottom: a % box, a files box, "Kept as %" at first
+    (10%), the files box grey showing ≈10% of the library
+[ ] Type 200 in Bottom's files box: it turns white, the % box goes grey
+    and shows the share, the caption reads "Kept as file count"
+[ ] Type in the % box again: back to "Kept as %"
+[ ] Over 50% gets held at 50; over half the library in files gets held
+    at half
+[ ] Clearing a box while typing doesn't jump; leaving it shows the value
+Feel (hard to see quickly, over a session)
+[ ] Bottom on: the low end shows up far more; the same few files near
+    the bottom keep meeting files around the line
+[ ] Top on: high files show up far more, against close scores
+[ ] Middle files still show up now and then (about 1 set in 5)

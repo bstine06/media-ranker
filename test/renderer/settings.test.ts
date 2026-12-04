@@ -17,7 +17,10 @@ describe("saved settings", () => {
             showHistory: false,
             showLibraryRank: true,
             compareBothAudio: false,
-            compareUnsettled: false,
+            compareTop: false,
+            compareBottom: false,
+            compareTopSize: { unit: "percent", value: 10 },
+            compareBottomSize: { unit: "percent", value: 10 },
             sweepAllAudio: false,
             sweepSkipAnswered: true,
             passFfFactor: 2,
@@ -57,6 +60,8 @@ describe("saved settings", () => {
             passOrder: "shuffled",
             sidebarWidth: 320,
             tagPanelWidth: 500,
+            compareTop: true,
+            compareBottomSize: { unit: "files", value: 200 },
         };
         expect(readSettings(JSON.parse(JSON.stringify(set)))).toEqual(set);
     });
@@ -84,6 +89,20 @@ describe("saved settings", () => {
         expect(s.sweepSpeed).toBe(90);
         expect(s.sidebarWidth).toBe(208);
         expect(s.tagPanelWidth).toBe(288);
+    });
+
+    it("top / bottom sizes: a % up to 50, or a whole number of files", () => {
+        const fallback = { unit: "percent", value: 10 };
+        const read = (v: unknown) => readSettings({ compareTopSize: v }).compareTopSize;
+        expect(read({ unit: "percent", value: 50 })).toEqual({ unit: "percent", value: 50 });
+        expect(read({ unit: "percent", value: 2.5 })).toEqual({ unit: "percent", value: 2.5 });
+        expect(read({ unit: "percent", value: 51 })).toEqual(fallback);
+        expect(read({ unit: "percent", value: 0 })).toEqual(fallback);
+        expect(read({ unit: "files", value: 1200 })).toEqual({ unit: "files", value: 1200 });
+        expect(read({ unit: "files", value: 1.5 })).toEqual(fallback);
+        expect(read({ unit: "files", value: 0 })).toEqual(fallback);
+        expect(read({ unit: "rows", value: 5 })).toEqual(fallback);
+        expect(read(10)).toEqual(fallback);
     });
 
     it("old saved values: any transition time counts as on, any count above 2 as 3", () => {

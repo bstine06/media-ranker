@@ -3,6 +3,7 @@ import type { DbFile } from "./db";
 import { filterSql, type FilterNode } from "./tagFilter";
 import { isUnsettled, lastCompared, outsideOf, picksChanged, scorePick, unsureOf } from "./scores";
 import { heartQueue } from "./hearts";
+import { KNOWN, NO_TIERS, chanceAbove, tierLines, wrongSide, type Tiers } from "./tiers";
 
 /** What each win of a pick counts for: together, what picking one of `n`
  *  tells (1 bit for one of two, 1.58 for one of three). */
@@ -71,10 +72,67 @@ export interface PoolFilter {
 
 /** How Compare picks. */
 export interface PickOptions {
-    /** One unsettled file in every pair, against settled ones. */
-    unsettled: boolean;
+    /** The Top / Bottom toggles (null: off) and their sizes. */
+    tiers: Tiers;
     /** On screen now: not straight back, unless there's nothing else. */
     avoid: number[];
+}
+
+/** With a toggle on, this share of sets still starts from the file not
+ *  compared for the longest, anywhere: a middle file that deserves the top
+ *  has to show up now and then to climb. */
+export const WANDER = 0.2;
+
+/** Top files are worked until this sure (points), well past settled: order
+ *  matters there, and top scores sit close together. */
+export const TOP_SD = 70;
+
+/** What a set's first file is there for: its own place (plain), which side
+ *  of the bottom line it's on, or its order in the top group. */
+type Role = { kind: "plain" } | { kind: "bottom"; line: number } | { kind: "top" };
+
+/** Where the lines are and who's still open, for one set. */
+interface Focus {
+    lines: { top: number | null; bottom: number | null };
+    /** Among the pool: whether a file could face one from another collection. */
+    among: ReturnType<typeof outsideOf>;
+}
+
+function focusOf(pool: DbFile[], tiers: Tiers): Focus | null {
+    if (!tiers.top && !tiers.bottom) return null;
+    const lines = tierLines(getFilteredFiles(null, null), tiers);
+    if (lines.top === null && lines.bottom === null) return null;
+    return { lines, among: outsideOf(pool) };
+}
+
+/** How much a file needs work, and for which end (0: none). Only unsettled
+ *  files (at the top: less sure than TOP_SD): a settled one right on the
+ *  bottom line is a borderline file, and either side is fine for it (else
+ *  the files at the line would be worked forever).
+ *  Bottom: its chance of being on the wrong side of the line (0.5 at most),
+ *  once that's KNOWN or more: far from the line, it's known however unsure.
+ *  Top: a KNOWN or better chance of being in the top group, half that chance
+ *  (so a sure top file still unsettled weighs as much as one right on the
+ *  bottom line). */
+function doubtOf(f: DbFile, focus: Focus): { doubt: number; role: Role } {
+    let best: { doubt: number; role: Role } = { doubt: 0, role: { kind: "plain" } };
+    const sd = unsureOf(f);
+    const open = isUnsettled(f, focus.among);
+    const { top, bottom } = focus.lines;
+    if (bottom !== null && open) {
+        const d = wrongSide(f.elo_score, sd, bottom);
+        if (d >= KNOWN && d > best.doubt) best = { doubt: d, role: { kind: "bottom", line: bottom } };
+    }
+    if (top !== null && (open || sd > TOP_SD)) {
+        const p = chanceAbove(f.elo_score, sd, top);
+        if (p >= KNOWN && p / 2 > best.doubt) best = { doubt: p / 2, role: { kind: "top" } };
+    }
+    return best;
+}
+
+/** The role a file plays as a set's first, given the toggles. */
+function roleOf(f: DbFile, focus: Focus | null): Role {
+    return focus ? doubtOf(f, focus).role : { kind: "plain" };
 }
 
 const randomOf = <T>(list: T[]): T => list[Math.floor(Math.random() * list.length)];
@@ -121,12 +179,13 @@ function comparedOf(files: DbFile[]): DbFile[] {
 function pickOpponent(
     file: DbFile,
     others: DbFile[],
-    { unsettled, avoid }: PickOptions,
+    avoid: number[],
     beside: DbFile[] = [file],
+    settle = false,
 ): DbFile {
     let from = without(others, new Set(avoid));
     if (beside.some(isNew)) from = comparedOf(from);
-    if (unsettled) {
+    if (settle) {
         if (isUnsettled(file, from)) {
             // Files from other collections say where it belongs.
             const outside = from.filter((f) => file.folder_id == null || f.folder_id !== file.folder_id);
@@ -152,6 +211,44 @@ function pickOpponent(
     return randomOf(list.slice(0, Math.max(1, Math.ceil(list.length / 4))));
 }
 
+// An opponent for a file whose side of the bottom line is open: a settled
+// file (from another collection, if it can) whose score sits near the line.
+// Beating or losing to it says most about which side the file is on.
+function lineOpponent(file: DbFile, others: DbFile[], avoid: number[], beside: DbFile[], line: number): DbFile {
+    let from = without(others, new Set(avoid));
+    if (beside.some(isNew)) from = comparedOf(from);
+    const outside = from.filter((f) => file.folder_id == null || f.folder_id !== file.folder_id);
+    from = settledOf(outside.length > 0 ? outside : from);
+    const near = [...from]
+        .map((f) => ({ f, d: Math.abs(f.elo_score - line), tie: Math.random() }))
+        .sort((a, b) => a.d - b.d || a.tie - b.tie)
+        .slice(0, Math.max(2, Math.ceil(from.length * 0.2)))
+        .map((x) => x.f);
+    const unseen = longestUnseen(near);
+    return randomOf(unseen.slice(0, Math.max(1, Math.ceil(unseen.length / 4))));
+}
+
+/** An opponent for the set's first file, by what it's there for. */
+function opponentFor(role: Role, file: DbFile, others: DbFile[], avoid: number[], beside: DbFile[]): DbFile {
+    if (role.kind === "bottom") return lineOpponent(file, others, avoid, beside, role.line);
+    return pickOpponent(file, others, avoid, beside, role.kind === "top");
+}
+
+/** The first file of a new set with a toggle on: the ones needing the most
+ *  work, taking turns (longest unseen first among them). null: nothing
+ *  left open at either end. */
+function focusAnchor(anchors: DbFile[], focus: Focus): { file: DbFile; role: Role } | null {
+    const open = anchors
+        .map((f) => ({ f, ...doubtOf(f, focus) }))
+        .filter((x) => x.doubt > 0)
+        .sort((a, b) => b.doubt - a.doubt);
+    if (open.length === 0) return null;
+    const most = open.slice(0, Math.max(1, Math.ceil(open.length / 4)));
+    const unseen = longestUnseen(most.map((x) => x.f));
+    const file = randomOf(unseen.slice(0, Math.max(1, Math.ceil(unseen.length / 4))));
+    return { file, role: most.find((x) => x.f.id === file.id)!.role };
+}
+
 /**
  * The next files to compare (`size` of them, or as many as there are): the
  * one not compared for the longest, give or take, and opponents for it, in
@@ -173,16 +270,17 @@ export function getSet(
             : (getDb().prepare(`SELECT * FROM files WHERE id = ? AND status = 'active'`).get(pin) as DbFile | undefined);
     const held = include.filter((id) => id !== pinned?.id).map((id) => files.find((f) => f.id === id));
     const set = [pinned, ...held].filter((f): f is DbFile => !!f).slice(0, size);
-    // Hearted files waiting to be placed go first (not while the
-    // "Unsettled files" button is on: that's its own choice). They face each
-    // other when they can: one pick then places more than one.
-    if (set.length === 0 && !options.unsettled && files.length >= 2) {
+    const focus = focusOf(files, options.tiers ?? NO_TIERS);
+    let role: Role = set.length > 0 ? roleOf(set[0], focus) : { kind: "plain" };
+    // Queued files waiting to be placed go first, whatever the toggles say.
+    // They face each other when they can: one pick then places more than one.
+    if (set.length === 0 && files.length >= 2) {
         const inPool = new Set(files.map((f) => f.id));
         const queued = heartQueue(pool.folderPrefixes, pool.filter).filter((q) => inPool.has(q.file.id));
         const avoid = new Set(options.avoid);
         const free = queued.filter((q) => !avoid.has(q.file.id));
         if (free.length > 0) {
-            // The most-hearted first; among them, the one not compared for
+            // The most-queued first; among them, the one not compared for
             // the longest (so a queue of several takes turns).
             const top = free.filter((q) => q.sessions === free[0].sessions).map((q) => q.file);
             set.push(longestUnseen(top)[0]);
@@ -192,24 +290,25 @@ export function getSet(
                 if (others.length === 0) break;
                 // Only from a few: one or two would make the same pair
                 // over and over, which says little.
-                const hearted = others.filter((f) => ids.has(f.id));
-                set.push(pickOpponent(set[0], hearted.length >= 3 ? hearted : others, options, set));
+                const waiting = others.filter((f) => ids.has(f.id));
+                set.push(pickOpponent(set[0], waiting.length >= 3 ? waiting : others, options.avoid, set));
             }
         }
     }
     if (set.length === 0) {
         if (files.length < 2) return null;
-        let anchors = without(files, new Set(options.avoid));
-        if (options.unsettled) {
-            const among = outsideOf(files);
-            const open = anchors.filter((f) => isUnsettled(f, among));
-            if (open.length > 0) anchors = open;
-            else options = { ...options, unsettled: false };
+        const anchors = without(files, new Set(options.avoid));
+        const chosen = focus && Math.random() >= WANDER ? focusAnchor(anchors, focus) : null;
+        if (chosen) {
+            set.push(chosen.file);
+            role = chosen.role;
+        } else {
+            const unseen = longestUnseen(anchors);
+            set.push(randomOf(unseen.slice(0, Math.max(1, Math.floor(unseen.length * 0.05)))));
+            role = { kind: "plain" };
         }
-        const unseen = longestUnseen(anchors);
-        set.push(randomOf(unseen.slice(0, Math.max(1, Math.floor(unseen.length * 0.05)))));
     }
-    fill(set, files, size, options);
+    fill(set, files, size, role, options.avoid);
     if (set.length < 2) return null;
     return set
         .map((f) => ({ f, order: Math.random() }))
@@ -218,11 +317,11 @@ export function getSet(
 }
 
 /** Adds opponents for the set's first file until it has `size`. */
-function fill(set: DbFile[], files: DbFile[], size: number, options: PickOptions): void {
+function fill(set: DbFile[], files: DbFile[], size: number, role: Role, avoid: number[]): void {
     while (set.length < size) {
         const others = files.filter((f) => !set.some((s) => s.id === f.id));
         if (others.length === 0) return;
-        set.push(pickOpponent(set[0], others, options, set));
+        set.push(opponentFor(role, set[0], others, avoid, set));
     }
 }
 
@@ -236,7 +335,7 @@ export function refitSet(
     ids: (number | null)[],
     pool: PoolFilter,
     fixed: number[],
-    unsettled = false,
+    tiers: Tiers = NO_TIERS,
 ): DbFile[] | null {
     const byId = getDb().prepare(`SELECT * FROM files WHERE id = ? AND status = 'active'`);
     const files = getFilteredFiles(pool.folderPrefixes, pool.filter);
@@ -247,12 +346,13 @@ export function refitSet(
     const kept = places.filter((f): f is DbFile => f !== null);
     if (kept.length === ids.length) return kept;
     const given = ids.filter((id): id is number => id !== null);
-    if (kept.length === 0) return getSet(pool, ids.length, { unsettled, avoid: given });
+    if (kept.length === 0) return getSet(pool, ids.length, { tiers, avoid: given });
     const set = [...kept].sort((a, b) => Number(b.id === fixed[0]) - Number(a.id === fixed[0]));
     const n = set.length;
+    const role = roleOf(set[0], focusOf(files, tiers));
     // Not ones that were just taken away, if it can.
-    fill(set, files.filter((f) => !given.includes(f.id)), ids.length, { unsettled, avoid: [] });
-    fill(set, files, ids.length, { unsettled, avoid: [] });
+    fill(set, files.filter((f) => !given.includes(f.id)), ids.length, role, []);
+    fill(set, files, ids.length, role, []);
     if (set.length < 2) return null;
     const added = set.slice(n);
     return places.map((f) => f ?? added.shift() ?? null).filter((f): f is DbFile => f !== null);

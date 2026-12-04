@@ -682,9 +682,10 @@ export default function ScrollView({
                                     setSimilarMenu((v) => !v);
                                 }}
                             >
-                                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} className="h-4 w-4">
-                                    <rect x="3" y="3" width="9" height="9" rx="1.5" />
-                                    <rect x="8" y="8" width="9" height="9" rx="1.5" />
+                                {/* ≈ (overlapping tiles are Compare's). */}
+                                <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" className="h-4 w-4">
+                                    <path d="M3.5 8c2-2.2 4.2-2.2 6.5 0s4.5 2.2 6.5 0" />
+                                    <path d="M3.5 13c2-2.2 4.2-2.2 6.5 0s4.5 2.2 6.5 0" />
                                 </svg>
                             </button>
                         )}

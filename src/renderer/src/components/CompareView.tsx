@@ -9,6 +9,7 @@ import type {
     DbFile,
     DbTag,
     PoolFilter,
+    Tiers,
     View,
 } from "../shared/types/types";
 import { toMediaUrl } from "../lib/media";
@@ -29,7 +30,7 @@ import { useLaneFullscreen } from "./lane";
 import SingleFileView from "./SingleFileView";
 import { useSettings } from "@renderer/contexts/SettingsContext";
 import { useStatus } from "@renderer/contexts/StatusContext";
-import { HeartIcon, heartFile } from "@renderer/lib/heart";
+import { CompareMark, heartFile } from "@renderer/lib/heart";
 import { INSPECT_EASE, INSPECT_MS, INSPECT_OUT_MS, pictureRect, shownVideo } from "@renderer/lib/inspect";
 
 async function preloadFile(rootPath: string, file: DbFile): Promise<void> {
@@ -210,8 +211,12 @@ export default function CompareView({
     const {
         compareBothAudio,
         toggleCompareBothAudio,
-        compareUnsettled,
-        toggleCompareUnsettled,
+        compareTop,
+        toggleCompareTop,
+        compareBottom,
+        toggleCompareBottom,
+        compareTopSize,
+        compareBottomSize,
         compareTransition,
         compareInfo,
         compareCount,
@@ -220,9 +225,13 @@ export default function CompareView({
     } = useSettings();
     const transitionMs = useRef(compareTransition);
     transitionMs.current = compareTransition;
-    // Read by loadPair, so flipping it only changes the next pair.
-    const unsettledRef = useRef(compareUnsettled);
-    unsettledRef.current = compareUnsettled;
+    // Read by loadPair, so flipping a toggle only changes the next pair.
+    const tiers: Tiers = {
+        top: compareTop ? compareTopSize : null,
+        bottom: compareBottom ? compareBottomSize : null,
+    };
+    const tiersRef = useRef(tiers);
+    tiersRef.current = tiers;
     const countRef = useRef(compareCount);
     countRef.current = compareCount;
     const { setStatus, resetStatus } = useStatus();
@@ -304,7 +313,7 @@ export default function CompareView({
             tagKey,
             rootPath,
             pinnedRef.current?.id ?? null,
-            unsettledRef.current,
+            tiersRef.current,
             countRef.current,
             heldRef.current.map((f) => f.id),
         ]);
@@ -313,7 +322,7 @@ export default function CompareView({
         const next = await window.api.getSet(
             pool,
             countRef.current,
-            { unsettled: unsettledRef.current, avoid: onScreen?.map((f) => f.id) ?? [] },
+            { tiers: tiersRef.current, avoid: onScreen?.map((f) => f.id) ?? [] },
             heldRef.current.map((f) => f.id),
             pinId,
         );
@@ -357,7 +366,7 @@ export default function CompareView({
                     refit.map((f) => f.id),
                     pool,
                     pinId != null ? [pinId] : [],
-                    unsettledRef.current,
+                    tiersRef.current,
                 );
             } else {
                 if (prefetched && prefetched.key === fetchKey()) {
@@ -610,7 +619,7 @@ export default function CompareView({
                     [p[0].id, heldRef.current[0]?.id ?? null, p[1].id],
                     poolRef.current,
                     fixed,
-                    unsettledRef.current,
+                    tiersRef.current,
                 );
                 if (!next || next.length <= p.length || !sameFiles(pairRef.current, p)) return;
                 const was = p[focus].id;
@@ -1142,26 +1151,47 @@ export default function CompareView({
             </div>
             {/* The strip: what Compare shows, and the keys (as in Pass). */}
             <div className="flex h-[30px] shrink-0 items-center gap-3 border-t border-neutral-800 bg-neutral-950 px-3 text-[11px] text-neutral-500">
-                <button
-                    aria-pressed={compareUnsettled}
-                    title="An unsettled file every time, against settled ones (from another collection, if it can)"
-                    // Never takes the focus (Space picks).
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={toggleCompareUnsettled}
-                    className={`shrink-0 cursor-pointer rounded px-2 py-0.5 transition-colors ${
-                        compareUnsettled
-                            ? "bg-neutral-200 font-medium text-neutral-900 hover:bg-white"
-                            : "text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
-                    }`}
-                >
-                    Unsettled files
-                </button>
+                {/* Which ends of the library to settle (main/tiers.ts), and
+                    what that does. Queued files always come first. */}
+                <div className="flex shrink-0 items-center gap-1">
+                    {(
+                        [
+                            ["Top", compareTop, toggleCompareTop, "Settle the top of the library"],
+                            ["Bottom", compareBottom, toggleCompareBottom, "Settle the bottom of the library"],
+                        ] as const
+                    ).map(([label, on, toggle, title]) => (
+                        <button
+                            key={label}
+                            aria-pressed={on}
+                            title={`${title} (sizes in Settings)`}
+                            // Never takes the focus (Space picks).
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={toggle}
+                            className={`shrink-0 cursor-pointer rounded px-2 py-0.5 transition-colors ${
+                                on
+                                    ? "bg-neutral-200 font-medium text-neutral-900 hover:bg-white"
+                                    : "text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
+                            }`}
+                        >
+                            {label}
+                        </button>
+                    ))}
+                    <span className="pl-1 text-neutral-400">
+                        {compareTop && compareBottom
+                            ? "Settling the top and bottom"
+                            : compareTop
+                              ? "Settling the top"
+                              : compareBottom
+                                ? "Settling the bottom"
+                                : "Whole library"}
+                    </span>
+                </div>
                 {queued.size > 0 && (
                     <span
                         className="flex shrink-0 items-center gap-1 text-neutral-400"
-                        title="Hearted files still to be placed: they come first"
+                        title="Files queued from Sweep (or S) still to be placed: they come first"
                     >
-                        <HeartIcon className="h-3 w-3 text-pink-500" />
+                        <CompareMark className="h-3 w-3 text-pink-500" />
                         <span className="tabular-nums">{queued.size} to place</span>
                     </span>
                 )}
@@ -1364,8 +1394,8 @@ function CardTop({
                     </button>
                 )}
                 {info && hearted && (
-                    <span className="rounded-full bg-black/60 p-1" title="Hearted: still to be placed">
-                        <HeartIcon className="h-3.5 w-3.5 text-pink-500" />
+                    <span className="rounded-full bg-black/60 p-1" title="Queued: still to be placed">
+                        <CompareMark className="h-3.5 w-3.5 text-pink-500" />
                     </span>
                 )}
                 {info && <CollectionChip key={collection} path={collection} />}

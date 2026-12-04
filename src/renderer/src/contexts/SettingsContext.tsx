@@ -2,6 +2,7 @@ import { createContext, useContext, useState, useEffect, useMemo } from "react";
 import type { SortMode, ViewMode } from "@renderer/browse/types/browserTypes";
 import { readSettings, type PassOrder, type SettingsValues, type SortDirection } from "@renderer/lib/savedSettings";
 import { setAway } from "@renderer/lib/audioMix";
+import type { TierSize } from "@renderer/shared/types/types";
 
 export type { SortDirection };
 
@@ -26,9 +27,16 @@ interface Settings {
     toggleShowLibraryRank: () => void;
     /** Compare: play both sides' audio, not just the focused side's. */
     compareBothAudio: boolean;
-    /** Compare: an unsettled file in every pair. */
-    compareUnsettled: boolean;
-    toggleCompareUnsettled: () => void;
+    /** Compare: settle the top / bottom of the library (main/tiers.ts). */
+    compareTop: boolean;
+    toggleCompareTop: () => void;
+    compareBottom: boolean;
+    toggleCompareBottom: () => void;
+    /** How big the top / bottom groups are. */
+    compareTopSize: TierSize;
+    setCompareTopSize: (size: TierSize) => void;
+    compareBottomSize: TierSize;
+    setCompareBottomSize: (size: TierSize) => void;
     /** Sweep (X): every video on screen heard, not just the pointer's. */
     sweepAllAudio: boolean;
     toggleSweepAllAudio: () => void;
@@ -129,7 +137,10 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
             toggleShowHistory: toggle("showHistory"),
             toggleShowLibraryRank: toggle("showLibraryRank"),
             toggleCompareBothAudio: toggle("compareBothAudio"),
-            toggleCompareUnsettled: toggle("compareUnsettled"),
+            toggleCompareTop: toggle("compareTop"),
+            toggleCompareBottom: toggle("compareBottom"),
+            setCompareTopSize: set("compareTopSize"),
+            setCompareBottomSize: set("compareBottomSize"),
             toggleSweepAllAudio: toggle("sweepAllAudio"),
             toggleSweepSkipAnswered: toggle("sweepSkipAnswered"),
             setPassFfFactor: set("passFfFactor"),

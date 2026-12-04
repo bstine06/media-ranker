@@ -1,4 +1,4 @@
-import { DbFile, DbTag, DbFolder, DbTagCategory, PickOptions, PoolFilter, FilterNode, Feed, FeedHistoryEntry, TagUsage, TagCoverageRaw, TagImplication, TagImplicationPreview, FileNo, FolderNoPreview, FolderTagPreview, BatchTagResult, FolderRuleResult, HistoryItem, HistoryApplied, DbExport, ExportJob, SubfolderReport, FlattenResult } from "./src/shared/types/types";
+import { DbFile, DbTag, DbFolder, DbTagCategory, PickOptions, PoolFilter, Tiers, FilterNode, Feed, FeedHistoryEntry, TagUsage, TagCoverageRaw, TagImplication, TagImplicationPreview, FileNo, FolderNoPreview, FolderTagPreview, BatchTagResult, FolderRuleResult, HistoryItem, HistoryApplied, DbExport, ExportJob, SubfolderReport, FlattenResult } from "./src/shared/types/types";
 
 export {};
 
@@ -278,6 +278,9 @@ declare global {
             heartFile: (fileId: number) => Promise<boolean>;
             /** Hearted files in this Compare pool still waiting, first first. */
             getHeartQueue: (from: PoolFilter) => Promise<number[]>;
+            /** How many files the library has (active ones): what the top
+             *  and bottom sizes are a share of. */
+            getLibrarySize: () => Promise<number>;
             onHeartsChanged: (callback: () => void) => () => void;
             /** The next files to compare (`include`: with these, if they fit;
              *  `pin`: with this one, whatever the filters say). */
@@ -293,7 +296,7 @@ declare global {
                 ids: (number | null)[],
                 from: PoolFilter,
                 fixed: number[],
-                unsettled: boolean,
+                tiers: Tiers,
             ) => Promise<DbFile[] | null>;
             /** A pick: the first is the best of these. Returns them as they are now. */
             recordPick: (order: number[]) => Promise<DbFile[] | null>;

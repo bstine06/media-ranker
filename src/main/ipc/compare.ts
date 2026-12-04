@@ -1,7 +1,8 @@
 import { ipcMain } from "electron";
 import { backupBeforeReset, countPicks, getLibraryRanks, resetAllScores } from "../db";
-import { type PickOptions, type PoolFilter, getSet, recordPick, refitSet } from "../elo";
+import { type PickOptions, type PoolFilter, getFilteredFiles, getSet, recordPick, refitSet } from "../elo";
 import { record } from "../undo";
+import type { Tiers } from "../tiers";
 import { getCollectionRanks, getSettleStats, picksChanged } from "../scores";
 import { fileLabel, library, pool, ranksChanged } from "./context";
 
@@ -16,8 +17,8 @@ export function registerCompareHandlers(): void {
 
     ipcMain.handle(
         "refit-set",
-        (_event, ids: (number | null)[], from: PoolFilter, fixed: number[], unsettled: boolean) =>
-            refitSet(ids, pool(from), fixed, unsettled),
+        (_event, ids: (number | null)[], from: PoolFilter, fixed: number[], tiers: Tiers) =>
+            refitSet(ids, pool(from), fixed, tiers),
     );
 
     ipcMain.handle("record-pick", (_event, order: number[]) =>
@@ -45,4 +46,5 @@ export function registerCompareHandlers(): void {
     ipcMain.handle("get-settle-stats", () => getSettleStats());
     ipcMain.handle("get-collection-ranks", () => getCollectionRanks());
     ipcMain.handle("get-library-ranks", () => getLibraryRanks());
+    ipcMain.handle("get-library-size", () => getFilteredFiles(null, null).length);
 }

@@ -1,16 +1,19 @@
 import React, { useEffect, useMemo, useState } from "react";
 import type { DbFile } from "@renderer/shared/types/types";
 
-// Hearts: "place this one properly" (main/hearts.ts). S anywhere (a click in
-// Sweep): a heart stamp flashes on the file, and that's all that shows. No
-// "liked" mark stays on a file; only Compare badges files still waiting.
-// One undo step each.
+// Hearts (the name stuck; the mark is Compare's icon now): "place this one
+// properly" (main/hearts.ts), for the best and the worst alike, so not a
+// like. S anywhere (a click in Sweep): Compare's mark stamps the file, and
+// that's all that shows. No mark stays on a file; only Compare badges files
+// still waiting. One undo step each.
 
-/** The heart, filled. */
-export function HeartIcon({ className = "", style }: { className?: string; style?: React.CSSProperties }): JSX.Element {
+/** Compare's mark, filled: two overlapping tiles, the back one lighter (the
+ *  sidebar's CompareIcon is the same shape, outlined). */
+export function CompareMark({ className = "", style }: { className?: string; style?: React.CSSProperties }): JSX.Element {
     return (
         <svg viewBox="0 0 24 24" className={className} style={style} fill="currentColor" aria-hidden>
-            <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+            <rect x="2" y="2.5" width="12" height="15" rx="4" opacity="0.55" />
+            <rect x="10" y="6.5" width="12" height="15" rx="4" />
         </svg>
     );
 }
@@ -35,7 +38,7 @@ export function HeartStamp({
     // Each stamp lands at its own tilt, -15° to 15°.
     const tilt = useMemo(() => Math.random() * 30 - 15, [n]);
     return (
-        <HeartIcon
+        <CompareMark
             key={n}
             className="pointer-events-none absolute z-30 text-pink-500"
             style={{

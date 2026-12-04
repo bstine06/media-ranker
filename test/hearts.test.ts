@@ -4,6 +4,7 @@ import type { DbFile } from "../src/main/db";
 import { heartFile, heartQueue, addSweepSkips, getSweepFile, HEART_PICKS } from "../src/main/hearts";
 import { getSet } from "../src/main/elo";
 import { newLibrary, addFile } from "./helpers";
+import { NO_TIERS } from "../src/main/tiers";
 
 // Hearts put files in Compare's queue until placed (3 picks since, and
 // settled). Skips steer Sweep's feed. Neither touches a score.
@@ -12,7 +13,7 @@ const queueIds = () => heartQueue(null, null).map((q) => q.file.id);
 const set = (id: number, cols: string) => getDb().prepare(`UPDATE files SET ${cols} WHERE id = ?`).run(id);
 const files = (n: number, prefix = "f"): DbFile[] => Array.from({ length: n }, (_, i) => addFile(`${prefix}${i}.jpg`));
 const pool = { folderPrefixes: null, filter: null };
-const opts = { unsettled: false, avoid: [] as number[] };
+const opts = { tiers: NO_TIERS, avoid: [] as number[] };
 
 describe("heart queue", () => {
     it("a heart queues the file, even a settled one", () => {
@@ -124,21 +125,20 @@ describe("Compare with a queue", () => {
         heartFile(a);
         heartFile(b);
         for (let i = 0; i < 20; i++) {
-            const ids = getSet(pool, 2, { unsettled: false, avoid: [a] })!.map((f) => f.id);
+            const ids = getSet(pool, 2, { tiers: NO_TIERS, avoid: [a] })!.map((f) => f.id);
             expect(ids).toContain(b);
             expect(ids).not.toContain(a);
         }
     });
 
-    it("the Unsettled files button skips the queue", () => {
+    it("the queue comes first even with Top and Bottom on", () => {
         newLibrary();
         const all = files(30);
         heartFile(all[0].id);
-        let without = 0;
-        for (let i = 0; i < 40; i++) {
-            if (!getSet(pool, 2, { unsettled: true, avoid: [] })!.some((f) => f.id === all[0].id)) without++;
+        const tiers = { top: { unit: "percent", value: 10 }, bottom: { unit: "percent", value: 10 } } as const;
+        for (let i = 0; i < 30; i++) {
+            expect(getSet(pool, 2, { tiers, avoid: [] })!.map((f) => f.id)).toContain(all[0].id);
         }
-        expect(without).toBeGreaterThan(20);
     });
 
     it("a pinned file wins over the queue", () => {

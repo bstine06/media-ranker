@@ -228,10 +228,23 @@ export interface PoolFilter {
     filter: FilterNode | null;
 }
 
-/** How Compare picks pairs: one unsettled file in each, against a settled
- *  one; and files on screen now, not to come straight back. */
+/** The size of the top or bottom group: a % of the library or a number of
+ *  files, whichever was typed last (that one is kept as the library grows). */
+export interface TierSize {
+    unit: "percent" | "files";
+    value: number;
+}
+
+/** Compare's Top / Bottom toggles: null when off. */
+export interface Tiers {
+    top: TierSize | null;
+    bottom: TierSize | null;
+}
+
+/** How Compare picks: which ends to settle, and files on screen now, not to
+ *  come straight back. */
 export interface PickOptions {
-    unsettled: boolean;
+    tiers: Tiers;
     avoid: number[];
 }
 

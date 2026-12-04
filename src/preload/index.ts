@@ -484,6 +484,7 @@ const api = {
         ipcRenderer.invoke("add-sweep-skips", entries),
     heartFile: (fileId: number): Promise<boolean> => ipcRenderer.invoke("heart-file", fileId),
     getHeartQueue: (from: unknown): Promise<number[]> => ipcRenderer.invoke("get-heart-queue", from),
+    getLibrarySize: (): Promise<number> => ipcRenderer.invoke("get-library-size"),
     onHeartsChanged: (callback: () => void) => {
         const handler = () => callback();
         return listen("hearts:changed", handler);
@@ -491,7 +492,7 @@ const api = {
     getSet: (
         from: unknown,
         size: number,
-        options: { unsettled: boolean; avoid: number[] },
+        options: unknown,
         include: number[],
         pin: number | null,
     ): Promise<unknown[] | null> => ipcRenderer.invoke("get-set", from, size, options, include, pin),
@@ -500,8 +501,8 @@ const api = {
         ids: (number | null)[],
         from: unknown,
         fixed: number[],
-        unsettled: boolean,
-    ): Promise<unknown[] | null> => ipcRenderer.invoke("refit-set", ids, from, fixed, unsettled),
+        tiers: unknown,
+    ): Promise<unknown[] | null> => ipcRenderer.invoke("refit-set", ids, from, fixed, tiers),
 
     recordPick: (order: number[]): Promise<unknown[] | null> => ipcRenderer.invoke("record-pick", order),
 

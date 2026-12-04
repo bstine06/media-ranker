@@ -1,4 +1,5 @@
 import type { SortMode, ViewMode } from "@renderer/browse/types/browserTypes";
+import type { TierSize } from "@renderer/shared/types/types";
 
 export type SortDirection = "up" | "down";
 /** Sweep pass: the order files come in (Browse's sorts, or shuffled). */
@@ -22,6 +23,14 @@ export function readSettings(saved: Record<string, unknown>) {
         const v = saved[key];
         return allowed.includes(v as T) ? (v as T) : fallback;
     };
+    // A top / bottom size: a % (up to half the library) or a number of files.
+    const savedTier = (key: string, fallback: TierSize): TierSize => {
+        const v = saved[key] as Partial<TierSize> | undefined;
+        if (!v || typeof v !== "object" || typeof v.value !== "number") return fallback;
+        if (v.unit === "percent" && v.value > 0 && v.value <= 50) return { unit: "percent", value: v.value };
+        if (v.unit === "files" && v.value >= 1 && Number.isInteger(v.value)) return { unit: "files", value: v.value };
+        return fallback;
+    };
 
     return {
         hoverPreviewEnabled: savedBool("hoverPreviewEnabled", true),
@@ -33,7 +42,11 @@ export function readSettings(saved: Record<string, unknown>) {
         showHistory: savedBool("showHistory", false),
         showLibraryRank: savedBool("showLibraryRank", true),
         compareBothAudio: savedBool("compareBothAudio", false),
-        compareUnsettled: savedBool("compareUnsettled", false),
+        // Compare's Top / Bottom toggles, and how big each group is.
+        compareTop: savedBool("compareTop", false),
+        compareBottom: savedBool("compareBottom", false),
+        compareTopSize: savedTier("compareTopSize", { unit: "percent", value: 10 }),
+        compareBottomSize: savedTier("compareBottomSize", { unit: "percent", value: 10 }),
         sweepAllAudio: savedBool("sweepAllAudio", false),
         sweepSkipAnswered: savedBool("sweepSkipAnswered", true),
         passFfFactor: savedNum("passFfFactor", 2, 2, 10),
