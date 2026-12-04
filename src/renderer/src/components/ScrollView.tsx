@@ -672,8 +672,15 @@ export default function ScrollView({
                                 className={`rounded p-1.5 transition-colors hover:bg-neutral-800 hover:text-neutral-100 ${
                                     similarMenu ? "bg-neutral-800 text-neutral-100" : "text-neutral-400"
                                 }`}
-                                title="Find similar"
-                                onClick={() => setSimilarMenu((v) => !v)}
+                                title="Find similar in whole library (right-click for more)"
+                                onClick={() => {
+                                    setSimilarMenu(false);
+                                    onSimilar(currentFile, "library");
+                                }}
+                                onContextMenu={(e) => {
+                                    e.preventDefault();
+                                    setSimilarMenu((v) => !v);
+                                }}
                             >
                                 <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} className="h-4 w-4">
                                     <rect x="3" y="3" width="9" height="9" rx="1.5" />
