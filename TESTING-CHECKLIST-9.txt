@@ -683,3 +683,14 @@ Feel (hard to see quickly, over a session)
     the bottom keep meeting files around the line
 [ ] Top on: high files show up far more, against close scores
 [ ] Middle files still show up now and then (about 1 set in 5)
+
+── 38. EVERYTHING IS SIFT ──────────────────────────────────────────────
+[ ] Title bar, header, welcome screen, Dock and menu bar say Sift
+[ ] First launch after this: settings, last library and the downloaded
+    model are all still there (nothing to set up or download again)
+[ ] Finder → ~/Library/Application Support: a "Sift Media" folder (with a
+    hidden .sift-app file); the old folder it came from is gone
+[ ] Any other old folder (Unfuck / media-ranker / Media Ranker) is left
+    as it was: safe to delete by hand once Sift works
+[ ] Delete a file, quit: the library has no .media-ranker-undo or
+    .sift-undo folder left (show hidden files: ⇧⌘.)
