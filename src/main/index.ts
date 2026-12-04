@@ -1,3 +1,5 @@
+// Our own data folder, before anything asks for it.
+import "./useDataDir";
 import { BrowserWindow, Menu, app, nativeImage, protocol, shell } from "electron";
 import path, { join } from "path";
 import { is } from "@electron-toolkit/utils";

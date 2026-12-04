@@ -407,7 +407,7 @@ function OnOff({
 }
 
 /** Drag data set when a tag in the list starts dragging. */
-const TAG_DRAG_TYPE = "application/x-media-ranker-tag";
+const TAG_DRAG_TYPE = "application/x-sift-tag";
 
 // ─── NewTagEditor ─────────────────────────────────────────────────────────────
 

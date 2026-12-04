@@ -13,7 +13,7 @@ import { imageToJpeg } from "./imageConvert";
 const inFlight = new Map<string, Promise<string>>();
 
 function cacheDir(): string {
-    const dir = join(app.getPath("temp"), "media-ranker-display");
+    const dir = join(app.getPath("temp"), "sift-display");
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
     return dir;
 }

@@ -27,7 +27,9 @@ import path from "path";
 import fs from "fs/promises";
 import { existsSync } from "fs";
 
-export const HOLDING_DIR = ".media-ranker-undo";
+export const HOLDING_DIR = ".sift-undo";
+/** What it was called before the rename: emptied the same way. */
+const OLD_HOLDING_DIR = ".media-ranker-undo";
 const MAX_ENTRIES = 200;
 
 // Tables whose rows are library data. Not pass_run (a bookmark) or
@@ -479,7 +481,7 @@ function insideLibrary(abs: string): boolean {
     const root = host?.rootPath();
     if (!root) return false;
     const r = path.relative(root, abs);
-    return !r.startsWith("..") && !path.isAbsolute(r) && !r.startsWith(HOLDING_DIR);
+    return !r.startsWith("..") && !path.isAbsolute(r) && !r.startsWith(HOLDING_DIR) && !r.startsWith(OLD_HOLDING_DIR);
 }
 
 /** A file in `dir` (not below it) with this size and content hash. Only
@@ -720,7 +722,7 @@ async function runDisk(op: DiskOp, direction: "undo" | "redo"): Promise<() => vo
 }
 
 function isHeld(abs: string): boolean {
-    return abs.includes(`${path.sep}${HOLDING_DIR}${path.sep}`);
+    return [HOLDING_DIR, OLD_HOLDING_DIR].some((d) => abs.includes(`${path.sep}${d}${path.sep}`));
 }
 
 /** Held files an entry owns in its current state. */
@@ -755,7 +757,10 @@ export function clearHistory(): void {
 /** Empties a library's holding folder (quitting, or leftovers from a crash
  *  at launch): to the Trash, except discards, which are deleted. */
 export async function flushHolding(root: string): Promise<void> {
-    const dir = path.join(root, HOLDING_DIR);
+    for (const d of [HOLDING_DIR, OLD_HOLDING_DIR]) await flushDir(path.join(root, d));
+}
+
+async function flushDir(dir: string): Promise<void> {
     const names = await fs.readdir(dir).catch(() => [] as string[]);
     for (const n of names) {
         if (n === ".DS_Store") continue;
@@ -768,7 +773,7 @@ export async function flushHolding(root: string): Promise<void> {
 }
 
 export function hasHeldFiles(root: string): boolean {
-    return existsSync(path.join(root, HOLDING_DIR));
+    return [HOLDING_DIR, OLD_HOLDING_DIR].some((d) => existsSync(path.join(root, d)));
 }
 
 function broadcastList(): void {

@@ -27,7 +27,7 @@ export async function photoPixels(job: Shown, w: number, h: number, tmpKey: stri
     try {
         return await photo(job.abs, job, w, h);
     } catch {
-        const tmp = join(tmpdir(), `media-ranker-model-${process.pid}-${tmpKey}.jpg`);
+        const tmp = join(tmpdir(), `sift-model-${process.pid}-${tmpKey}.jpg`);
         try {
             await imageToJpeg(job.abs, tmp, 1600);
             return await photo(tmp, job, w, h);

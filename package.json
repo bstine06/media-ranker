@@ -1,5 +1,5 @@
 {
-  "name": "media-ranker",
+  "name": "sift",
   "version": "0.26.0",
   "description": "Local media curator with Elo ranking",
   "main": "out/main/index.js",
@@ -42,7 +42,7 @@
     "vitest": "^3.2.7"
   },
   "build": {
-    "appId": "com.yourname.media-ranker",
+    "appId": "local.sift",
     "productName": "Sift",
     "asar": true,
     "asarUnpack": [

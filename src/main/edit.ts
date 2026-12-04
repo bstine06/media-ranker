@@ -298,7 +298,7 @@ async function writeImage(
     srcExt: string,
     outExt: string,
 ): Promise<void> {
-    const tmp = await mkdtemp(join(tmpdir(), "media-ranker-edit-"));
+    const tmp = await mkdtemp(join(tmpdir(), "sift-edit-"));
     try {
         const { data, info } = await uprightPixels(src, srcExt, tmp);
         let img = sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } });
