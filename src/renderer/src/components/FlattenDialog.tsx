@@ -140,13 +140,15 @@ function FlattenDialog({ report, onClose }: { report: SubfolderReport; onClose: 
                                                 </span>
                                             ) : near && tag ? (
                                                 <>
-                                                    makes a new tag ·{" "}
+                                                    makes a new tag · use{" "}
                                                     <button
                                                         onClick={() => set(name.key, { tag: near.name })}
-                                                        className="text-sky-300 hover:text-sky-200"
+                                                        title={`Use your tag “${near.name}” instead of a new one`}
+                                                        className="inline-flex rounded-full hover:ring-1 hover:ring-neutral-400"
                                                     >
-                                                        “{near.name}” instead?
-                                                    </button>
+                                                        <TagPill tag={near} applied={false} className="scale-90 cursor-pointer" />
+                                                    </button>{" "}
+                                                    instead?
                                                 </>
                                             ) : tag ? (
                                                 "makes a new tag"
