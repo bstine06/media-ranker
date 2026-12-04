@@ -1,0 +1,543 @@
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { DbFile } from "@renderer/shared/types/types";
+import { KEYS, isTyping } from "@renderer/lib/keys";
+import { heartFile } from "@renderer/lib/heart";
+import { turnedAspect } from "@renderer/lib/turn";
+import { INSPECT_OUT_MS } from "@renderer/lib/inspect";
+import { plural } from "@renderer/lib/pending";
+import {
+    atEnd,
+    cullBack,
+    cullCompare,
+    cullDrop,
+    cullGoing,
+    cullNext,
+    cullReplace,
+    cullReviewToggle,
+    cullSummary,
+    cullToggleKeep,
+    type CullMark,
+    type CullRound,
+} from "@renderer/lib/cull";
+import { MediaScope, MediaSpot } from "@renderer/media/MediaLayer";
+import { Liftable } from "@renderer/media/Liftable";
+import { measureAspect } from "./lane";
+import { CollectionChip } from "./ScopeSummary";
+import { TrashIcon } from "./icons/TrashIcon";
+import { PeekThumb } from "./FolderPeek";
+import ConfirmDialog from "./ConfirmDialog";
+
+// A cull round, running (see lib/cull): the scope's lowest-ranked files,
+// worst first, in a stepped lane like a tag pass's.
+//
+//   E  next (the file left behind will be deleted, unless kept)
+//   Q  back       Space  keep / not      S  keep, and rank it in Compare
+//   G  file view  R  rotate  F  full screen  1–4  video
+//
+// The end card: the counts and Review & delete, which opens the files
+// going (a click keeps one) and one Delete for all of them (one undo step).
+
+/** Spots drawn on each side of the current one. */
+const NEIGHBOURS = 4;
+const STRIP_PX = 30;
+const GLIDE_MS = 280;
+const GLIDE_EASE = "cubic-bezier(0.25, 0.8, 0.3, 1)";
+/** Space on the end card waits this long after it comes up. */
+const END_GUARD_MS = 500;
+
+export default function CullRun({
+    round,
+    setRound,
+    active,
+    rootPath,
+    onInspect,
+    onExit,
+    liftFade,
+}: {
+    round: CullRound;
+    setRound: React.Dispatch<React.SetStateAction<CullRound | null>>;
+    active: boolean;
+    rootPath: string;
+    onInspect: (file: DbFile) => void;
+    /** Out to the lobby (the round is dropped: nothing deleted). */
+    onExit: () => void;
+    liftFade: { opacity: number; ms: number } | null;
+}): JSX.Element {
+    const update = useCallback(
+        (f: (r: CullRound) => CullRound) => setRound((r) => (r ? f(r) : r)),
+        [setRound],
+    );
+
+    // ── Size ──
+    const boxRef = useRef<HTMLDivElement>(null);
+    const [box, setBox] = useState({ width: 0, height: 0 });
+    useLayoutEffect(() => {
+        const el = boxRef.current;
+        if (!el) return;
+        const ro = new ResizeObserver(() => {
+            if (el.clientWidth > 0) setBox({ width: el.clientWidth, height: el.clientHeight });
+        });
+        ro.observe(el);
+        setBox({ width: el.clientWidth, height: el.clientHeight });
+        return () => ro.disconnect();
+    }, []);
+    const W = box.width;
+    const laneH = Math.max(0, box.height - STRIP_PX);
+
+    // ── Spots: files by index, the end card at files.length ──
+    const n = round.files.length;
+    const ended = atEnd(round);
+    const spots: number[] = [];
+    for (let i = Math.max(0, round.pos - NEIGHBOURS); i <= Math.min(n, round.pos + NEIGHBOURS); i++) spots.push(i);
+    const keyOf = (i: number) => (i < n ? `file-${round.files[i].id}` : "end");
+
+    const [aspects, setAspects] = useState<Record<number, number>>({});
+    useEffect(() => {
+        const need = spots.filter((i) => i < n).map((i) => round.files[i]).filter((f) => aspects[f.id] == null);
+        if (need.length === 0) return;
+        let gone = false;
+        Promise.all(need.map(async (f) => [f.id, await measureAspect(f)] as const)).then((rows) => {
+            if (!gone) setAspects((a) => ({ ...a, ...Object.fromEntries(rows) }));
+        });
+        return () => {
+            gone = true;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [round.pos, round.files]);
+    const onShape = useCallback((id: number, aspect: number) => {
+        setAspects((a) => (Math.abs((a[id] ?? 0) - aspect) < 0.01 ? a : { ...a, [id]: aspect }));
+    }, []);
+    const slotOf = (i: number) => {
+        const f = round.files[i];
+        const a = f ? turnedAspect(f, aspects[f.id] ?? (f.media_type === "video" ? 16 / 9 : 1)) : 1;
+        const w = Math.min(a * laneH, W);
+        const h = a > 0 ? w / a : laneH;
+        return { w, h, top: (laneH - h) / 2 };
+    };
+    const placed: { i: number; x: number; w: number; h: number; top: number }[] = [];
+    {
+        const cur = slotOf(round.pos);
+        const curLeft = (W - cur.w) / 2;
+        let x = curLeft;
+        for (const i of spots.filter((i) => i < round.pos).reverse()) {
+            const s = slotOf(i);
+            x -= s.w;
+            placed.unshift({ i, x, ...s });
+        }
+        placed.push({ i: round.pos, x: curLeft, ...cur });
+        x = curLeft + cur.w;
+        for (const i of spots.filter((i) => i > round.pos)) {
+            const s = slotOf(i);
+            placed.push({ i, x, ...s });
+            x += s.w;
+        }
+    }
+
+    // A step: the row slides from where it was to rest (as in a tag pass).
+    const rowRef = useRef<HTMLDivElement>(null);
+    const lastKey = useRef("");
+    const layoutRef = useRef(new Map<string, { x: number; w: number }>());
+    const currentKey = keyOf(round.pos);
+    useLayoutEffect(() => {
+        const row = rowRef.current;
+        const prevKey = lastKey.current;
+        const layout = new Map(placed.map((p) => [keyOf(p.i), { x: p.x, w: p.w }]));
+        const old = prevKey ? (layout.get(prevKey) ?? null) : null;
+        layoutRef.current = layout;
+        lastKey.current = currentKey;
+        if (!row || !prevKey || prevKey === currentKey) return;
+        if (!old) {
+            row.style.transition = "none";
+            row.style.transform = "translate3d(0, 0, 0)";
+            return;
+        }
+        const m = new DOMMatrixReadOnly(getComputedStyle(row).transform);
+        const from = m.m41 + W / 2 - (old.x + old.w / 2);
+        row.style.transition = "none";
+        row.style.transform = `translate3d(${from}px, 0, 0)`;
+        void row.offsetWidth;
+        row.style.transition = `transform ${GLIDE_MS}ms ${GLIDE_EASE}`;
+        row.style.transform = "translate3d(0, 0, 0)";
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentKey]);
+
+    // ── Review & delete ──
+    const [review, setReview] = useState<number[] | null>(null);
+    const [confirmExit, setConfirmExit] = useState(false);
+    const summary = cullSummary(round);
+    const openReview = useCallback(() => {
+        // The files shown stay put while clicks keep or un-keep them.
+        setRound((r) => {
+            if (r) setReview(cullGoing(r).map((f) => f.id));
+            return r;
+        });
+    }, [setRound]);
+    const [deleting, setDeleting] = useState(false);
+    const deleteGoing = async () => {
+        const ids = cullGoing(round).map((f) => f.id);
+        if (ids.length === 0 || deleting) return;
+        setDeleting(true);
+        try {
+            const failed = await window.api.deleteFiles(ids);
+            if (failed.length > 0) console.error("Couldn't delete:", failed);
+        } finally {
+            setDeleting(false);
+            setReview(null);
+            onExit();
+        }
+    };
+    const exit = () => (summary.delete > 0 ? setConfirmExit(true) : onExit());
+
+    // Turned here or elsewhere: the fresh record.
+    useEffect(() => window.api.onMediaUpdated(({ file }) => file && update((r) => cullReplace(r, file))), [update]);
+    // Deleted or moved out elsewhere: out of the round.
+    useEffect(
+        () =>
+            window.api.onMediaRemoved(({ relativePath }) =>
+                update((r) => cullDrop(r, new Set(r.files.filter((f) => f.path === relativePath).map((f) => f.id)))),
+            ),
+        [update],
+    );
+
+    // ── Keys ──
+    const current = round.files[round.pos] ?? null;
+    const arrivedAt = useRef(0);
+    useEffect(() => {
+        arrivedAt.current = performance.now();
+    }, [currentKey, active]);
+    const state = useRef({ current, ended });
+    state.current = { current, ended };
+    useEffect(() => {
+        if (!active || review || confirmExit) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (e.metaKey || e.ctrlKey || e.altKey || isTyping()) return;
+            if (document.querySelector("[data-modal]")) return;
+            const { current: file, ended } = state.current;
+            switch (e.code) {
+                case KEYS.next:
+                    e.preventDefault();
+                    if (!e.repeat) update(cullNext);
+                    break;
+                case KEYS.back:
+                    e.preventDefault();
+                    if (!e.repeat) update(cullBack);
+                    break;
+                case "Space":
+                    e.preventDefault();
+                    if (e.repeat) return;
+                    if (ended) {
+                        if (performance.now() - arrivedAt.current > END_GUARD_MS) openReview();
+                    } else if (file) update((r) => cullToggleKeep(r, file.id));
+                    break;
+                case KEYS.heart:
+                    e.preventDefault();
+                    if (e.repeat || !file) return;
+                    update((r) => cullCompare(r, file.id));
+                    heartFile(file, boxRef.current);
+                    break;
+                case KEYS.rotate:
+                    e.preventDefault();
+                    if (!e.repeat && file) {
+                        window.api.turnFile(file.id).catch((err: unknown) => console.error("Rotate failed:", err));
+                    }
+                    break;
+                case "KeyG":
+                    e.preventDefault();
+                    if (!e.repeat && file) onInspect(file);
+                    break;
+            }
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [active, review, confirmExit, update, openReview, onInspect]);
+
+    const curMediaRef = useRef<HTMLDivElement>(null);
+    const done = Math.min(round.pos, n);
+    return (
+        <div className="flex flex-1 flex-col overflow-hidden bg-neutral-950">
+            <div ref={boxRef} className="relative flex-1 overflow-hidden">
+                <div ref={rowRef} className="absolute inset-x-0 top-0" style={{ height: laneH, willChange: "transform" }}>
+                    <div className="absolute top-0 flex" style={{ left: placed[0]?.x ?? 0, height: laneH }}>
+                        {placed.map(({ i, w, h, top }) => {
+                            const isCurrent = i === round.pos;
+                            const file = round.files[i];
+                            return (
+                                <div
+                                    key={keyOf(i)}
+                                    className="relative shrink-0 overflow-hidden bg-black"
+                                    style={{ width: w, height: laneH }}
+                                >
+                                    {file ? (
+                                        <div
+                                            ref={isCurrent ? curMediaRef : undefined}
+                                            className="absolute inset-x-0 overflow-hidden"
+                                            style={{
+                                                top,
+                                                height: h,
+                                                filter: isCurrent ? "none" : "brightness(0.85)",
+                                                transition: "filter 200ms ease-out",
+                                            }}
+                                        >
+                                            <MediaSpot
+                                                file={file}
+                                                className="absolute inset-0"
+                                                arriveMs={liftFade && isCurrent ? INSPECT_OUT_MS : 0}
+                                                player={{
+                                                    disabled: !active,
+                                                    muted: !(isCurrent && active),
+                                                    focused: isCurrent && active,
+                                                    clickToPauseEnabled: false,
+                                                    keyboardEnabled: false,
+                                                    rotation: file.rotation,
+                                                    onAspect: (a) => onShape(file.id, a),
+                                                }}
+                                            />
+                                            <Over current={isCurrent} over={curMediaRef} fade={liftFade}>
+                                                <TileMarks file={file} mark={round.marks[file.id]} />
+                                            </Over>
+                                        </div>
+                                    ) : (
+                                        <EndCard
+                                            summary={summary}
+                                            total={n}
+                                            onReview={openReview}
+                                        />
+                                    )}
+                                </div>
+                            );
+                        })}
+                    </div>
+                </div>
+
+                {review && (
+                    <MediaScope name="cull-review">
+                        <CullReview
+                            files={round.files.filter((f) => review.includes(f.id))}
+                            round={round}
+                            rootPath={rootPath}
+                            deleting={deleting}
+                            onToggle={(id) => update((r) => cullReviewToggle(r, id))}
+                            onDelete={() => void deleteGoing()}
+                            onClose={() => setReview(null)}
+                        />
+                    </MediaScope>
+                )}
+                {confirmExit && (
+                    <ConfirmDialog
+                        title="Leave this cull?"
+                        message={`${plural(summary.delete, "file")} marked to delete will stay. Nothing is deleted.`}
+                        confirmText="Leave"
+                        danger={false}
+                        onConfirm={() => {
+                            setConfirmExit(false);
+                            onExit();
+                        }}
+                        onCancel={() => setConfirmExit(false)}
+                    />
+                )}
+
+                <div
+                    className="absolute inset-x-0 bottom-0 flex flex-col justify-end border-t border-neutral-800 bg-neutral-950"
+                    style={{ height: STRIP_PX }}
+                >
+                    <div className="flex items-center gap-3 px-3 pb-1 text-[11px] text-neutral-500">
+                        <button
+                            className="shrink-0 cursor-pointer rounded px-1.5 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
+                            title="Leave this cull (nothing is deleted)"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={exit}
+                        >
+                            Exit
+                        </button>
+                        <span className="text-neutral-300">Cull</span>
+                        {!ended && (
+                            <span className="tabular-nums text-neutral-300">
+                                {round.pos + 1} / {n}
+                            </span>
+                        )}
+                        <span className="tabular-nums">
+                            {summary.delete} to delete · {summary.keep} kept · {summary.compare} to Compare
+                        </span>
+                        <span className="ml-auto truncate">
+                            {ended
+                                ? "Q back · Space review & delete"
+                                : "Q back · E next (deletes the one left, unless kept) · Space keep · S keep + Compare · G file view"}
+                        </span>
+                    </div>
+                    <div className="h-[3px] bg-neutral-800">
+                        <div
+                            className="h-full bg-neutral-400 transition-[width] duration-200"
+                            style={{ width: `${n > 0 ? (done / n) * 100 : 100}%` }}
+                        />
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}
+
+/** The current tile's marks sit above a player flying past (file view). */
+function Over({
+    current,
+    over,
+    fade,
+    children,
+}: {
+    current: boolean;
+    over: React.RefObject<HTMLDivElement>;
+    fade: { opacity: number; ms: number } | null;
+    children: React.ReactNode;
+}): JSX.Element {
+    return current ? (
+        <Liftable over={over} fade={fade}>
+            {children}
+        </Liftable>
+    ) : (
+        <>{children}</>
+    );
+}
+
+/** The file's collection (top right), and, marked to delete, the red bars
+ *  of a tag pass's no with a delete badge. */
+function TileMarks({ file, mark }: { file: DbFile; mark: CullMark | undefined }): JSX.Element {
+    const i = file.path.indexOf("/");
+    const collection = i > 0 ? file.path.slice(0, i) : null;
+    return (
+        <>
+            {collection && (
+                <div className="pointer-events-none absolute right-2 top-2 z-[2]">
+                    <CollectionChip path={collection} />
+                </div>
+            )}
+            {mark === "delete" && (
+                <>
+                    <div className="pointer-events-none absolute inset-x-0 top-0 h-[3px] bg-red-500" />
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-red-500" />
+                    <span className="pointer-events-none absolute left-2 top-2 flex items-center gap-1 rounded-full bg-black/75 px-2 py-0.5 text-[11px] font-medium text-red-300">
+                        <TrashIcon className="h-3 w-3" /> delete
+                    </span>
+                </>
+            )}
+            {mark === "compare" && (
+                <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-black/75 px-2 py-0.5 text-[11px] font-medium text-neutral-200">
+                    to Compare
+                </span>
+            )}
+        </>
+    );
+}
+
+function EndCard({
+    summary,
+    total,
+    onReview,
+}: {
+    summary: { delete: number; keep: number; compare: number };
+    total: number;
+    onReview: () => void;
+}): JSX.Element {
+    return (
+        <div className="flex h-full w-full flex-col items-center justify-center gap-4 bg-neutral-900 p-6 text-center">
+            <span className="text-2xl font-semibold text-neutral-100">Cull done</span>
+            <span className="text-base tabular-nums text-neutral-300">
+                {plural(total, "file")} · {summary.delete} to delete · {summary.keep} kept · {summary.compare} to Compare
+            </span>
+            {summary.delete > 0 ? (
+                <button
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={onReview}
+                    className="rounded bg-neutral-200 px-5 py-2 font-medium text-neutral-900 hover:bg-white"
+                >
+                    Review & delete
+                </button>
+            ) : (
+                <span className="text-sm text-neutral-500">Nothing to delete.</span>
+            )}
+        </div>
+    );
+}
+
+/**
+ * The files going, before they go: whole thumbnails with hover zoom. A click
+ * keeps one (its red frame goes; again, and it's going again). Delete on the
+ * left: one undo step. Esc goes back to the round.
+ */
+function CullReview({
+    files,
+    round,
+    rootPath,
+    deleting,
+    onToggle,
+    onDelete,
+    onClose,
+}: {
+    files: DbFile[];
+    round: CullRound;
+    rootPath: string;
+    deleting: boolean;
+    onToggle: (fileId: number) => void;
+    onDelete: () => void;
+    onClose: () => void;
+}): JSX.Element {
+    const going = files.filter((f) => round.marks[f.id] === "delete").length;
+    const actions = useRef({ onClose });
+    actions.current = { onClose };
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent) => {
+            if (e.metaKey || e.ctrlKey || e.altKey) return;
+            if (e.code === "Escape") {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                actions.current.onClose();
+            }
+        };
+        window.addEventListener("keydown", onKey, true);
+        return () => window.removeEventListener("keydown", onKey, true);
+    }, []);
+    return (
+        <div
+            data-modal="cull-review"
+            className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 p-6"
+            onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+        >
+            <div className="flex max-h-full w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-red-900 bg-neutral-900 shadow-2xl">
+                <div className="flex items-center gap-2 px-4 py-3 text-sm text-neutral-200">
+                    Delete these files?
+                    <span className="ml-auto text-xs text-neutral-400">Click a file to keep it</span>
+                </div>
+                <div className="min-h-0 flex-1 overflow-y-auto px-4">
+                    <div className="flex flex-wrap items-start gap-1">
+                        {files.map((f) => (
+                            <div
+                                key={f.id}
+                                className={`cursor-pointer ${round.marks[f.id] === "delete" ? "" : "opacity-60"}`}
+                                onClick={() => onToggle(f.id)}
+                                title={round.marks[f.id] === "delete" ? "Keep this one" : "Delete this one after all"}
+                            >
+                                <PeekThumb
+                                    file={f}
+                                    rootPath={rootPath}
+                                    losing={round.marks[f.id] === "delete"}
+                                    previewOff={false}
+                                />
+                            </div>
+                        ))}
+                    </div>
+                </div>
+                <div className="flex items-center gap-3 px-4 py-3">
+                    <button
+                        onClick={onDelete}
+                        disabled={going === 0 || deleting}
+                        className="rounded bg-red-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-red-500 disabled:opacity-40"
+                    >
+                        {deleting ? "Deleting…" : `Delete ${plural(going, "file")}`}
+                    </button>
+                    <button onClick={onClose} className="text-sm text-neutral-400 hover:text-neutral-100">
+                        Back
+                    </button>
+                    <span className="ml-auto text-[11px] text-neutral-500">Esc back · ⌘Z undoes the delete</span>
+                </div>
+            </div>
+        </div>
+    );
+}

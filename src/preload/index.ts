@@ -357,6 +357,8 @@ const api = {
     getRelatedTags: (tagId: number): Promise<{ id: number; n: number }[]> =>
         ipcRenderer.invoke("get-related-tags", tagId),
 
+    getCullFiles: (folderPrefixes: string[] | null, filter: unknown) =>
+        ipcRenderer.invoke("get-cull-files", folderPrefixes, filter),
     getPassFiles: (
         folderPrefixes: string[] | null,
         filter: FilterNode | null,

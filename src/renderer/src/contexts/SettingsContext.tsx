@@ -44,6 +44,9 @@ interface Settings {
      *  no, pass no); off, it shows everything. */
     sweepSkipAnswered: boolean;
     toggleSweepSkipAnswered: () => void;
+    /** Pass's cull round: how many of the scope's lowest-ranked files. */
+    cullSize: TierSize;
+    setCullSize: (size: TierSize) => void;
     /** Pass: how fast holding 4 plays the current video (2–10×). */
     passFfFactor: number;
     /** Compare: how long a pick is shown before the next pair: on (800 ms)
@@ -144,6 +147,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
             toggleSweepAllAudio: toggle("sweepAllAudio"),
             toggleSweepSkipAnswered: toggle("sweepSkipAnswered"),
             setPassFfFactor: set("passFfFactor"),
+            setCullSize: set("cullSize"),
             toggleCompareTransition: () =>
                 setValues((v) => ({ ...v, compareTransition: v.compareTransition > 0 ? 0 : 800 })),
             toggleCompareInfo: toggle("compareInfo"),

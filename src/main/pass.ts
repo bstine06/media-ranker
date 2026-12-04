@@ -279,3 +279,16 @@ export function findPassPartner(
     }
     return null;
 }
+
+/** A cull round's candidates: the scope's ranked files, lowest score first
+ *  (files never compared have no rank and aren't in it). The round takes as
+ *  many from the start as its size asks. */
+export function getCullFiles(folderPrefixes: string[] | null, filter: FilterNode | null): DbFile[] {
+    const scope = scopeSql(folderPrefixes, filter);
+    return getDb()
+        .prepare(
+            `SELECT f.* FROM files f WHERE ${scope.sql} AND f.comparison_count > 0
+             ORDER BY f.elo_score ASC, f.id ASC`,
+        )
+        .all(...scope.params) as DbFile[];
+}

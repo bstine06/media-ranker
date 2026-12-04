@@ -24,6 +24,7 @@ describe("saved settings", () => {
             sweepAllAudio: false,
             sweepSkipAnswered: true,
             passFfFactor: 2,
+            cullSize: { unit: "percent", value: 10 },
             compareTransition: 800,
             compareInfo: true,
             compareCount: 2,

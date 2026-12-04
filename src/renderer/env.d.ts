@@ -124,6 +124,9 @@ declare global {
             removeTag: (fileId: number, tag: string) => Promise<DbTag[]>;
             /** Tags often on the same files as this one, best first. */
             getRelatedTags: (tagId: number) => Promise<{ id: number; n: number }[]>;
+            /** A cull round's candidates: the scope's ranked files, lowest
+             *  score first (never-compared files left out). */
+            getCullFiles: (folderPrefixes: string[] | null, filter: FilterNode | null) => Promise<DbFile[]>;
             /** Sweep pass: the files a pass goes through for a tag
              *  (unordered). needs-firm leaves out yes, hard no, pass no; recheck
              *  leaves out what a rule decides. */

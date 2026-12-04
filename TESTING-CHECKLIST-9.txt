@@ -725,3 +725,32 @@ Rotate / crop / Bake
 [ ] Bake a turn or crop: the still and the clip are both rewritten (open
     the .MOV in QuickTime: turned/cropped); the .AAE is gone; ⌘Z restores
     all three originals
+
+── 40. CULL ROUND (Pass) ────────────────────────────────────────────────
+Lobby
+[ ] Pass lobby has a Cull section under the suggested cards: a short
+    explanation, "Worst [10] [%|files]", "24 of 240 ranked files here",
+    Start cull
+[ ] Check one collection in the sidebar: the count follows it
+[ ] Never-compared files aren't counted ("ranked")
+[ ] Switching % ↔ files keeps the same number of files
+[ ] The size is kept after restarting the app
+[ ] A scope with no ranked files: "No ranked files here yet"
+Round
+[ ] Starts on the scope's lowest-ranked file; E goes to the next-worst
+[ ] The file left behind gets red bars top and bottom + "🗑 delete"
+[ ] Space on a file: no bars (kept); Space again: undecided
+[ ] Q back onto a deleted one, Space: kept; Space again: delete again
+[ ] S: stamp, "to Compare" badge, file shows up first in Compare's queue
+[ ] Strip: Exit · Cull · n / N · counts · key hints
+[ ] G opens the file view and comes back; R rotates; F full screen
+[ ] Leave Pass for another view and come back: the round is still there
+[ ] Exit with files marked: "Leave this cull?" Nothing deleted
+End
+[ ] After the last file: "Cull done" card with counts, Review & delete
+[ ] Space on the end card (or the button) opens the review
+[ ] Review: whole thumbnails with red frames, hover zoom works
+[ ] Click one: frame goes, dimmed, count on Delete drops; click again: back
+[ ] Esc / Back: returns to the end card, choices kept
+[ ] Delete N files: they go, back to the lobby; ⌘Z brings ALL back
+[ ] Nothing marked to delete: "Nothing to delete", no button

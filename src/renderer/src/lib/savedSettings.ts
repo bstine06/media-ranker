@@ -50,6 +50,8 @@ export function readSettings(saved: Record<string, unknown>) {
         sweepAllAudio: savedBool("sweepAllAudio", false),
         sweepSkipAnswered: savedBool("sweepSkipAnswered", true),
         passFfFactor: savedNum("passFfFactor", 2, 2, 10),
+        // Pass's cull round: how many of the lowest-ranked files it takes.
+        cullSize: savedTier("cullSize", { unit: "percent", value: 10 }),
         // (Any time saved by the slider it used to be counts as on.)
         compareTransition: savedNum("compareTransition", 800, 0, 1000) > 0 ? 800 : 0,
         compareInfo: savedBool("compareInfo", true),

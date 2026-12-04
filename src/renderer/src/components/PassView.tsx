@@ -7,6 +7,8 @@ import { usePin } from "@renderer/contexts/PinContext";
 import { useLaneFullscreen } from "./lane";
 import PassLobby from "./PassLobby";
 import PassRun from "./PassRun";
+import CullRun from "./CullRun";
+import type { CullRound } from "@renderer/lib/cull";
 import SingleFileView from "./SingleFileView";
 import { INSPECT_MS, INSPECT_OUT_MS } from "@renderer/lib/inspect";
 
@@ -40,6 +42,11 @@ export default function PassView({
         (file: DbFile) => setInspect((i) => i ?? { file, closing: false, shown: false }),
         [],
     );
+
+    // A cull round (see lib/cull): kept while away from the view, dropped on
+    // Exit or once its files are deleted. Another library: gone.
+    const [cull, setCull] = useState<CullRound | null>(null);
+    useEffect(() => setCull(null), [rootPath]);
 
     // The same over a pass's look at a collection (N): that one closes it.
     const [peekFile, setPeekFile] = useState<{ close: () => void } | null>(null);
@@ -76,7 +83,7 @@ export default function PassView({
     // with the dim (see Liftable).
     const liftFade = inspect ? { opacity: dimmed ? 0 : 1, ms: fadeMs } : null;
     useLaneFullscreen({
-        active: active && !!run && runActive,
+        active: active && ((!!run && runActive) || !!cull),
         immersive,
         setImmersive,
         pickingRef,
@@ -91,10 +98,26 @@ export default function PassView({
     useEffect(() => {
         if (active && going) setOpenedFor(rootPath);
     }, [active, going, rootPath]);
-    const running = going && (active || openedFor === rootPath);
+    const running = going && (active || openedFor === rootPath) && !cull;
     return (
         <div className="relative flex flex-1 flex-col overflow-hidden bg-neutral-950">
-            {!running && !inspect && <PassLobby active={active} />}
+            {!running && !cull && !inspect && <PassLobby active={active} onStartCull={setCull} />}
+            {cull && rootPath && (
+                <div
+                    className="flex flex-1 flex-col overflow-hidden"
+                    style={{ opacity: dimmed ? 0.06 : 1, transition: `opacity ${fadeMs}ms ease-out` }}
+                >
+                    <CullRun
+                        round={cull}
+                        setRound={setCull}
+                        active={active && !inspecting}
+                        rootPath={rootPath}
+                        onInspect={openInspected}
+                        onExit={() => setCull(null)}
+                        liftFade={liftFade}
+                    />
+                </div>
+            )}
             {/* Stays on screen under the file view (dimmed), so G comes back
                 to the same file and its player can fly there and back. */}
             {running && rootPath && (

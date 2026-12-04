@@ -7,6 +7,7 @@ import {
     clearPassNo,
     clearPassRun,
     findPassPartner,
+    getCullFiles,
     getFirmNoes,
     getPassCounts,
     getPassFiles,
@@ -32,6 +33,9 @@ export function registerPassHandlers(): void {
         "get-pass-files",
         (_event, folderPrefixes: string[] | null, filter: unknown, slot: PassSlot, which: unknown) =>
             getPassFiles(folderPrefixes, validateFilter(filter), passSlot(slot), passWhich(which)),
+    );
+    ipcMain.handle("get-cull-files", (_event, folderPrefixes: string[] | null, filter: unknown) =>
+        getCullFiles(folderPrefixes, validateFilter(filter)),
     );
     ipcMain.handle(
         "get-pass-counts",
