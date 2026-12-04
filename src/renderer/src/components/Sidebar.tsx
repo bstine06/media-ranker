@@ -784,15 +784,17 @@ function TierSizeRow({
         );
     };
     return (
-        <div className="flex items-center justify-between gap-3 py-2">
-            <p className="text-xs text-neutral-400">{label}</p>
-            <div className="flex items-center gap-2 text-[11px]">
-                {box("percent", percent == null ? "" : fmtPercent(percent), "%")}
-                {box("files", files == null ? "" : String(files), "files")}
-                <span className="w-28 text-right text-neutral-500">
-                    Kept as {size.unit === "percent" ? "%" : "file count"}
-                </span>
+        <div className="py-2">
+            <div className="flex items-center justify-between gap-3">
+                <p className="text-xs text-neutral-400">{label}</p>
+                <div className="flex items-center gap-2 text-[11px]">
+                    {box("percent", percent == null ? "" : fmtPercent(percent), "%")}
+                    {box("files", files == null ? "" : String(files), "files")}
+                </div>
             </div>
+            <p className="mt-1 text-right text-[10px] text-neutral-500">
+                Kept as {size.unit === "percent" ? "%" : "file count"}
+            </p>
         </div>
     );
 }

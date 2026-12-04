@@ -154,17 +154,23 @@ export function MediaPlayer({
         setLiveShowing(false);
         setLiveRun((n) => n + 1);
     }, []);
+    // Another file in this player: nothing of the last one's clip carries over.
+    // Only on a real change: on mount (and strict mode's replay) it would
+    // cancel the play on open. Before the play effect, so stepping to
+    // another Live Photo resets, then plays.
+    const lastFileId = useRef(file.id);
+    useEffect(() => {
+        if (lastFileId.current === file.id) return;
+        lastFileId.current = file.id;
+        setLiveRun(0);
+        setLiveShowing(false);
+    }, [file.id]);
     const lastLivePlay = useRef<string | number | null | undefined>(undefined);
     useEffect(() => {
         if (livePlay === lastLivePlay.current) return;
         lastLivePlay.current = livePlay;
         if (livePlay && clipUrl) playLive();
     }, [livePlay, clipUrl, playLive]);
-    // Another file in this player: nothing of the last one's clip carries over.
-    useEffect(() => {
-        setLiveRun(0);
-        setLiveShowing(false);
-    }, [file.id]);
     const liveEnded = () => {
         setLiveShowing(false);
         // Gone once faded (the fade is 250 ms).
@@ -960,7 +966,8 @@ export function MediaPlayer({
             {clipUrl && liveTag && (
                 // Hovering it plays the clip again.
                 <div
-                    className="absolute right-2 top-2 z-[4] rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium tracking-wider text-white/90"
+                    // Bottom left: the top corners hold card pills and the file view's count.
+                    className="absolute bottom-2 left-2 z-[4] rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium tracking-wider text-white/90"
                     title="Live Photo (hover or L to play)"
                     onMouseEnter={playLive}
                 >

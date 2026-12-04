@@ -1237,7 +1237,7 @@ export default function CompareView({
                     </button>
                 </div>
                 <span className="ml-auto truncate">
-                    Q / E move · Space pick · S heart
+                    Q / E move · Space pick · S mark
                     · K pin · G file view · R rotate · X audio · H hide info · F full screen
                 </span>
             </div>

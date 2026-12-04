@@ -7,7 +7,9 @@ import { app } from "electron";
 import { prepareDataDir } from "./dataDir";
 
 app.setName("Sift");
-try {
+// An explicit --user-data-dir (a test run with its own data) wins: nothing
+// of the real folder is used or moved.
+if (!app.commandLine.hasSwitch("user-data-dir")) try {
     const { dir, movedFrom } = prepareDataDir(app.getPath("appData"));
     if (movedFrom) console.log(`Moved the app's data from ${movedFrom} to ${dir}`);
     app.setPath("userData", dir);
