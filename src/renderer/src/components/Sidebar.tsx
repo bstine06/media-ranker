@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { useHistoryVersion } from "@renderer/hooks/useHistoryVersion";
 import { createPortal } from "react-dom";
 import type { DbFile, DbTag, FolderNode, TierSize, View } from "../shared/types/types";
+import { fmtPercent, tierView, typedTier } from "@renderer/lib/tierSize";
 import NavItem from "./NavItem";
 import { useExports } from "@renderer/contexts/ExportsContext";
 import { SweepIcon } from "./icons/SweepIcon";
@@ -750,25 +751,16 @@ function TierSizeRow({
     librarySize: number | null;
     onChange: (size: TierSize) => void;
 }): JSX.Element {
-    const n = librarySize;
-    const half = n == null ? null : Math.floor(n / 2);
-    const files =
-        size.unit === "files" ? size.value : n == null ? null : Math.min(half!, Math.round((n * size.value) / 100));
-    const percent = size.unit === "percent" ? size.value : n ? (Math.min(size.value, half!) / n) * 100 : null;
-    const fmtPercent = (p: number) => String(Math.round(p * 10) / 10);
+    const half = librarySize == null ? null : Math.floor(librarySize / 2);
+    const { percent, files } = tierView(size, librarySize);
     // What's being typed, until the box loses focus (so "1." or "" can be on
     // the way to a number).
     const [draft, setDraft] = useState<{ unit: TierSize["unit"]; text: string } | null>(null);
 
     const type = (unit: TierSize["unit"], text: string) => {
         setDraft({ unit, text });
-        const v = Number(text);
-        if (text.trim() === "" || !Number.isFinite(v)) return;
-        if (unit === "percent" && v > 0) onChange({ unit, value: Math.min(50, v) });
-        if (unit === "files" && v >= 1) {
-            const whole = Math.round(v);
-            onChange({ unit, value: half != null && half >= 1 ? Math.min(half, whole) : whole });
-        }
+        const next = typedTier(unit, text, librarySize);
+        if (next) onChange(next);
     };
     const box = (unit: TierSize["unit"], shown: string, suffix: string) => {
         const kept = size.unit === unit;
