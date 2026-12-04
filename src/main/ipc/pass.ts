@@ -5,8 +5,11 @@ import {
     type PassSlot,
     type PassWhich,
     clearPassNo,
+    clearCullRound,
     clearPassRun,
     findPassPartner,
+    loadCullRound,
+    saveCullRound,
     getCullFiles,
     getFirmNoes,
     getPassCounts,
@@ -73,4 +76,7 @@ export function registerPassHandlers(): void {
     ipcMain.handle("load-pass-run", () => loadPassRun());
     ipcMain.handle("save-pass-run", (_event, state: string) => savePassRun(state));
     ipcMain.handle("clear-pass-run", () => clearPassRun());
+    ipcMain.handle("load-cull-round", () => loadCullRound());
+    ipcMain.handle("save-cull-round", (_event, state: string) => saveCullRound(state));
+    ipcMain.handle("clear-cull-round", () => clearCullRound());
 }

@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { DbFile } from "@renderer/shared/types/types";
 import {
     atEnd,
+    type CullRound,
+    cullFromSaved,
+    cullToSaved,
+    savedCullIds,
     cullBack,
     cullCompare,
     cullCount,
@@ -83,5 +87,36 @@ describe("review and changes elsewhere", () => {
         r = cullDrop(r, new Set([1]));
         expect(r.files[r.pos].id).toBe(3);
         expect(r.files.map((f) => f.id)).toEqual([2, 3, 4]);
+    });
+});
+
+describe("saving a round", () => {
+    const file = (id: number) => ({ id }) as DbFile;
+    const round = (): CullRound => ({
+        files: [1, 2, 3, 4, 5].map(file),
+        pos: 3,
+        marks: { 1: "delete", 2: "keep", 3: "compare" },
+    });
+
+    it("comes back as it was", () => {
+        const json = cullToSaved(round());
+        expect(savedCullIds(json)).toEqual([1, 2, 3, 4, 5]);
+        const back = cullFromSaved(json, [5, 3, 1, 2, 4].map(file))!;
+        expect(back.files.map((f) => f.id)).toEqual([1, 2, 3, 4, 5]);
+        expect(back.pos).toBe(3);
+        expect(back.marks).toEqual({ 1: "delete", 2: "keep", 3: "compare" });
+    });
+
+    it("files gone since drop out, and the place moves with them", () => {
+        const back = cullFromSaved(cullToSaved(round()), [2, 3, 5].map(file))!;
+        expect(back.files.map((f) => f.id)).toEqual([2, 3, 5]);
+        expect(back.pos).toBe(2);
+        expect(back.marks).toEqual({ 2: "keep", 3: "compare" });
+    });
+
+    it("nothing left, or unreadable: no round", () => {
+        expect(cullFromSaved(cullToSaved(round()), [])).toBeNull();
+        expect(cullFromSaved("not json", [file(1)])).toBeNull();
+        expect(savedCullIds("{}")).toEqual([]);
     });
 });

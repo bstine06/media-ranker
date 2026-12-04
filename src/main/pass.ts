@@ -240,6 +240,25 @@ export function clearPassRun(): void {
     getDb().prepare(`DELETE FROM pass_run WHERE id = 1`).run();
 }
 
+/** The cull round under way (lib/cull: cullToSaved), if any. */
+export function loadCullRound(): string | null {
+    const row = getDb().prepare(`SELECT state FROM cull_round WHERE id = 1`).get() as { state: string } | undefined;
+    return row?.state ?? null;
+}
+
+export function saveCullRound(state: string): void {
+    getDb()
+        .prepare(
+            `INSERT INTO cull_round (id, state) VALUES (1, ?)
+             ON CONFLICT (id) DO UPDATE SET state = excluded.state, updated_at = datetime('now')`,
+        )
+        .run(state);
+}
+
+export function clearCullRound(): void {
+    getDb().prepare(`DELETE FROM cull_round WHERE id = 1`).run();
+}
+
 /** A second tag worth answering along with this one (the setup's partner
  *  suggestion): the first of `candidates` (best first) not linked to it
  *  whose unanswered files in the scope are at least half ones this tag

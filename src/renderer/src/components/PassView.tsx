@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { DbFile, View } from "@renderer/shared/types/types";
 import { useFolders } from "@renderer/contexts/FolderContext";
 import { isRunning, usePass } from "@renderer/contexts/PassContext";
@@ -8,7 +8,7 @@ import { useLaneFullscreen } from "./lane";
 import PassLobby from "./PassLobby";
 import PassRun from "./PassRun";
 import CullRun from "./CullRun";
-import type { CullRound } from "@renderer/lib/cull";
+import { type CullRound, cullFromSaved, cullToSaved, savedCullIds } from "@renderer/lib/cull";
 import SingleFileView from "./SingleFileView";
 import { INSPECT_MS, INSPECT_OUT_MS } from "@renderer/lib/inspect";
 
@@ -43,10 +43,39 @@ export default function PassView({
         [],
     );
 
-    // A cull round (see lib/cull): kept while away from the view, dropped on
-    // Exit or once its files are deleted. Another library: gone.
+    // A cull round (see lib/cull): kept while away from the view and across
+    // restarts (saved in the library), dropped on Exit or once its files
+    // are deleted.
     const [cull, setCull] = useState<CullRound | null>(null);
-    useEffect(() => setCull(null), [rootPath]);
+    // The library whose saved round has been read: only then is it saved.
+    const cullLoadedFor = useRef<string | null>(null);
+    useEffect(() => {
+        setCull(null);
+        cullLoadedFor.current = null;
+        if (!rootPath) return;
+        let gone = false;
+        (async () => {
+            const json = await window.api.loadCullRound();
+            const ids = json ? savedCullIds(json) : [];
+            const round = json && ids.length > 0 ? cullFromSaved(json, await window.api.getFilesByIds(ids)) : null;
+            if (gone) return;
+            if (json && !round) window.api.clearCullRound().catch(() => {});
+            if (round) setCull(round);
+            cullLoadedFor.current = rootPath;
+        })().catch((err) => console.error("Couldn't read the saved cull round:", err));
+        return () => {
+            gone = true;
+        };
+    }, [rootPath]);
+    useEffect(() => {
+        if (!rootPath || cullLoadedFor.current !== rootPath) return;
+        const t = setTimeout(() => {
+            if (cull) window.api.saveCullRound(cullToSaved(cull)).catch(() => {});
+            else window.api.clearCullRound().catch(() => {});
+        }, 250);
+        return () => clearTimeout(t);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [cull]);
 
     // The same over a pass's look at a collection (N): that one closes it.
     const [peekFile, setPeekFile] = useState<{ close: () => void } | null>(null);

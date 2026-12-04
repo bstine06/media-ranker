@@ -726,4 +726,14 @@ function runMigrations(db: Database.Database): void {
     if (!folderCols.has("keep_subfolders")) {
         db.exec(`ALTER TABLE folders ADD COLUMN keep_subfolders INTEGER NOT NULL DEFAULT 0`);
     }
+
+    // Migration 17: a cull round under way (one, like pass_run: a bookmark,
+    // not undo-tracked), so it outlasts a restart.
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS cull_round (
+            id         INTEGER PRIMARY KEY CHECK (id = 1),
+            state      TEXT    NOT NULL,
+            updated_at TEXT    NOT NULL DEFAULT (datetime('now'))
+        );
+    `);
 }

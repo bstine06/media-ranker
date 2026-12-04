@@ -178,6 +178,9 @@ declare global {
             getFilesByIds: (fileIds: number[]) => Promise<DbFile[]>;
             /** The one unfinished Sweep pass, saved as JSON. */
             loadPassRun: () => Promise<string | null>;
+            loadCullRound: () => Promise<string | null>;
+            saveCullRound: (state: string) => Promise<void>;
+            clearCullRound: () => Promise<void>;
             savePassRun: (state: string) => Promise<void>;
             clearPassRun: () => Promise<void>;
             /** What per-tag coverage is worked out from (threshold applied

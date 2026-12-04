@@ -403,6 +403,9 @@ const api = {
     loadPassRun: (): Promise<string | null> => ipcRenderer.invoke("load-pass-run"),
     savePassRun: (state: string): Promise<void> => ipcRenderer.invoke("save-pass-run", state),
     clearPassRun: (): Promise<void> => ipcRenderer.invoke("clear-pass-run"),
+    loadCullRound: (): Promise<string | null> => ipcRenderer.invoke("load-cull-round"),
+    saveCullRound: (state: string): Promise<void> => ipcRenderer.invoke("save-cull-round", state),
+    clearCullRound: (): Promise<void> => ipcRenderer.invoke("clear-cull-round"),
 
     getTagCoverage: (folderPrefixes: string[] | null = null, filter: FilterNode | null = null) =>
         ipcRenderer.invoke("get-tag-coverage", folderPrefixes, filter),

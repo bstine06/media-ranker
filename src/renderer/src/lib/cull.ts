@@ -4,7 +4,8 @@ import type { DbFile, TierSize } from "@renderer/shared/types/types";
 // Stepping past a file (E) marks it for deletion; Space keeps it; S keeps it
 // and puts it in Compare's queue. Nothing is deleted during the round: at
 // the end, Review & delete shows what's going, and one confirm deletes it
-// (one undo step). Marks live only as long as the round.
+// (one undo step). Marks live only as long as the round (which is saved,
+// so it outlasts a restart: cullToSaved / cullFromSaved).
 
 /** What becomes of a file at the end. */
 export type CullMark = "delete" | "keep" | "compare";
@@ -89,4 +90,51 @@ export function cullDrop(r: CullRound, ids: Set<number>): CullRound {
     if (!r.files.some((f) => ids.has(f.id))) return r;
     const before = r.files.slice(0, r.pos).filter((f) => ids.has(f.id)).length;
     return { ...r, files: r.files.filter((f) => !ids.has(f.id)), pos: r.pos - before };
+}
+
+/** The round as saved: file ids, the place, the marks. */
+export interface SavedCull {
+    v: 1;
+    fileIds: number[];
+    pos: number;
+    marks: Record<number, CullMark>;
+}
+
+export const cullToSaved = (r: CullRound): string =>
+    JSON.stringify({ v: 1, fileIds: r.files.map((f) => f.id), pos: r.pos, marks: r.marks } satisfies SavedCull);
+
+/** The file ids a saved round needs (empty if it's unreadable). */
+export function savedCullIds(json: string): number[] {
+    try {
+        const raw = JSON.parse(json);
+        return raw?.v === 1 && Array.isArray(raw.fileIds) ? raw.fileIds.filter((x: unknown) => typeof x === "number") : [];
+    } catch {
+        return [];
+    }
+}
+
+/** A saved round back, with `found` (the files still in the library, any
+ *  order): the rest drop out and the place moves to match. Null if
+ *  unreadable or nothing's left. */
+export function cullFromSaved(json: string, found: DbFile[]): CullRound | null {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let raw: any;
+    try {
+        raw = JSON.parse(json);
+    } catch {
+        return null;
+    }
+    if (raw?.v !== 1 || !Array.isArray(raw.fileIds)) return null;
+    const byId = new Map(found.map((f) => [f.id, f]));
+    const ids: number[] = raw.fileIds;
+    const files = ids.map((id) => byId.get(id)).filter((f): f is DbFile => !!f);
+    if (files.length === 0) return null;
+    const pos = Math.max(0, Math.min(Number(raw.pos) || 0, ids.length));
+    const goneBefore = ids.slice(0, pos).filter((id) => !byId.has(id)).length;
+    const marks: Record<number, CullMark> = {};
+    for (const f of files) {
+        const m = raw.marks?.[f.id];
+        if (m === "delete" || m === "keep" || m === "compare") marks[f.id] = m;
+    }
+    return { files, pos: pos - goneBefore, marks };
 }
