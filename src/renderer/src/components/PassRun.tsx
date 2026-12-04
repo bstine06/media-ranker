@@ -653,6 +653,9 @@ export default function PassRun({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [historyVersion]);
 
+    // A Live Photo plays its clip each time it becomes the current file,
+    // and again with L (as in the file view).
+    const [liveAgain, setLiveAgain] = useState(0);
     // ── Keys ──
     const state = useRef({ current, tagId, tagged: !!onFile, upperTag, upperTagged: !!onFileUpper, currentKey });
     state.current = { current, tagId, tagged: !!onFile, upperTag, upperTagged: !!onFileUpper, currentKey };
@@ -778,6 +781,11 @@ export default function PassRun({
                     e.preventDefault();
                     if (!e.repeat && file) heartFile(file, boxRef.current);
                     break;
+                case KEYS.live:
+                    if (!file?.live_ext) return;
+                    e.preventDefault();
+                    if (!e.repeat) setLiveAgain((n) => n + 1);
+                    break;
             }
         };
         window.addEventListener("keydown", onKey);
@@ -785,6 +793,7 @@ export default function PassRun({
     }, [active, forward, back, replaceFile, onInspect, onCompare, pickingRef, loadNoes, toggleUpper, tag, openPeek, exitRun, togglePartner]);
 
     if (!run) return null;
+    const liveHint = current?.kind === "file" && current.file.live_ext ? " · L live" : "";
     const tr = run.tags[run.t];
     const total = tr.files.length;
     const done = run.pos === END ? total : Math.max(0, run.pos);
@@ -837,6 +846,7 @@ export default function PassRun({
                                         still={doubles.has(key)}
                                         onShape={onShape}
                                         returning={!!liftFade}
+                                        liveAgain={liveAgain}
                                     />
                                     {it.kind === "file" && collectionOf(it.file) && (
                                         <CollectionPill
@@ -984,8 +994,8 @@ export default function PassRun({
                         )}
                         <span className="ml-auto truncate">
                             {paired
-                                ? "Q back · Space / V yes · W skip · E no (each missing) · collection: N no, Y yes (lower tag) · ⇧N no, ⇧Y yes (upper tag) · hold 4 fast"
-                                : "Q back · Space yes · W skip · E no · N no / Y yes for collection · hold 4 fast"}
+                                ? "Q back · Space / V yes · W skip · E no (each missing) · collection: N no, Y yes (lower tag) · ⇧N no, ⇧Y yes (upper tag) · hold 4 fast" + liveHint
+                                : "Q back · Space yes · W skip · E no · N no / Y yes for collection · hold 4 fast" + liveHint}
                         </span>
                     </div>
                     <div className="h-[3px] bg-neutral-800">
@@ -1041,6 +1051,7 @@ function PassTile({
     onShape,
     returning,
     controlsRef,
+    liveAgain,
 }: {
     item: PassItem;
     run: Run;
@@ -1054,6 +1065,8 @@ function PassTile({
     /** Its file's player is at a nearer spot: just its thumbnail here. */
     still: boolean;
     controlsRef?: React.MutableRefObject<MediaControls | null>;
+    /** Bumped by L: the current Live Photo's clip again. */
+    liveAgain: number;
 }): JSX.Element {
     if (item.kind === "file" && still) {
         return <ThumbnailImage contentHash={item.file.content_hash} className="h-full w-full" />;
@@ -1078,6 +1091,7 @@ function PassTile({
                     keyboardEnabled: false,
                     rotation: item.file.rotation,
                     onAspect: (aspect) => onShape(id, aspect),
+                    livePlay: item.file.live_ext && current && active ? `${id}:${liveAgain}` : null,
                 }}
             />
         );

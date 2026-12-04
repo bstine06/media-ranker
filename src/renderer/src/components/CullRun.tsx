@@ -209,6 +209,9 @@ export default function CullRun({
     useEffect(() => {
         arrivedAt.current = performance.now();
     }, [currentKey, active]);
+    // A Live Photo plays its clip each time it becomes the current file,
+    // and again with L.
+    const [liveAgain, setLiveAgain] = useState(0);
     const state = useRef({ current, ended });
     state.current = { current, ended };
     useEffect(() => {
@@ -248,6 +251,11 @@ export default function CullRun({
                 case "KeyG":
                     e.preventDefault();
                     if (!e.repeat && file) onInspect(file);
+                    break;
+                case KEYS.live:
+                    if (!file?.live_ext) return;
+                    e.preventDefault();
+                    if (!e.repeat) setLiveAgain((n) => n + 1);
                     break;
             }
         };
@@ -294,6 +302,10 @@ export default function CullRun({
                                                     keyboardEnabled: false,
                                                     rotation: file.rotation,
                                                     onAspect: (a) => onShape(file.id, a),
+                                                    livePlay:
+                                                        file.live_ext && isCurrent && active
+                                                            ? `${file.id}:${liveAgain}`
+                                                            : null,
                                                 }}
                                             />
                                             <Over current={isCurrent} over={curMediaRef} fade={liftFade}>
@@ -369,7 +381,7 @@ export default function CullRun({
                         <span className="ml-auto truncate">
                             {ended
                                 ? "Q back · Space review & delete"
-                                : "Q back · E next (deletes the one left, unless kept) · Space keep · S keep + Compare · G file view"}
+                                : `Q back · E next (deletes the one left, unless kept) · Space keep · S keep + Compare · G file view${current?.live_ext ? " · L live" : ""}`}
                         </span>
                     </div>
                     <div className="h-[3px] bg-neutral-800">

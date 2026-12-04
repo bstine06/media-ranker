@@ -1238,7 +1238,8 @@ export default function CompareView({
                 </div>
                 <span className="ml-auto truncate">
                     Q / E move · Space pick · S mark
-                    · K pin · G file view · R rotate · X audio · H hide info · F full screen
+                    · K pin · G file view · R rotate · X audio{pair?.[focus]?.live_ext ? " · L live" : ""} · H hide
+                    info · F full screen
                 </span>
             </div>
         </div>
