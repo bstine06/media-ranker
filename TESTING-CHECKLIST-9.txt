@@ -825,3 +825,17 @@ Pills without the Model
 [ ] Search box is enabled, placeholder says tags only; typing a tag's
     name suggests it, Space Space makes a pill, tagged files show
 [ ] Plain words do nothing (no error), Enter doesn't add to history
+
+44. Media layer redraws only what changed (98e3f58)
+[ ] Sweep, 1 lane and 2 lanes, cruising: smooth, no stutter as tiles
+    cross the pointer
+[ ] Sweep fast forward (held E) and varispeed: smooth
+[ ] Sweep scrubbing a video: follows the mouse without lag
+[ ] Click a tile while it moves: the stamp lands on the tile under the
+    mouse (the one you see)
+[ ] Sweep G: the tile's player flies into the file view and back, still
+    playing
+[ ] Compare: picks swap both sides together; G flight there and back
+[ ] Compare/Pass/Browse hover zoom, Live Photos (L), turning (R): as before
+[ ] Deleting a file on screen: its player fades where it is; ⌘Z brings
+    it back
