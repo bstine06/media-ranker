@@ -24,6 +24,7 @@ import { TagPill } from "./TagPill";
 import { PinIcon } from "./icons/PinIcon";
 import { useRotation } from "@renderer/hooks/useRotation";
 import { CollectionChip } from "./ScopeSummary";
+import { useLibraryRank } from "@renderer/contexts/RankContext";
 import { usePin } from "@renderer/contexts/PinContext";
 import { tapeStop } from "@renderer/lib/tapeStop";
 import { useLaneFullscreen } from "./lane";
@@ -64,6 +65,8 @@ const PLACED_MS = 1800;
 /** The stamp queue paused (the count in the strip): for this app session,
  *  across visits to Compare. */
 let queuePausedSession = false;
+/** ` : every card zoomed to fill (no black bars), for this app session. */
+let fillSession = false;
 
 interface UndoEntry {
     pair: DbFile[];
@@ -316,6 +319,12 @@ export default function CompareView({
     /** Stamped files the last pick placed, and their places (a new key
      *  replays the flash). */
     const [placed, setPlaced] = useState<{ key: number; ranks: number[] } | null>(null);
+    const [fill, setFill] = useState(fillSession);
+    const toggleFill = () =>
+        setFill((f) => {
+            fillSession = !f;
+            return !f;
+        });
     const placedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
     useEffect(() => () => {
         if (placedTimer.current) clearTimeout(placedTimer.current);
@@ -1012,6 +1021,11 @@ export default function CompareView({
                     if (e.repeat) return;
                     keys.submit();
                     break;
+                case "Backquote":
+                    // Every card zoomed to fill, or back to the whole picture.
+                    e.preventDefault();
+                    if (!e.repeat) toggleFill();
+                    break;
                 case "KeyH":
                     // The collections and labels on / off.
                     e.preventDefault();
@@ -1172,6 +1186,7 @@ export default function CompareView({
                             onUnpin={unpin}
                             hearted={queued.has(f.id)}
                             livePlay={liveTokens[f.id] ?? null}
+                            fill={fill}
                         />
                     </div>
                 ))}
@@ -1344,7 +1359,10 @@ function CompareCard({
     info,
     hearted,
     livePlay,
+    fill,
 }: {
+    /** Zoomed to fill the card (`). */
+    fill: boolean;
     /** Queued and still waiting to be placed: a small mark (H hides it). */
     hearted: boolean;
     /** A Live Photo's clip plays when this changes (see MediaPlayer). */
@@ -1393,6 +1411,7 @@ function CompareCard({
     // file view is up, in the lift box instead (above the player flying
     // past, see liftFade).
     const mediaRef = useRef<HTMLDivElement>(null);
+    const rank = useLibraryRank(file.id);
     const cardTop = (
         <CardTop
             side={side}
@@ -1401,6 +1420,7 @@ function CompareCard({
             pinned={pinned}
             onUnpin={onUnpin}
             hearted={hearted}
+            rank={rank}
         />
     );
 
@@ -1435,6 +1455,7 @@ function CompareCard({
                         livePlay,
                         // The LIVE tag hides with the rest (H).
                         liveTag: info,
+                        fill,
                     }}
                 />
                 <Liftable over={mediaRef} fade={liftFade}>
@@ -1456,8 +1477,12 @@ function CardTop({
     pinned,
     onUnpin,
     hearted,
+    rank,
 }: {
     hearted: boolean;
+    /** "#12" in the whole library, or null (never compared, or the
+     *  sidebar's library rank off). */
+    rank: string | null;
     side: "a" | "m" | "b";
     /** The file's collection ("" = Unsorted). */
     collection: string;
@@ -1488,6 +1513,11 @@ function CardTop({
                 {info && hearted && (
                     <span className="rounded-full bg-black/60 p-1" title="Queued: still to be placed">
                         <CompareMark className="h-3.5 w-3.5 text-pink-500" />
+                    </span>
+                )}
+                {info && rank && (
+                    <span className="rounded-full bg-black/60 px-2 py-0.5 text-xs tabular-nums text-neutral-200" title="Rank in the library">
+                        {rank}
                     </span>
                 )}
                 {info && <CollectionChip key={collection} path={collection} />}

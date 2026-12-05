@@ -11,7 +11,8 @@
 //   X audio     H hide (the tag pointer; Compare's info; Sweep's overlay)
 //   S heart: "place this one properly" (lib/heart; a click in Sweep too)
 // Space, Tab / Shift+Tab, T, ` and H belong to the tag pointer everywhere it is
-// (contexts/TagPointerContext). Compare has no pointer: there Space picks.
+// (contexts/TagPointerContext). Compare has no pointer: there Space picks,
+// and ` zooms every card to fill.
 
 /** Held or pressed: the physical key (KeyboardEvent.code). */
 export const KEYS = {

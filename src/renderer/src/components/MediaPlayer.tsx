@@ -102,6 +102,9 @@ interface MediaPlayerProps {
     /** A Live Photo's LIVE tag in the corner: hovering it plays the clip
      *  again. On by default; off when the view's overlays are hidden. */
     liveTag?: boolean;
+    /** Zoomed around the centre until the picture fills the box (no black
+     *  bars): Compare's ` toggle. */
+    fill?: boolean;
 }
 
 export function MediaPlayer({
@@ -131,10 +134,17 @@ export function MediaPlayer({
     marker,
     livePlay,
     liveTag = true,
+    fill = false,
 }: MediaPlayerProps): JSX.Element {
     const videoRef = useRef<HTMLVideoElement | null>(null);
     // The video's own shape (width / height), once known.
     const [videoAspect, setVideoAspect] = useState<number | null>(null);
+    // The media's own shape, whatever it is (for fill), and for which file.
+    const [shape, setShape] = useState<{ id: number; aspect: number } | null>(null);
+    const reportAspect = (aspect: number) => {
+        setShape((s) => (s?.id === file.id && s.aspect === aspect ? s : { id: file.id, aspect }));
+        onAspect?.(aspect);
+    };
     const imgRef = useRef<HTMLImageElement>(null);
 
     const isVideo = file.media_type === "video";
@@ -540,6 +550,15 @@ export function MediaPlayer({
         return { left: (box.width - width) / 2, width };
     })();
 
+    // Fill: the shown picture (contain-fit, turned, cropped) scaled up until
+    // its short side meets the box's edge.
+    const fillScale = (() => {
+        if (!fill || shape?.id !== file.id || box.width <= 0 || box.height <= 0) return 1;
+        const a = turnedAspect({ rotation, crop: cropRaw }, shape.aspect);
+        const b = box.width / box.height;
+        return Math.max(a / b, b / a);
+    })();
+
     const handleClick = useCallback(() => {
         if (disabled) return;
         onClick?.();
@@ -711,10 +730,16 @@ export function MediaPlayer({
             {/* The picture, on its own so the media layer can move it apart
                 from the controls strip (src/renderer/src/media). Same box as
                 the player. */}
+            <div data-picture className="absolute inset-0" style={{ containerType: "size" }}>
+            {/* The fill zoom, on a layer of its own: the media layer moves
+                data-picture itself in a flight. */}
             <div
-                data-picture
                 className="absolute inset-0"
-                style={{ containerType: "size" }}
+                style={{
+                    containerType: "size",
+                    transform: fillScale > 1.001 ? `scale(${fillScale})` : undefined,
+                    transition: "transform 200ms ease-out",
+                }}
                 // Cropped, the picture doesn't fill the box: a click beside
                 // it does what a click on it would.
                 onClick={
@@ -776,7 +801,7 @@ export function MediaPlayer({
                             if (d && isFinite(d)) setDuration(d);
                             if (v?.videoWidth && v.videoHeight) {
                                 setVideoAspect(v.videoWidth / v.videoHeight);
-                                onAspect?.(v.videoWidth / v.videoHeight);
+                                reportAspect(v.videoWidth / v.videoHeight);
                             }
                             // Pick up where the previous version was.
                             const resume = resumeRef.current;
@@ -854,7 +879,7 @@ export function MediaPlayer({
                                 alt=""
                                 onLoad={(e) => {
                                     const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
-                                    if (w && h && shapeFor.current !== fullUrl) onAspect?.(w / h);
+                                    if (w && h && shapeFor.current !== fullUrl) reportAspect(w / h);
                                     reportReady();
                                 }}
                                 className="h-full w-full object-contain"
@@ -873,7 +898,7 @@ export function MediaPlayer({
                         }}
                         onLoad={(e) => {
                             const img = e.currentTarget;
-                            if (img.naturalWidth && img.naturalHeight) onAspect?.(img.naturalWidth / img.naturalHeight);
+                            if (img.naturalWidth && img.naturalHeight) reportAspect(img.naturalWidth / img.naturalHeight);
                             shapeFor.current = fullUrl;
                             // Loaded isn't decoded: shown only once it can be
                             // drawn at once.
@@ -930,6 +955,7 @@ export function MediaPlayer({
                 </>
             )}
             </div>
+            </div>
 
             {covered && (
                 <div className="pointer-events-none absolute inset-0 z-[3] flex items-center justify-center bg-black">
@@ -943,7 +969,7 @@ export function MediaPlayer({
                             draggable={false}
                             onLoad={(e) => {
                                 const { naturalWidth: w, naturalHeight: h } = e.currentTarget;
-                                if (w && h) onAspect?.(w / h);
+                                if (w && h) reportAspect(w / h);
                             }}
                         />
                     )}

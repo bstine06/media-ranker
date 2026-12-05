@@ -933,3 +933,17 @@ File view, pointer put away (H over the picture)
 [ ] T or H over the picture brings the pointer back: the box goes
 [ ] File view from Pass (G): pointer on, no box
 [ ] Browse / Compare with the pointer put away: Tab brings it back as before
+
+50. Compare: ` fill zoom, rank bubble
+[ ] ` zooms every card to fill (no black bars), around the centre; ` again
+    back to the whole picture; a short ease, no jump
+[ ] Portrait in a wide card, landscape in a narrow one, 2 and 3 cards,
+    a turned (R) file, a cropped file, a video, a GIF, a Live Photo
+[ ] Zoomed: R turns and stays filled; the next pick's files come in filled
+[ ] Stays on leaving Compare and coming back; off after a restart
+[ ] Zoomed: loser blur stays inside its card; G file view flies out and
+    back without leaving a stray big picture over the next card
+[ ] Rank bubble "#12" beside the collection pill (and stamp mark if
+    stamped); same number as "Placed · #12" and the file view's rank
+[ ] Never-compared file: no bubble; after its first pick it gets one
+[ ] H hides it with the pill; sidebar library rank off hides it
