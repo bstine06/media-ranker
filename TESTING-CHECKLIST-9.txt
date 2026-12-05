@@ -775,3 +775,53 @@ only, inside the library.)
     goes away and the file is in the Trash
 [ ] Make a new export: it lands in _sift/Exports
 [ ] Creating a collection named "_sift": refused ("That name is reserved")
+
+── 42. POLISH PASS (2026-12-04) ─────────────────────────────────────────
+Cull review marks
+[ ] Review: files going have a thick red frame and a "delete" badge;
+    clicking one fades it right down with a "kept" badge
+[ ] Pass lobby: the dropdown reads "Tag round order" (hover explains a
+    cull always goes worst first)
+[ ] With only one collection checked and Unsorted empty: no "Unsorted"
+    chip in the lobby (or in Coverage's Selection view)
+Live Photos in Pass
+[ ] Tag round: a Live Photo plays its clip when it becomes the current
+    file; L plays it again; the hint line shows "L live" only on it
+[ ] Cull: same (plays on arrival, L again, "L live" in the hint)
+[ ] Compare: "L live" in the strip only while a Live Photo has the focus
+Lane (shared code, should look exactly as before)
+[ ] Tag round: steps glide smoothly both ways, no gaps between tiles,
+    tall / wide / turned files sized as before
+[ ] Cull: same glide; turning a file (R) resizes its tile
+[ ] Resizing the window mid-round: lane follows
+Cull across restarts
+[ ] Mark a few files in a cull, quit, reopen: Pass opens on the cull at
+    the same file, with the same marks
+[ ] Delete one of the round's files elsewhere first, then reopen: it's
+    gone from the round, the place still right
+[ ] Exit the cull (or finish with Delete), quit, reopen: no cull, lobby
+[ ] Switch library and back: the right round (or none) for each
+Rescans
+[ ] A library with many Live Photos: a rescan (or reopening) is no slower
+    than without them
+
+── 43. TAG PILLS + DESCRIPTIONS ─────────────────────────────────────────
+Descriptions
+[ ] Tag Manager: a tag with no description shows its name greyed in the
+    box; the On / Off switch beside it, tooltip explains it
+[ ] Off: box greys out, text kept; On again: same text back
+[ ] Model view: same box and switch, same value as Tag Manager
+[ ] ⌘Z undoes turning a description off
+Pills with the Model
+[ ] Type a tag's name in Browse search, Space Space: pill; tagged files
+    first, then "Not tagged · N likely matches below" and guesses
+[ ] Guesses look like the tag; a tag with its description off: no line,
+    no guesses
+[ ] Two pills: files with both tags, guesses for both together
+[ ] Pill + typed words: tagged files re-sorted by the words, guesses
+    take the words into account
+[ ] File view (G) from a guess: steps on through the guesses
+Pills without the Model
+[ ] Search box is enabled, placeholder says tags only; typing a tag's
+    name suggests it, Space Space makes a pill, tagged files show
+[ ] Plain words do nothing (no error), Enter doesn't add to history

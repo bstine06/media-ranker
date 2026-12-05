@@ -1,0 +1,26 @@
+SIFT 0.27.0: WHAT TO TRY
+(Short on purpose. Everything else I've scratch-tested.)
+
+ONLY YOUR MACHINE CAN TEST
+[ ] Open your real library: its root has one "_sift" folder (no loose
+    _media_index.db / _thumbnails). Ranks, tags and thumbnails all there.
+[ ] Settings / data still there after the app's data folder moved to
+    "Sift Media" (first launch of this version)
+[ ] A real Live Photo (from your phone, HEIC + MOV): shows as one file,
+    plays its clip on opening; L plays it again
+
+NEW SINCE 0.26.0, WORTH A LOOK
+[ ] Browse search: type a tag name, Space Space → pill. Tagged files
+    first, then "Not tagged · N likely matches below". Do the guesses
+    look right?
+[ ] Tag Manager: a tag's description box shows the name greyed when
+    empty; On / Off switch beside it (hover for why). Off = no guesses
+[ ] Pass lobby → Cull: worst files first, E marks to delete, Space keeps,
+    Review & delete at the end, ⌘Z brings them all back
+[ ] Quit mid-cull and reopen: you're back where you were
+
+JUST NOTICE IN NORMAL USE
+[ ] Tag rounds in Pass: glide feels the same as before (the lane code
+    was shared with the cull today)
+[ ] Anything slow when opening or rescanning a library with lots of
+    Live Photos
