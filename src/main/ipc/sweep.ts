@@ -19,7 +19,7 @@ export function registerSweepHandlers(): void {
     // One undo step per heart that changed something.
     ipcMain.handle("heart-file", (_event, fileId: number) => {
         const changed = record(
-            (did: boolean) => (did ? `Hearted ${fileLabel(fileId)}` : null),
+            (did: boolean) => (did ? `Sent ${fileLabel(fileId)} to Compare` : null),
             () => heartFile(Number(fileId)),
             { kind: "heart", fileId: Number(fileId) },
         );

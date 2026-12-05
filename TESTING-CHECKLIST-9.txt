@@ -841,7 +841,7 @@ Pills without the Model
     it back
 
 45. Sweep stamps (undo, Space, hover)
-[ ] Click a tile: stamp; ⌘Z: the stamp goes (toast "Undid: Hearted …")
+[ ] Click a tile: stamp; ⌘Z: the stamp goes (toast "Undid: Sent … to Compare")
 [ ] ⇧⌘Z: the stamp comes back in the same spot
 [ ] Space stamps the file under the pointer, like S
 [ ] Click a tile that's already stamped: nothing changes (no new stamp,
