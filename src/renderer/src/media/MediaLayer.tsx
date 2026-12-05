@@ -26,6 +26,7 @@
 
 import {
     createContext,
+    memo,
     useCallback,
     useContext,
     useEffect,
@@ -41,6 +42,7 @@ import { createPortal } from "react-dom";
 import type { DbFile } from "@renderer/shared/types/types";
 import { MediaPlayer, type MediaControls } from "@renderer/components/MediaPlayer";
 import { useFolders } from "@renderer/contexts/FolderContext";
+import { steadied } from "./steady";
 import { INSPECT_EASE, INSPECT_OUT_MS, LANDING_PAD_MS, flightCss, flyTo, pictureRect } from "@renderer/lib/inspect";
 
 /** How a spot wants the player to behave while it has it. */
@@ -612,7 +614,7 @@ function seat(box: HTMLDivElement, el: HTMLElement): void {
  * another file; it stays on top, not interactive, until the new one is ready
  * (or a moment has passed), then goes.
  */
-function LayerPlayer({
+function LayerPlayerBody({
     box,
     float,
     keep,
@@ -851,6 +853,29 @@ function LayerPlayer({
 }
 
 /**
+ * Redrawn only when its own spot or part changes. The layer redraws its list
+ * on every change anywhere; without this every player in the app went with
+ * it. Its callbacks are read through refs, and stay the same in meaning for
+ * the same spot and part (they name the spot or the player's key).
+ */
+const LayerPlayer = memo(LayerPlayerBody, (a, b) => {
+    const sa = a.slide ?? null;
+    const sb = b.slide ?? null;
+    return (
+        a.spot === b.spot &&
+        a.box === b.box &&
+        a.float === b.float &&
+        a.leaving === b.leaving &&
+        (a.gone ?? false) === (b.gone ?? false) &&
+        (a.departTo == null) === (b.departTo == null) &&
+        a.departTo?.to === b.departTo?.to &&
+        a.readyFiles === b.readyFiles &&
+        (sa === sb ||
+            (sa != null && sb != null && sa.from === sb.from && sa.ms === sb.ms && sa.old === sb.old && sa.going === sb.going))
+    );
+});
+
+/**
  * Keeps the player's box in its spot. Coming from another spot (a newer claim
  * on its file, or the newer one letting go), it flies there if the spot asks
  * for it (arriveMs): the box floats above the app over the new spot. Inside
@@ -1060,16 +1085,87 @@ export function MediaSpot({
     const ref = useRef<HTMLDivElement>(null);
     const id = useRef(0);
     if (id.current === 0) id.current = nextSpotId++;
-    const state = (): SpotState => ({ file, scope, el: ref.current, player, arriveMs, group, enter, arriveFrom, leaveTo });
+    // The layer hears of a change only when there is one: a view passes
+    // new functions every render, so those go through stand-ins that call
+    // the latest, and the same objects are passed while nothing else moved.
+    // (Every render used to redraw every player in the app: Sweep, with a
+    // tile crossing the pointer several times a second, crawled.)
+    const steadyPlayer = useSteadyPlayer(player);
+    const arriveRef = useRef(arriveFrom);
+    arriveRef.current = arriveFrom;
+    const leaveRef = useRef(leaveTo);
+    leaveRef.current = leaveTo;
+    const arriveStandIn = useCallback(() => arriveRef.current?.() ?? null, []);
+    const leaveStandIn = useCallback(() => leaveRef.current?.(), []);
+    const lastEnter = useRef(enter);
+    if (enter?.from !== lastEnter.current?.from || enter?.ms !== lastEnter.current?.ms || (enter == null) !== (lastEnter.current == null)) {
+        lastEnter.current = enter;
+    }
+    const state = (): SpotState => ({
+        file,
+        scope,
+        el: ref.current,
+        player: steadyPlayer,
+        arriveMs,
+        group,
+        enter: lastEnter.current,
+        arriveFrom: arriveFrom ? arriveStandIn : undefined,
+        leaveTo: leaveTo ? leaveStandIn : undefined,
+    });
+    const sent = useRef<SpotState | null>(null);
     // Claimed when it appears, let go when it goes.
     useLayoutEffect(() => {
-        api.claim(id.current, state());
+        sent.current = state();
+        api.claim(id.current, sent.current);
         return () => api.release(id.current);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [api]);
-    // Everything else (including another file here) passed on every render.
+    // Anything else that changed (another file here included), after any
+    // render.
     useLayoutEffect(() => {
-        api.update(id.current, state());
+        const next = state();
+        if (sent.current && sameState(sent.current, next)) return;
+        sent.current = next;
+        api.update(id.current, next);
     });
     return <div ref={ref} data-media-spot={file.id} className={className} style={style} />;
+}
+
+/** Two states of one spot hold the same (see MediaSpot). */
+function sameState(a: SpotState, b: SpotState): boolean {
+    return (
+        a.file === b.file &&
+        a.scope === b.scope &&
+        a.el === b.el &&
+        a.player === b.player &&
+        a.arriveMs === b.arriveMs &&
+        a.group === b.group &&
+        a.enter === b.enter &&
+        a.arriveFrom === b.arriveFrom &&
+        a.leaveTo === b.leaveTo
+    );
+}
+
+/**
+ * `player`, as the same object until something in it other than a
+ * function's identity changes: each function is a stand-in that calls the
+ * latest one (one that comes or goes is a change).
+ */
+function useSteadyPlayer(player: SpotPlayer): SpotPlayer {
+    const latest = useRef(player);
+    latest.current = player;
+    const standIns = useRef(new Map<string, (...args: unknown[]) => unknown>());
+    const last = useRef<SpotPlayer | null>(null);
+    last.current = steadied(last.current, player, (k) => {
+        let standIn = standIns.current.get(k);
+        if (!standIn) {
+            standIn = (...args: unknown[]) => {
+                const fn = (latest.current as Record<string, unknown>)[k];
+                return typeof fn === "function" ? fn(...args) : undefined;
+            };
+            standIns.current.set(k, standIn);
+        }
+        return standIn;
+    });
+    return last.current;
 }
