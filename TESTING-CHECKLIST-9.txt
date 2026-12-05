@@ -893,3 +893,10 @@ Pills without the Model
 [ ] Top's hover: "Spend extra picks ordering the very top"; with Top on
     and no queue, the top files settle sooner than before (fewer repeats)
 [ ] ⌘Z on a pick that placed a stamped file: it's back in the queue
+
+48. Tag pointer: no auto-pick on a timer
+[ ] Open the picker, Tab back to an earlier tag, wait 5 s: nothing is
+    picked, no fill sweeps across the pill; Space or Enter picks it
+[ ] Same in the Tab + 1 / Tab + 2 lists: waiting picks nothing
+[ ] Shift+Tab back to the front card and wait: the picker stays open
+[ ] Esc still leaves with the tag as it was

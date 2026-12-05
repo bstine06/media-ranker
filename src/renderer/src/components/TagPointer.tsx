@@ -112,7 +112,6 @@ export function PointerLabel({
         listItems,
         listIndex,
         related,
-        pickFill,
         resultsAbove,
     } = useTagPointer();
 
@@ -210,14 +209,6 @@ export function PointerLabel({
                                     }`}
                                     style={stackSlotStyle(slot)}
                                 >
-                                    {/* About to be picked from resting on it: fills left to right. */}
-                                    {slot === 0 && pickFill && (
-                                        <span
-                                            key={pickFill.seq}
-                                            className="pointer-events-none absolute inset-0 -z-10 origin-left bg-white/15"
-                                            style={{ animation: `sweep-pick-fill ${pickFill.ms}ms linear forwards` }}
-                                        />
-                                    )}
                                     {t.category && (
                                         <span
                                             className="rounded-full bg-neutral-900 px-1 py-0.5 text-[10px] leading-none"

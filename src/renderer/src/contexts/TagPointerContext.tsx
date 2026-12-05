@@ -50,12 +50,6 @@ export interface PointerTarget {
 
 type ListMode = "category" | "related";
 
-/** Stepping through the history rolodex, resting this long (ms) on an
- *  earlier tag picks it (Space picks at once). So Tab, Tab goes back to
- *  the previous tag. */
-const HISTORY_PICK_MS = 2000;
-/** The same in the Tab + 1 / 2 lists. */
-const LIST_PICK_MS = HISTORY_PICK_MS;
 
 
 interface TagPointerValue {
@@ -90,7 +84,6 @@ interface TagPointerValue {
     listIndex: number;
     /** Related tags, null while loading. */
     related: DbTagWithCategory[] | null;
-    pickFill: { seq: number; ms: number } | null;
     resultsAbove: boolean;
     // ── Target ──
     target: PointerTarget | null;
@@ -447,7 +440,7 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
     // Holding Tab (or T), a digit opens a list, a rolodex of its own that
     // stays open: 1 the current tag's category, 2 tags often on the same
     // files. In it, Tab /
-    // Shift+Tab move, resting on a tag or Space picks, Esc leaves as it was.
+    // Shift+Tab move, Space or Enter picks, Esc leaves as it was.
     const [listMode, setListMode] = useState<ListMode | null>(null);
     const listModeRef = useRef<ListMode | null>(null);
     listModeRef.current = listMode;
@@ -455,23 +448,6 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
     // Hold keys down right now (Tab, or the T that opened it): with one
     // held, 1 / 2 open the lists.
     const heldKeys = useRef(new Set<string>());
-    // Resting on an earlier tag in the rolodex picks it when this fires.
-    const doubleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-    // Drawn as a fill across the front card while it runs (seq restarts it).
-    const [pickFill, setPickFill] = useState<{ seq: number; ms: number } | null>(null);
-    const startRest = (ms: number, pick: () => void) => {
-        if (doubleTimer.current) clearTimeout(doubleTimer.current);
-        setPickFill((f) => ({ seq: (f?.seq ?? 0) + 1, ms }));
-        doubleTimer.current = setTimeout(() => {
-            doubleTimer.current = null;
-            pick();
-        }, ms);
-    };
-    const cancelDouble = useCallback(() => {
-        if (doubleTimer.current) clearTimeout(doubleTimer.current);
-        doubleTimer.current = null;
-        setPickFill(null);
-    }, []);
     // 1: the current tag's category (no category: the other uncategorized
     // tags), in Tag Manager order, starting after the current tag.
     const categoryList = useMemo(() => {
@@ -530,17 +506,15 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
         setCursor(0);
         setListMode(null);
         setListIndex(0);
-        cancelDouble();
         const y = targetRef.current?.anchorY?.() ?? mouseY.current;
         setResultsAbove(y > window.innerHeight / 2);
         pickingRef.current = true;
         setPicking(true);
-    }, [cancelDouble]);
+    }, []);
 
     const closePicker = useCallback(
         (picked?: DbTagWithCategory) => {
             if (!pickingRef.current) return;
-            cancelDouble();
             pickingRef.current = false;
             setPicking(false);
             setSearchMode(false);
@@ -552,7 +526,7 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
             }
             if (picked) pickTag(picked);
         },
-        [pickTag, cancelDouble],
+        [pickTag],
     );
     const togglePicker = useCallback(() => {
         if (pickingRef.current) closePicker();
@@ -563,12 +537,11 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
     // there (the rest of the rolodex goes).
     const startSearch = useCallback(
         (first: string) => {
-            cancelDouble();
             setQuery((q) => q + first);
             setSearchMode(true);
             setListMode(null);
         },
-        [cancelDouble],
+        [],
     );
 
     // No surface up (another view): it closes.
@@ -646,7 +619,6 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
             if (listKey && heldKeys.current.size > 0) {
                 // Tab (or T) held + 1 / 2: open that list, or step down it.
                 if (e.repeat) return;
-                cancelDouble();
                 if (mode === listKey) {
                     setListIndex((i) => (listItems.length ? (i + 1) % listItems.length : 0));
                 } else {
@@ -657,11 +629,7 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
                 }
                 return;
             }
-            if (e.key === "Shift") {
-                // About to Shift+Tab back: this card won't be picked by
-                // resting on it (moving on starts the timer again).
-                if (!e.repeat) cancelDouble();
-            } else if (e.key === "Escape") {
+            if (e.key === "Escape") {
                 closePicker();
             } else if (e.code === "Backquote" && !e.shiftKey && !(searching && query)) {
                 // Nothing typed (no tag starts with `): a new random tag, as
@@ -679,34 +647,15 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
                 const next = e.shiftKey
                     ? Math.max(cursor - 1, 0)
                     : Math.min(cursor + 1, Math.max(0, stack.length - 1));
+                // Nothing is picked until Space or Enter.
                 setCursor(next);
-                // Resting on an earlier tag picks it. Stepping back onto the
-                // current one lets go after the same rest (just opening the
-                // picker doesn't, so there's time to type a search).
-                cancelDouble();
-                if (next > 0 || cursor > 0) {
-                    startRest(HISTORY_PICK_MS, () => {
-                        const { stack, cursor } = stackState.current;
-                        closePicker(cursor > 0 ? stack[cursor] : undefined);
-                    });
-                }
             } else if (e.code === "Tab" && mode && !searching) {
                 // A list works like the history: Tab further in, Shift+Tab
-                // back toward the front card; resting on a tag picks it.
+                // back toward the front card; Space or Enter picks.
                 const next = e.shiftKey
                     ? Math.max(listIndex - 1, 0)
                     : Math.min(listIndex + 1, Math.max(0, listItems.length - 1));
                 setListIndex(next);
-                cancelDouble();
-                // Stepping back onto the current tag lets go after the rest too.
-                if (next > 0 || listIndex > 0) {
-                    startRest(LIST_PICK_MS, () => {
-                        const { listItems, listIndex } = stackState.current;
-                        if (!listModeRef.current || searchModeRef.current) return;
-                        if (listIndex > 0) closePicker(listItems[listIndex]);
-                        else closePicker();
-                    });
-                }
             } else if (e.code === "Tab") {
                 // Searching: the next suggestion (Shift: the one before),
                 // round at the ends. It never picks.
@@ -759,10 +708,9 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
             window.removeEventListener("keydown", onKey, true);
             window.removeEventListener("keyup", onKeyUp, true);
             window.removeEventListener("blur", onBlur);
-            cancelDouble();
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [enabled, openPicker, closePicker, startSearch, cancelDouble]);
+    }, [enabled, openPicker, closePicker, startSearch]);
 
     const value: TagPointerValue = {
         enabled,
@@ -788,7 +736,6 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
         listItems,
         listIndex,
         related,
-        pickFill,
         resultsAbove,
         target,
         setTarget,
