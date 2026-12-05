@@ -737,8 +737,8 @@ export function MediaPlayer({
                 className="absolute inset-0"
                 style={{
                     containerType: "size",
+                    // No ease: a new file shows zoomed at once.
                     transform: fillScale > 1.001 ? `scale(${fillScale})` : undefined,
-                    transition: "transform 200ms ease-out",
                 }}
                 // Cropped, the picture doesn't fill the box: a click beside
                 // it does what a click on it would.

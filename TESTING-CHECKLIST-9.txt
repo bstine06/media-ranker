@@ -936,7 +936,7 @@ File view, pointer put away (H over the picture)
 
 50. Compare: ` fill zoom, rank bubble
 [ ] ` zooms every card to fill (no black bars), around the centre; ` again
-    back to the whole picture; a short ease, no jump
+    back to the whole picture; instant, no ease; new files show zoomed at once
 [ ] Portrait in a wide card, landscape in a narrow one, 2 and 3 cards,
     a turned (R) file, a cropped file, a video, a GIF, a Live Photo
 [ ] Zoomed: R turns and stays filled; the next pick's files come in filled
