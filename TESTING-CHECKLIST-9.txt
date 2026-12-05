@@ -900,3 +900,36 @@ Pills without the Model
 [ ] Same in the Tab + 1 / Tab + 2 lists: waiting picks nothing
 [ ] Shift+Tab back to the front card and wait: the picker stays open
 [ ] Esc still leaves with the tag as it was
+
+49. Make tag from the pointer; file view tag box (pointer put away)
+Pointer search
+[ ] Type a name no tag has: the list ends with "+ Make tag "…"";
+    partial matches above it, a line between
+[ ] Space Space (or Enter) on that row: the tag is made, no category, and
+    becomes the pointer's tag; Space puts it on the file under the pointer
+[ ] Clicking the row does the same
+[ ] Type an existing tag's exact name: no Make row
+[ ] Tab / Shift+Tab step onto the Make row and round again
+[ ] ⌘Z after making one: "Undid: Created tag …"
+File view, pointer showing
+[ ] No tag box in the panel; Tab opens the pointer as before; E Space E
+    Space tags file after file with the carried tag
+File view, pointer put away (H over the picture)
+[ ] The tag box shows under the tags ("Add tag… (Tab)")
+[ ] Tab (mouse anywhere in the file view) focuses the box; the pointer
+    stays away
+[ ] Nothing typed: "Recent" list of tags picked in the pointer or put on
+    with the box, newest first; Tab / ↓ / ↑ move; Space Space puts the
+    highlighted one on at once
+[ ] Typing: same matches as the pointer (typos forgiven); Space Space or
+    Enter puts the highlighted tag on the file at once; the box clears and
+    stays focused for the next one
+[ ] A tag the file already has shows ✓ (greyed); Space Space / Enter on
+    it does nothing; × on the pill still removes tags
+[ ] No match: "Make tag "…"" makes it (no category) and puts it on
+[ ] A tag the folder rules out: refused, red note under the tags as before
+[ ] Esc leaves the box (file view stays open); then Q / E step files
+[ ] Recent list survives a restart; another library has its own list
+[ ] T or H over the picture brings the pointer back: the box goes
+[ ] File view from Pass (G): pointer on, no box
+[ ] Browse / Compare with the pointer put away: Tab brings it back as before

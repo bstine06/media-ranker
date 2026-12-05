@@ -106,6 +106,8 @@ export function PointerLabel({
         highlight,
         setHighlight,
         matches,
+        makeName,
+        pickHighlighted,
         stack,
         cursor,
         listMode,
@@ -298,7 +300,7 @@ export function PointerLabel({
                         resultsAbove ? "bottom-full mb-2" : "top-full mt-2"
                     }`}
                 >
-                    {matches.length > 0 ? (
+                    {matches.length > 0 &&
                         matches.map((t, i) => (
                             <button
                                 key={t.id}
@@ -317,11 +319,23 @@ export function PointerLabel({
                                 </span>
                                 {t.name}
                             </button>
-                        ))
-                    ) : (
-                        <div className="px-3 py-2 text-neutral-500">
-                            No tags match
-                        </div>
+                        ))}
+                    {/* No tag has that name: the last row makes it. */}
+                    {makeName && (
+                        <button
+                            onMouseDown={(e) => {
+                                e.preventDefault();
+                                e.stopPropagation();
+                                pickHighlighted(matches.length);
+                            }}
+                            onMouseEnter={() => setHighlight(matches.length)}
+                            className={`flex w-full items-center gap-2 px-3 py-1.5 text-left ${
+                                matches.length > 0 ? "border-t border-neutral-800" : ""
+                            } ${matches.length === highlight ? "bg-neutral-800 text-white" : "text-neutral-400"}`}
+                        >
+                            <span className="w-3 text-center">+</span>
+                            Make tag “{makeName}”
+                        </button>
                     )}
                 </div>
             )}

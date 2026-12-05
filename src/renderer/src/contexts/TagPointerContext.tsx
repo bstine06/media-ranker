@@ -15,6 +15,8 @@ import { isTyping } from "@renderer/lib/keys";
 import { fullCoverage } from "@renderer/lib/fullCoverage";
 import { byTagOrder } from "@renderer/lib/tagGroups";
 import { searchTags } from "@renderer/lib/tagSearch";
+import { noteRecentTag } from "@renderer/lib/recentTags";
+import { useFolders } from "./FolderContext";
 
 // The tag pointer: one tag carried on the cursor wherever it's over media
 // (Sweep, Pass, the scroll and single file views; not Compare or Browse's grid).
@@ -77,6 +79,12 @@ interface TagPointerValue {
     highlight: number;
     setHighlight: (i: number) => void;
     matches: DbTagWithCategory[];
+    /** What's typed, as a tag name, when no tag has that name: the last
+     *  suggestion makes it (null: a tag has it, or nothing's typed). */
+    makeName: string | null;
+    /** Picks the highlighted suggestion, or row `at` (making the tag, on
+     *  the last row). */
+    pickHighlighted: (at?: number) => void;
     stack: DbTagWithCategory[];
     cursor: number;
     listMode: ListMode | null;
@@ -94,6 +102,10 @@ interface TagPointerValue {
     toggleTagOn: (file: DbFile) => Promise<FlashKind | null>;
     // ── Surfaces ──
     registerSurface: () => () => void;
+    /** The file view's tag box, shown while the pointer is put away: Tab
+     *  focuses it instead of bringing the pointer back. Returns the
+     *  unregister. */
+    registerTagBox: (focus: () => void) => () => void;
     // ── Pass mode ──
     /** A Sweep pass is running: its tag replaces the carried one, the
      *  picker only reorders the job's tags, and nothing random happens. */
@@ -215,7 +227,10 @@ export function usePointerTarget(
 }
 
 export function TagPointerProvider({ children }: { children: React.ReactNode }) {
-    const { allTags: everyTag, tagMap } = useTags();
+    const { allTags: everyTag, tagMap, refreshTags } = useTags();
+    const { rootPath } = useFolders();
+    const rootRef = useRef(rootPath);
+    rootRef.current = rootPath;
     const {
         sweepTagId,
         setSweepTagId,
@@ -245,6 +260,13 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
         return () => setSurfaces((n) => n - 1);
     }, []);
     const enabled = surfaces > 0;
+    const tagBoxRef = useRef<(() => void) | null>(null);
+    const registerTagBox = useCallback((focus: () => void) => {
+        tagBoxRef.current = focus;
+        return () => {
+            if (tagBoxRef.current === focus) tagBoxRef.current = null;
+        };
+    }, []);
 
     const [hidden, setHidden] = useState(false);
     const hiddenRef = useRef(false);
@@ -310,6 +332,7 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
             if (passRef.current) return;
             if (sweepTagId != null && sweepTagId !== t.id) tagHistory.current.push(sweepTagId);
             setSweepTagId(t.id);
+            noteRecentTag(rootRef.current, t.id);
         },
         [sweepTagId, setSweepTagId],
     );
@@ -493,6 +516,12 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
     // Results open above the pointer when it's in the lower half.
     const [resultsAbove, setResultsAbove] = useState(false);
     const matches = useMemo(() => searchTags(query.trim(), everyTag), [query, everyTag]);
+    const makeName = useMemo(() => {
+        const name = query.trim().replace(/\s+/g, " ").toLowerCase();
+        return name && !everyTag.some((t) => t.name === name) ? name : null;
+    }, [query, everyTag]);
+    /** Rows in the suggestions: the matches, then "Make tag" if there is one. */
+    const rowCount = matches.length + (makeName ? 1 : 0);
     // (Only a space added or removed: the same search, the highlight stays.)
     const searched = query.trim();
     useEffect(() => setHighlight(0), [searched]);
@@ -552,8 +581,23 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
     // ── Keys ─────────────────────────────────────────────────────────────
     // Caught first (capture) and kept from everything else: the views' own
     // keys, the app-wide Z.
-    const pickState = useRef({ matches, highlight, query });
-    pickState.current = { matches, highlight, query };
+    // A new tag from what's typed: made (no category), then picked.
+    const makeAndPick = useCallback(
+        async (name: string) => {
+            const made = await window.api.createTag(name, null);
+            await refreshTags();
+            closePicker({ ...made, category: null });
+        },
+        [refreshTags, closePicker],
+    );
+    const pickState = useRef({ matches, highlight, query, makeName, rowCount });
+    pickState.current = { matches, highlight, query, makeName, rowCount };
+    const pickHighlighted = useCallback((at?: number) => {
+        const { matches, highlight, makeName } = pickState.current;
+        const row = at ?? highlight;
+        if (matches[row]) closePicker(matches[row]);
+        else if (makeName && row === matches.length) void makeAndPick(makeName);
+    }, [closePicker, makeAndPick]);
     const stackState = useRef({ stack, cursor, listItems, listIndex });
     stackState.current = { stack, cursor, listItems, listIndex };
     const actions = useRef({ reroll, toggleTarget });
@@ -570,6 +614,14 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
                 // page's (T types, Tab moves focus). In a pass, Tab is
                 // kept from the page everywhere.
                 const pass = passRef.current;
+                // Put away with the file view's tag box up: Tab goes to the
+                // box (T, H or a right click still bring the pointer back).
+                if (e.code === "Tab" && hiddenRef.current && tagBoxRef.current && !pass) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    tagBoxRef.current();
+                    return;
+                }
                 if (!targetRef.current && !(pass && isHoldKey(e.code))) return;
                 const claim = () => {
                     e.preventDefault();
@@ -601,10 +653,10 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
             }
             e.preventDefault();
             e.stopImmediatePropagation();
-            const { matches, highlight, query } = pickState.current;
+            const { query, rowCount } = pickState.current;
             const searching = searchModeRef.current;
             const step = (by: 1 | -1) =>
-                setHighlight((i) => (matches.length ? (i + by + matches.length) % matches.length : 0));
+                setHighlight((i) => (rowCount ? (i + by + rowCount) % rowCount : 0));
             const { stack, cursor, listItems, listIndex } = stackState.current;
             const mode = listModeRef.current;
             // Holding Tab never steps on its own (no key repeat), and the T
@@ -665,11 +717,11 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
                 // picks. Held down it's one press.
                 if (e.repeat || !query) return;
                 if (!query.endsWith(" ")) setQuery((q) => `${q} `);
-                else if (matches[highlight]) closePicker(matches[highlight]);
+                else pickHighlighted();
             } else if (e.key === "Enter" || e.code === "Space") {
                 if (e.repeat) return;
                 if (searching) {
-                    if (matches[highlight]) closePicker(matches[highlight]);
+                    pickHighlighted();
                 } else if (cursor > 0) {
                     // An earlier tag: take it and carry on.
                     closePicker(stack[cursor]);
@@ -710,7 +762,7 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
             window.removeEventListener("blur", onBlur);
         };
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [enabled, openPicker, closePicker, startSearch]);
+    }, [enabled, openPicker, closePicker, startSearch, pickHighlighted]);
 
     const value: TagPointerValue = {
         enabled,
@@ -730,6 +782,8 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
         highlight,
         setHighlight,
         matches,
+        makeName,
+        pickHighlighted,
         stack,
         cursor,
         listMode,
@@ -742,6 +796,7 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
         clearTarget,
         toggleTagOn,
         registerSurface,
+        registerTagBox,
         passMode,
         setPassMode,
     };

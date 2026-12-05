@@ -15,6 +15,8 @@ import { formatLabel, hasEdits, ownExt } from "@renderer/lib/edits";
 import ConfirmDialog from "./ConfirmDialog";
 import { useFileTags } from "@renderer/hooks/useFileTags";
 import { groupTagsByCategory } from "@renderer/lib/tagGroups";
+import { useTagPointer } from "@renderer/contexts/TagPointerContext";
+import { FileTagBox } from "./FileTagBox";
 
 // The "Not" section stays open or closed across files (this session).
 let notOpenRemembered = false;
@@ -48,6 +50,7 @@ export function TagPanel({
     session: EditSession;
 }): JSX.Element {
     const { tags, setTags } = useFileTags(file.id);
+    const { hidden: pointerHidden, passMode } = useTagPointer();
     const { tagMap } = useTags();
     // Firm noes (own and from the folder); reread whenever the tags change,
     // since adding a tag settles a no and taking one off makes one.
@@ -131,7 +134,7 @@ export function TagPanel({
     const addTag = useCallback(
         async (name: string) => {
             const trimmed = name.trim().toLowerCase();
-            if (!trimmed || tags.some((t) => t.name === trimmed)) return;
+            if (!trimmed || tags.some((t) => t.name === trimmed)) return undefined;
 
             const updated = await window.api.addTag(file.id, trimmed);
             await refreshTags();
@@ -141,6 +144,7 @@ export function TagPanel({
                 const ruled = noes.find((n) => n.name === trimmed && n.folder);
                 if (ruled) setNote(noSource({ ...ruled, hard: false, pass: false }));
             }
+            return updated;
         },
         [file.id, tags, refreshTags, setTags, noes],
     );
@@ -180,7 +184,9 @@ export function TagPanel({
                 ))}
             </div>
 
-            {/* (No tag box here: tags are added with the tag pointer, T.) */}
+            {/* The tag box, while the tag pointer is put away (H): one way
+                to add tags at a time. Never in a pass (the pointer's on). */}
+            {pointerHidden && !passMode && <FileTagBox applied={tags} onAdd={addTag} />}
             {note && (
                 <p className="px-4 pb-1 text-[11px] text-red-300/90">
                     <RichText text={note} />
