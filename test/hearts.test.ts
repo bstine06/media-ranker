@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { getDb } from "../src/main/db";
 import type { DbFile } from "../src/main/db";
-import { heartFile, heartQueue, addSweepSkips, getSweepFile, HEART_PICKS } from "../src/main/hearts";
-import { getSet } from "../src/main/elo";
+import { heartFile, heartQueue, addSweepSkips, getSweepFile, markPlaced, HEART_PICKS, HEART_MAX_PICKS } from "../src/main/hearts";
+import { getSet, recordPick } from "../src/main/elo";
 import { newLibrary, addFile } from "./helpers";
 import { NO_TIERS } from "../src/main/tiers";
 
-// Hearts put files in Compare's queue until placed (3 picks since, and
-// settled). Skips steer Sweep's feed. Neither touches a score.
+// Hearts (stamps) put files in Compare's queue until placed (3 picks since,
+// and settled; or 12 picks since), and they stay out after. Skips steer Sweep's feed. Neither touches a score.
 
 const queueIds = () => heartQueue(null, null).map((q) => q.file.id);
 const set = (id: number, cols: string) => getDb().prepare(`UPDATE files SET ${cols} WHERE id = ?`).run(id);
@@ -55,6 +55,41 @@ describe("heart queue", () => {
         expect(queueIds()).toEqual([a.id]);
         set(a.id, `comparison_count = ${2 * HEART_PICKS}`);
         expect(queueIds()).toEqual([]);
+    });
+
+    it("once placed, stays out even if it falls out of settled", () => {
+        newLibrary();
+        const [a] = files(1);
+        heartFile(a.id);
+        set(a.id, `comparison_count = ${HEART_PICKS}, settled = 1`);
+        expect(markPlaced()).toEqual([a.id]);
+        set(a.id, "settled = 0");
+        expect(queueIds()).toEqual([]);
+        expect(heartFile(a.id)).toBe(true); // a new stamp: back in
+        expect(queueIds()).toEqual([a.id]);
+    });
+
+    it(`leaves after ${HEART_MAX_PICKS} picks since the heart, settled or not`, () => {
+        newLibrary();
+        const [a] = files(1);
+        heartFile(a.id);
+        set(a.id, `comparison_count = ${HEART_MAX_PICKS - 1}`);
+        expect(queueIds()).toEqual([a.id]);
+        set(a.id, `comparison_count = ${HEART_MAX_PICKS}`);
+        expect(queueIds()).toEqual([]);
+    });
+
+    it("a pick that places a stamped file says so, with its place", () => {
+        newLibrary();
+        const [a, b, c] = files(3);
+        recordPick([c.id, b.id]);
+        heartFile(a.id);
+        set(a.id, `comparison_count = ${HEART_MAX_PICKS - 1}`);
+        const res = recordPick([a.id, b.id])!;
+        expect(res.files.map((f) => f.id)).toEqual([a.id, b.id]);
+        expect(res.placed.map((p) => p.id)).toEqual([a.id]);
+        expect(res.placed[0].rank).toBeGreaterThanOrEqual(1);
+        expect(recordPick([c.id, b.id])!.placed).toEqual([]);
     });
 
     it("files hearted in more sessions go first, then the oldest heart", () => {
@@ -108,14 +143,40 @@ describe("Compare with a queue", () => {
         }
     });
 
-    it("queued files face each other when 3 or more others are waiting", () => {
+    it("queued files mostly face other files, now and then each other", () => {
         newLibrary();
         const all = files(20);
         const hearted = all.slice(0, 4).map((f) => f.id);
         for (const id of hearted) heartFile(id);
-        for (let i = 0; i < 30; i++) {
-            for (const f of getSet(pool, 2, opts)!) expect(hearted).toContain(f.id);
+        let each = 0;
+        for (let i = 0; i < 300; i++) {
+            const ids = getSet(pool, 2, opts)!.map((f) => f.id);
+            if (ids.every((id) => hearted.includes(id))) each++;
         }
+        expect(each).toBeGreaterThan(60);
+        expect(each).toBeLessThan(180);
+    });
+
+    it("works a few at a time, first stamped first", () => {
+        newLibrary();
+        const all = files(30);
+        const hearted = all.slice(0, 12).map((f) => f.id);
+        for (const id of hearted) heartFile(id);
+        for (let i = 0; i < 100; i++) {
+            const ids = getSet(pool, 2, opts)!.map((f) => f.id);
+            expect(ids.some((id) => hearted.slice(0, 6).includes(id))).toBe(true);
+        }
+    });
+
+    it("paused: Compare as if the queue were empty", () => {
+        newLibrary();
+        const all = files(20);
+        heartFile(all[5].id);
+        let shown = 0;
+        for (let i = 0; i < 30; i++) {
+            if (getSet(pool, 2, { ...opts, queue: false })!.some((f) => f.id === all[5].id)) shown++;
+        }
+        expect(shown).toBeLessThan(20);
     });
 
     it("the file just on screen isn't straight back (avoid)", () => {

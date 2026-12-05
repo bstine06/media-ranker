@@ -59,6 +59,11 @@ const LENS_MS = 120;
 const UNDO_LIMIT = 200;
 /** Pairs remembered for replaying after an undo (see replayRef). */
 const REPLAY_LIMIT = 5;
+/** How long "Placed · #12" shows when a pick places stamped files. */
+const PLACED_MS = 1800;
+/** The stamp queue paused (the count in the strip): for this app session,
+ *  across visits to Compare. */
+let queuePausedSession = false;
 
 interface UndoEntry {
     pair: DbFile[];
@@ -299,6 +304,28 @@ export default function CompareView({
     // first, see main/hearts.ts): a small heart on their cards, and the
     // count in the strip. Fresh after every set, heart, pick and undo.
     const [queued, setQueued] = useState<Set<number>>(new Set());
+    const [queuePaused, setQueuePaused] = useState(queuePausedSession);
+    /** Stamped files are being placed now (Top / Bottom wait). */
+    const placing = queued.size > 0 && !queuePaused;
+    const queuePausedRef = useRef(queuePaused);
+    queuePausedRef.current = queuePaused;
+    const toggleQueuePaused = () => {
+        queuePausedSession = !queuePausedRef.current;
+        setQueuePaused(queuePausedSession);
+    };
+    /** Stamped files the last pick placed, and their places (a new key
+     *  replays the flash). */
+    const [placed, setPlaced] = useState<{ key: number; ranks: number[] } | null>(null);
+    const placedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+    useEffect(() => () => {
+        if (placedTimer.current) clearTimeout(placedTimer.current);
+    }, []);
+    const flashPlaced = (ranks: number[]) => {
+        if (ranks.length === 0) return;
+        setPlaced({ key: Date.now(), ranks });
+        if (placedTimer.current) clearTimeout(placedTimer.current);
+        placedTimer.current = setTimeout(() => setPlaced(null), PLACED_MS);
+    };
     const queueSeq = useRef(0);
     const refreshQueue = useCallback(() => {
         const n = ++queueSeq.current;
@@ -327,13 +354,14 @@ export default function CompareView({
             tiersRef.current,
             countRef.current,
             heldRef.current.map((f) => f.id),
+            queuePausedRef.current,
         ]);
     const fetchNext = async (onScreen: DbFile[] | null): Promise<DbFile[] | null> => {
         const pinId = pinnedRef.current?.id ?? null;
         const next = await window.api.getSet(
             pool,
             countRef.current,
-            { tiers: tiersRef.current, avoid: onScreen?.map((f) => f.id) ?? [] },
+            { tiers: tiersRef.current, avoid: onScreen?.map((f) => f.id) ?? [], queue: !queuePausedRef.current },
             heldRef.current.map((f) => f.id),
             pinId,
         );
@@ -787,6 +815,7 @@ export default function CompareView({
                 const res = await window.api.recordPick([winner, ...losers].map((f) => f.id));
                 if (res) {
                     undoStackRef.current = [...undoStackRef.current, undo].slice(-UNDO_LIMIT);
+                    flashPlaced(res.placed.map((x) => x.rank));
                     await showPick(losers);
                     enterNext();
                 }
@@ -1153,6 +1182,19 @@ export default function CompareView({
                         style={{ left: `${(i + 1) * width}%` }}
                     />
                 ))}
+                {/* Stamped files this pick placed, and where they landed. */}
+                {placed && (
+                    <div
+                        key={placed.key}
+                        className="pointer-events-none absolute left-1/2 top-4 z-30 flex -translate-x-1/2 items-center gap-1.5 rounded-full bg-black/70 px-3 py-1 text-[12px] text-neutral-100 backdrop-blur-sm"
+                        style={{ animation: `sweep-flash ${PLACED_MS}ms ease-out forwards` }}
+                    >
+                        <CompareMark className="h-3 w-3 text-pink-500" />
+                        <span>
+                            Placed · <span className="tabular-nums">{placed.ranks.map((r) => `#${r}`).join(" · ")}</span>
+                        </span>
+                    </div>
+                )}
                 {/* The lens: the focused file. */}
                 <Liftable over={cardsRef} fade={liftFade}>
                     <div
@@ -1174,48 +1216,69 @@ export default function CompareView({
             {/* The strip: what Compare shows, and the keys (as in Pass). */}
             <div className="flex h-[30px] shrink-0 items-center gap-3 border-t border-neutral-800 bg-neutral-950 px-3 text-[11px] text-neutral-500">
                 {/* Which ends of the library to settle (main/tiers.ts), and
-                    what that does. Queued files always come first. */}
+                    what that does. Stamped files come first, unless their
+                    queue is paused: meanwhile the toggles wait. */}
                 <div className="flex shrink-0 items-center gap-1">
                     {(
                         [
-                            ["Top", compareTop, toggleCompareTop, "Settle the top of the library"],
+                            ["Top", compareTop, toggleCompareTop, "Spend extra picks ordering the very top"],
                             ["Bottom", compareBottom, toggleCompareBottom, "Settle the bottom of the library"],
                         ] as const
                     ).map(([label, on, toggle, title]) => (
                         <button
                             key={label}
                             aria-pressed={on}
-                            title={`${title} (sizes in Settings)`}
+                            title={
+                                on && placing
+                                    ? `${title} (sizes in Settings). After the ${queued.size} stamped ${queued.size === 1 ? "file" : "files"}`
+                                    : `${title} (sizes in Settings)`
+                            }
                             // Never takes the focus (Space picks).
                             onMouseDown={(e) => e.preventDefault()}
                             onClick={toggle}
                             className={`shrink-0 cursor-pointer rounded px-2 py-0.5 transition-colors ${
-                                on
-                                    ? "bg-neutral-200 font-medium text-neutral-900 hover:bg-white"
-                                    : "text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
+                                on && placing
+                                    ? "bg-neutral-600 font-medium text-neutral-300 hover:bg-neutral-500"
+                                    : on
+                                      ? "bg-neutral-200 font-medium text-neutral-900 hover:bg-white"
+                                      : "text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
                             }`}
                         >
                             {label}
                         </button>
                     ))}
                     <span className="pl-1 text-neutral-400">
-                        {compareTop && compareBottom
-                            ? "Settling the top and bottom"
-                            : compareTop
-                              ? "Settling the top"
-                              : compareBottom
-                                ? "Settling the bottom"
-                                : "Whole library"}
+                        {placing
+                            ? "Placing stamped files"
+                            : compareTop && compareBottom
+                              ? "Settling the top and bottom"
+                              : compareTop
+                                ? "Settling the top"
+                                : compareBottom
+                                  ? "Settling the bottom"
+                                  : "Whole library"}
                     </span>
                 </div>
                 {queued.size > 0 && (
-                    <span
-                        className="flex shrink-0 items-center gap-1 text-neutral-400"
-                        title="Files queued from Sweep (or S) still to be placed: they come first"
+                    <button
+                        aria-pressed={!queuePaused}
+                        title={
+                            queuePaused
+                                ? "Stamped files still to be placed, paused for now. Click to place them again"
+                                : "Stamped files still to be placed: they come first. Click to pause"
+                        }
+                        // Never takes the focus (Space picks).
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={toggleQueuePaused}
+                        className={`flex shrink-0 cursor-pointer items-center gap-1 rounded px-1.5 py-0.5 transition-colors hover:bg-neutral-800 ${
+                            queuePaused ? "text-neutral-500 hover:text-neutral-300" : "text-neutral-400 hover:text-neutral-100"
+                        }`}
                     >
-                        <CompareMark className="h-3 w-3 text-pink-500" />
-                        <span className="tabular-nums">{queued.size} to place</span>
-                    </span>
+                        <CompareMark className={`h-3 w-3 ${queuePaused ? "text-neutral-500" : "text-pink-500"}`} />
+                        <span className="tabular-nums">
+                            {queued.size} to place{queuePaused ? " · paused" : ""}
+                        </span>
+                    </button>
                 )}
                 <div className="flex shrink-0 items-center" title="How many files at once (− / +)">
                     <button

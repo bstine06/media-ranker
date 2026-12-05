@@ -148,9 +148,11 @@ export function initDb(rootPath: string): Database.Database {
 
         -- Hearts (S, or a click in Sweep): "place this one properly". A
         -- hearted file is in Compare's queue until it has had 3 picks since
-        -- (comparison_count >= base_count + 3) and is settled; hearting it
-        -- again puts it back. sessions: how many app sessions hearted it
+        -- (comparison_count >= base_count + 3) and is settled; then placed
+        -- = 1 and it stays out, even if it falls out of settled, until
+        -- hearted again. sessions: how many app sessions hearted it
         -- (the queue goes most-hearted first). Library data (undoable).
+        -- (placed is added by a migration below, for older libraries.)
         CREATE TABLE IF NOT EXISTS hearts (
             file_id      INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
             base_count   INTEGER NOT NULL DEFAULT 0,
@@ -656,6 +658,13 @@ function runMigrations(db: Database.Database): void {
     // Migration 13: a tag's description, for the Model.
     if (!(db.prepare(`PRAGMA table_info(tags)`).all() as { name: string }[]).some((c) => c.name === "description")) {
         db.exec(`ALTER TABLE tags ADD COLUMN description TEXT`);
+    }
+
+    // Migration 16: a stamped file, once placed, stays out of Compare's
+    // queue until it's stamped again (it used to come back whenever it
+    // fell out of settled).
+    if (!(db.prepare(`PRAGMA table_info(hearts)`).all() as { name: string }[]).some((c) => c.name === "placed")) {
+        db.exec(`ALTER TABLE hearts ADD COLUMN placed INTEGER NOT NULL DEFAULT 0`);
     }
 
     // Migration 12: where in a video a tag is (a model round's "yes, here").

@@ -246,11 +246,13 @@ export interface Tiers {
     bottom: TierSize | null;
 }
 
-/** How Compare picks: which ends to settle, and files on screen now, not to
- *  come straight back. */
+/** How Compare picks: which ends to settle, files on screen now, not to
+ *  come straight back, and whether the stamp queue goes first (false:
+ *  paused). */
 export interface PickOptions {
     tiers: Tiers;
     avoid: number[];
+    queue?: boolean;
 }
 
 /** How widely a tag is used (for confirm dialogs). */

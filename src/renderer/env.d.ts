@@ -305,7 +305,7 @@ declare global {
                 tiers: Tiers,
             ) => Promise<DbFile[] | null>;
             /** A pick: the first is the best of these. Returns them as they are now. */
-            recordPick: (order: number[]) => Promise<DbFile[] | null>;
+            recordPick: (order: number[]) => Promise<{ files: DbFile[]; placed: { id: number; rank: number }[] } | null>;
             getFolderMetadata: (
                 folderRelPath: string,
             ) => Promise<{ key: string; value: string; type: string }[]>;

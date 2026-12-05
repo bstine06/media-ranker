@@ -2,37 +2,54 @@ import { getDb, folderScopeSql, updateEloScores } from "./db";
 import type { DbFile } from "./db";
 import { filterSql, type FilterNode } from "./tagFilter";
 import { isUnsettled, lastCompared, outsideOf, picksChanged, scorePick, unsureOf } from "./scores";
-import { heartQueue } from "./hearts";
+import { heartQueue, markPlaced } from "./hearts";
 import { KNOWN, NO_TIERS, chanceAbove, tierLines, wrongSide, type Tiers } from "./tiers";
 
 /** What each win of a pick counts for: together, what picking one of `n`
  *  tells (1 bit for one of two, 1.58 for one of three). */
 const weightOf = (n: number): number => Math.log2(n) / (n - 1);
 
+/** A pick written down: its files as they are now, in the pick's order,
+ *  and the stamped ones it placed (their place in the library, 1 = best). */
+export interface PickResult {
+    files: DbFile[];
+    placed: { id: number; rank: number }[];
+}
+
 /**
  * Records a pick: the first file is the best of these (nothing is said
  * between the others). Updates their
- * scores (the others follow with the refit, see scores.ts). Returns them as
- * they are now, in that order.
+ * scores (the others follow with the refit, see scores.ts), and marks the
+ * stamped files it placed (and any the refit placed since the last pick).
  */
-export function recordPick(order: number[]): DbFile[] | null {
+export function recordPick(order: number[]): PickResult | null {
     const db = getDb();
     const byId = db.prepare("SELECT * FROM files WHERE id = ?");
     const now = (): DbFile[] => order.map((id) => byId.get(id) as DbFile);
     if (order.length < 2 || new Set(order).size !== order.length || !now().every(Boolean)) return null;
     const weight = weightOf(order.length);
+    let placed: number[] = [];
     try {
         db.transaction(() => {
+            markPlaced();
             for (const loser of order.slice(1)) {
                 const s = scorePick(order[0], loser, weight);
                 updateEloScores(order[0], loser, s.winner, s.loser, s.outside, weight);
             }
+            placed = markPlaced().filter((id) => order.includes(id));
         })();
     } catch (err) {
         picksChanged(); // it wasn't written down after all
         throw err;
     }
-    return now();
+    const rankOf = db.prepare(
+        `SELECT 1 + COUNT(*) AS n FROM files WHERE status = 'active' AND comparison_count > 0
+         AND elo_score > (SELECT elo_score FROM files WHERE id = ?)`,
+    );
+    return {
+        files: now(),
+        placed: order.filter((id) => placed.includes(id)).map((id) => ({ id, rank: (rankOf.get(id) as { n: number }).n })),
+    };
 }
 
 export function getFilteredFiles(
@@ -76,6 +93,8 @@ export interface PickOptions {
     tiers: Tiers;
     /** On screen now: not straight back, unless there's nothing else. */
     avoid: number[];
+    /** false: the stamp queue is paused (Compare picks as if it were empty). */
+    queue?: boolean;
 }
 
 /** With a toggle on, this share of sets still starts from the file not
@@ -83,9 +102,15 @@ export interface PickOptions {
  *  has to show up now and then to climb. */
 export const WANDER = 0.2;
 
-/** Top files are worked until this sure (points), well past settled: order
- *  matters there, and top scores sit close together. */
-export const TOP_SD = 70;
+/** How often a waiting stamped file faces another waiting one. */
+const STAMP_MIX = 0.4;
+/** How many waiting stamped files take turns at once. */
+const STAMP_WINDOW = 6;
+
+/** Top files are worked until this sure (points), past settled (120): order
+ *  matters there, and top scores sit close together. (It was 70, about 3
+ *  times the picks of settled: the top few were worked for ages.) */
+export const TOP_SD = 85;
 
 /** What a set's first file is there for: its own place (plain), which side
  *  of the bottom line it's on, or its order in the top group. */
@@ -272,17 +297,19 @@ export function getSet(
     const set = [pinned, ...held].filter((f): f is DbFile => !!f).slice(0, size);
     const focus = focusOf(files, options.tiers ?? NO_TIERS);
     let role: Role = set.length > 0 ? roleOf(set[0], focus) : { kind: "plain" };
-    // Queued files waiting to be placed go first, whatever the toggles say.
-    // They face each other when they can: one pick then places more than one.
-    if (set.length === 0 && files.length >= 2) {
+    // Stamped files waiting to be placed go first, whatever the toggles say
+    // (unless the queue is paused). Each mostly faces a settled file near
+    // its score, from another collection if it can: that's what places it.
+    // Now and then it faces another waiting one (both unsure: says less).
+    if (set.length === 0 && files.length >= 2 && options.queue !== false) {
         const inPool = new Set(files.map((f) => f.id));
         const queued = heartQueue(pool.folderPrefixes, pool.filter).filter((q) => inPool.has(q.file.id));
         const avoid = new Set(options.avoid);
         const free = queued.filter((q) => !avoid.has(q.file.id));
         if (free.length > 0) {
-            // The most-queued first; among them, the one not compared for
-            // the longest (so a queue of several takes turns).
-            const top = free.filter((q) => q.sessions === free[0].sessions).map((q) => q.file);
+            // A few at a time, first in the queue first, taking turns: they
+            // settle one after another (steady progress), not all at the end.
+            const top = free.slice(0, STAMP_WINDOW).map((q) => q.file);
             set.push(longestUnseen(top)[0]);
             const ids = new Set(queued.map((q) => q.file.id));
             while (set.length < size) {
@@ -291,7 +318,9 @@ export function getSet(
                 // Only from a few: one or two would make the same pair
                 // over and over, which says little.
                 const waiting = others.filter((f) => ids.has(f.id));
-                set.push(pickOpponent(set[0], waiting.length >= 3 ? waiting : others, options.avoid, set));
+                const placed = others.filter((f) => !ids.has(f.id));
+                const each = waiting.length >= 3 && (placed.length === 0 || Math.random() < STAMP_MIX);
+                set.push(pickOpponent(set[0], each ? waiting : placed, options.avoid, set, !each));
             }
         }
     }
