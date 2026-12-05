@@ -839,3 +839,16 @@ Pills without the Model
 [ ] Compare/Pass/Browse hover zoom, Live Photos (L), turning (R): as before
 [ ] Deleting a file on screen: its player fades where it is; ⌘Z brings
     it back
+
+45. Sweep stamps (undo, Space, hover)
+[ ] Click a tile: stamp; ⌘Z: the stamp goes (toast "Undid: Hearted …")
+[ ] ⇧⌘Z: the stamp comes back in the same spot
+[ ] Space stamps the file under the pointer, like S
+[ ] Click a tile that's already stamped: nothing changes (no new stamp,
+    no undo step); ⌘Z still takes that stamp off
+[ ] Undo the heart from Compare's queue side (⌘Z in another view):
+    back in Sweep, the stamp is gone if the tile is still on screen
+[ ] Overlay hidden (H): click, S and Space don't stamp
+[ ] Sidebar hover on Sweep: "files stream past; click one to queue it
+    for Compare"
+[ ] Hint at the bottom right says "click, S or Space: to Compare"
