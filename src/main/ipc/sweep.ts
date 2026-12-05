@@ -21,6 +21,7 @@ export function registerSweepHandlers(): void {
         const changed = record(
             (did: boolean) => (did ? `Hearted ${fileLabel(fileId)}` : null),
             () => heartFile(Number(fileId)),
+            { kind: "heart", fileId: Number(fileId) },
         );
         if (changed) BrowserWindow.getAllWindows()[0]?.webContents.send("hearts:changed");
         return changed;

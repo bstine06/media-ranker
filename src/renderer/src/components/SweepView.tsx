@@ -24,7 +24,7 @@ import { filterKey, pruneFilter } from "@renderer/lib/tagFilters";
 // One row scrolls steadily right to left, every file at full height (no
 // black bars). The file under the pointer is the active one; the pointer
 // follows the mouse over the strip.
-//   click / S  heart the file (S: the active one)
+//   click / S / Space  heart the file (S, Space: the active one)
 //   Q / E  the lanes' direction, E the forward key, Q the reverse key:
 //     the key of the way it's going: held, fast that way (back to the set
 //     speed on letting go); paused: goes that way (held: fast, then the set
@@ -603,7 +603,30 @@ function SweepStrip({
     // key: where on the tile (fractions), `n` counting so each restarts.
     // A stamp stays until its tile leaves the screen.
     const [stamps, setStamps] = useState<Record<number, TileStamp>>({});
+    const stampsRef = useRef(stamps);
+    stampsRef.current = stamps;
     const stampCount = useRef(0);
+    // Undoing a heart (here or anywhere) takes its file's stamps off; a
+    // redo puts them back where they were.
+    useEffect(
+        () =>
+            window.api.onHistoryApplied((a) => {
+                if (a.meta?.kind !== "heart") return;
+                const fileId = a.meta.fileId;
+                const off = a.direction === "undo";
+                if (off) heartedOnScreen.current.delete(fileId);
+                setStamps((m) => {
+                    let next = m;
+                    for (const [key, s] of Object.entries(m)) {
+                        if (s.fileId !== fileId || !!s.off === off) continue;
+                        if (next === m) next = { ...m };
+                        next[Number(key)] = { ...s, off };
+                    }
+                    return next;
+                });
+            }),
+        [],
+    );
 
     // The live set speed: scrolling changes it straight away (finer than the
     // rounded setting); the slider and 5 / 6 come in through `speed`. A new
@@ -718,17 +741,21 @@ function SweepStrip({
         window.api.turnFile(item.file.id).catch((err: unknown) => console.error("Rotate failed:", err));
     }, [activeItem]);
 
-    // A heart (a click on any tile, or S on the active one): a stamp on
+    // A heart (a click on any tile, or S / Space on the active one): a stamp on
     // the tile, and that trip's skip is thrown away. Not with the overlay
     // hidden (a slideshow).
     const heartItem = useCallback(
         (item: StripItem) => {
             if (contentOnly) return;
+            // Stamped already: nothing more (another stamp would change
+            // nothing, and no undo step would match it).
+            const had = stampsRef.current[item.key];
+            if (had && !had.off) return;
             heartFile(item.file, null);
             skipBuffer.current.delete(item.file.id);
             heartedOnScreen.current.add(item.file.id);
             const n = ++stampCount.current;
-            setStamps((m) => ({ ...m, [item.key]: { n, at: stampSpot(item.key) } }));
+            setStamps((m) => ({ ...m, [item.key]: { n, at: stampSpot(item.key), fileId: item.file.id } }));
         },
         [contentOnly],
     );
@@ -804,6 +831,7 @@ function SweepStrip({
             const { activeItem, speed } = state.current;
             switch (e.code) {
                 case KEYS.heart:
+                case "Space":
                     e.preventDefault();
                     if (!e.repeat && activeItem) heartRef.current(activeItem);
                     break;
@@ -1058,7 +1086,7 @@ function SweepStrip({
                 }`}
             >
                 {pointerMotion.dir === 1 ? (pointerMotion.boost ? "▶▶" : "▶") : pointerMotion.dir === -1 ? "◀◀" : "❚❚"}{" "}
-                click or S: to Compare · {speed} px/s · 5 slower · 6 faster · {laneCount} lane
+                click, S or Space: to Compare · {speed} px/s · 5 slower · 6 faster · {laneCount} lane
                 {laneCount === 1 ? "" : "s"} (+ / −) · {sweepAllAudio ? "all audio (X)" : "pointer's audio (X)"}
             </div>
         </div>
@@ -1642,9 +1670,9 @@ function LaneEndCard({ size }: { size: number }): JSX.Element {
     );
 }
 
-/** A heart stamp on a Sweep tile: where (fractions of the tile), and a
- *  count that restarts it. */
-type TileStamp = { n: number; at: { x: number; y: number } };
+/** A heart stamp on a Sweep tile: where (fractions of the tile), a count
+ *  that restarts it, its file, and `off` while its heart is undone. */
+type TileStamp = { n: number; at: { x: number; y: number }; fileId: number; off?: boolean };
 
 function StripTile({
     item,
@@ -1737,7 +1765,7 @@ function StripTile({
                     liveTag,
                 }}
             />
-            {stamp != null && <HeartStamp n={stamp.n} at={stamp.at} size={stampSize(height)} stick />}
+            {stamp != null && !stamp.off && <HeartStamp n={stamp.n} at={stamp.at} size={stampSize(height)} stick />}
         </div>
     );
 }

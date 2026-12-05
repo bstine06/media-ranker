@@ -1702,7 +1702,7 @@ export default function Sidebar({
                     onClick={() => setView("compare")}
                 />
                 <NavItem
-                    title={"Sweep (tag one tag at a time)"}
+                    title={"Sweep (files stream past; click one to queue it for Compare)"}
                     icon={<SweepIcon className="w-5" />}
                     active={view === "sweep"}
                     onClick={() => setView("sweep")}

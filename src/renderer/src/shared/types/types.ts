@@ -329,6 +329,7 @@ export type HistoryMeta =
     | { kind: "file-tag"; fileId: number; tagId: number }
     | { kind: "delete"; fileIds: number[] }
     | { kind: "turn"; fileId: number }
+    | { kind: "heart"; fileId: number }
     | { kind: "filter"; before: FilterState; after: FilterState }
     | { kind: "selection"; before: string[]; after: string[] };
 
