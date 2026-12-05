@@ -25,12 +25,11 @@ import { filterKey, pruneFilter } from "@renderer/lib/tagFilters";
 // black bars). The file under the pointer is the active one; the pointer
 // follows the mouse over the strip.
 //   click / S / Space  heart the file (S, Space: the active one)
-//   Q / E  the lanes' direction, E the forward key, Q the reverse key:
-//     the key of the way it's going: held, fast that way (back to the set
-//     speed on letting go); paused: goes that way (held: fast, then the set
-//     speed); the opposite key: pauses at once, and still held after a
-//     moment, goes fast the other way (then the set speed that way)
-//   W  pointer to the next lane (2–3 lanes), same height in it
+//   Lanes go forward at the set speed.
+//   E / Q  held: fast forward / fast reverse, at once (from a pause, a
+//     quick ramp up); let go: forward at the set speed, always
+//   W  pause at once; paused: a quick ramp up to forward at the set speed
+//   Tab  pointer to the next lane (Shift: the one before), same height in it
 //   Fast either way is 4× at once, climbing to 20×; so do the edges.
 //   5 / 6  set speed down / up (or scroll)
 //   (4 is fast-forward on a focused video, app-wide: lib/fastForward)
@@ -253,7 +252,7 @@ const EDGE_ZONE_LEFT = 0.1;
 const EDGE_ZONE_RIGHT = 0.4;
 const EDGE_FULL_RIGHT = 0.08;
 /** Lanes stopped for a scrub pick up again this long after the last one
- *  (unless the setting keeps them stopped until 3). */
+ *  (unless the setting keeps them stopped until W, Q or E). */
 const SCRUB_RESUME_MS = 1000;
 /** A scrub's stop: how fast lanes ease to a halt (higher = shorter slide). */
 const SCRUB_STOP_EASE = 24;
@@ -282,11 +281,12 @@ const MAX_LANES = 3;
  *  always runs at it). */
 const LANE_SPEED_VARY = [1, 0.86, 1.14];
 
-type LaneMotion = { dir: 1 | 0 | -1; boost: boolean };
+/** `ramp`: coming out of a pause, it speeds up quickly (RAMP_EASE) rather
+ *  than at once. */
+type LaneMotion = { dir: 1 | 0 | -1; boost: boolean; ramp?: boolean };
 const CRUISE: LaneMotion = { dir: 1, boost: false };
-/** The opposite direction key held this long after its pause: fast the
- *  other way. */
-const TURN_HOLD_MS = 400;
+/** How quickly a lane ramps up out of a pause (≈150 ms to full speed). */
+const RAMP_EASE = 20;
 /** R holds the pointer's lane still until this long after the last press. */
 const TURN_PAUSE_MS = 900;
 
@@ -380,9 +380,9 @@ function SweepStrip({
     // 1 / 3 on a video stop every lane: you're watching that one. They stop
     // quickly. Scrubbing stays on the video
     // the first press picked (the lock) until the mouse moves or the lanes
-    // go again. With the setting on they stay stopped until 3. Otherwise
+    // go again. With the setting on they stay stopped until W, Q or E. Otherwise
     // they pick up again SCRUB_RESUME_MS after the last scrub, as they were
-    // (a rewind comes back as forward). Pressing Q / E or leaving ends it:
+    // (a rewind comes back as forward). Pressing Q / W / E or leaving ends it:
     // you've taken over.
     const scrubHoldRef = useRef(sweepScrubHold);
     scrubHoldRef.current = sweepScrubHold;
@@ -577,8 +577,8 @@ function SweepStrip({
             const prev = edgeSides.current[i];
             if (prev === mine) continue;
             edgeSides.current[i] = mine;
-            if (mine) setLaneMotion([i], { dir: mine === "left" ? -1 : 1 });
-            else if (prev === "left") setLaneMotion([i], { dir: 1 });
+            if (mine) setLaneMotion([i], { dir: mine === "left" ? -1 : 1, ramp: false });
+            else if (prev === "left") setLaneMotion([i], { dir: 1, ramp: false });
         }
     };
     const applyEdgeRef = useRef(applyEdge);
@@ -784,45 +784,33 @@ function SweepStrip({
     // Keys
     const state = useRef({ activeItem, speed });
     state.current = { activeItem, speed };
-    // A held Q / E: the lanes it acts on (letting go affects the same ones),
-    // and, for the opposite key, the moment its pause turns into going fast
-    // the other way.
-    const held = useRef<Record<"one" | "three", { lanes: number[]; timer: ReturnType<typeof setTimeout> | null; boosting: boolean } | null>>({
-        one: null,
-        three: null,
-    });
-    const pressDir = (key: "one" | "three", lanes: number[]) => {
-        const dir: 1 | -1 = key === "three" ? 1 : -1;
-        releaseDir(key);
-        const h = { lanes, timer: null as ReturnType<typeof setTimeout> | null, boosting: false };
-        held.current[key] = h;
-        const now = motionRef.current;
-        const opposite = lanes.filter((i) => (now[i] ?? CRUISE).dir === -dir);
-        const others = lanes.filter((i) => !opposite.includes(i));
-        // Going this way or paused: fast this way while held.
-        if (others.length) {
-            setLaneMotion(others, { dir, boost: true });
-            h.boosting = true;
-        }
-        // Going the other way: pause at once; still held after a moment,
-        // fast this way.
-        if (opposite.length) {
-            setLaneMotion(opposite, { dir: 0, boost: false });
-            h.timer = setTimeout(() => {
-                h.timer = null;
-                if (held.current[key] !== h) return;
-                setLaneMotion(opposite, { dir, boost: true });
-                h.boosting = true;
-            }, TURN_HOLD_MS);
-        }
+    // The held Q / E, newest last, with the lanes each acts on (letting go
+    // affects the same ones). Held: fast that way at once (from a pause, a
+    // quick ramp up). Let go: forward at the set speed, always (unless the
+    // other one is still held).
+    const held = useRef<{ key: "back" | "next"; lanes: number[] }[]>([]);
+    const pressDir = (key: "back" | "next", lanes: number[]) => {
+        held.current = [...held.current.filter((h) => h.key !== key), { key, lanes }];
+        const dir: 1 | -1 = key === "next" ? 1 : -1;
+        setMotion((m) => m.map((x, i) => (lanes.includes(i) ? { dir, boost: true, ramp: x.dir === 0 } : x)));
     };
-    const releaseDir = (key: "one" | "three") => {
-        const h = held.current[key];
+    const releaseDir = (key: "back" | "next") => {
+        const h = held.current.find((x) => x.key === key);
         if (!h) return;
-        held.current[key] = null;
-        if (h.timer) clearTimeout(h.timer);
-        // Back to the set speed, still going that way.
-        if (h.boosting) setLaneMotion(h.lanes, { boost: false });
+        held.current = held.current.filter((x) => x !== h);
+        setMotion((m) =>
+            m.map((x, i) => {
+                if (!h.lanes.includes(i)) return x;
+                const other = [...held.current].reverse().find((o) => o.lanes.includes(i));
+                return other ? { dir: other.key === "next" ? 1 : -1, boost: true } : CRUISE;
+            }),
+        );
+    };
+    // W: going, they stop at once; stopped, they ramp up quickly to
+    // forward at the set speed.
+    const togglePause = (lanes: number[]) => {
+        const stopped = lanes.every((i) => (motionRef.current[i] ?? CRUISE).dir === 0);
+        setLaneMotion(lanes, stopped ? { dir: 1, boost: false, ramp: true } : { dir: 0, boost: false, ramp: false });
     };
     useEffect(() => {
         if (!active) return;
@@ -851,23 +839,33 @@ function SweepStrip({
                     break;
                 case KEYS.back:
                 case KEYS.next: {
-                    // The lanes' direction (see the top): E forward, Q reverse.
+                    // Held: fast that way (see the top).
                     e.preventDefault();
                     if (e.repeat) return;
                     cancelScrubResume();
-                    pressDir(e.code === KEYS.next ? "three" : "one", targetLanes());
+                    pressDir(e.code === KEYS.next ? "next" : "back", targetLanes());
                     break;
                 }
                 case KEYS.middle:
-                    // The pointer down a lane (wrapping), same height in it.
+                    // Pause / go on.
                     e.preventDefault();
-                    if (e.repeat || laneCountRef.current < 2) return;
-                    laneOffset.current = (laneOffset.current + 1) % laneCountRef.current;
+                    if (e.repeat) return;
+                    cancelScrubResume();
+                    togglePause(targetLanes());
+                    break;
+                case KEYS.nextLane: {
+                    // The pointer down a lane (Shift: up), wrapping, same
+                    // height in it.
+                    e.preventDefault();
+                    const n = laneCountRef.current;
+                    if (e.repeat || n < 2) return;
+                    laneOffset.current = (laneOffset.current + (e.shiftKey ? n - 1 : 1)) % n;
                     // Aimed somewhere else, like moving the mouse: the next
                     // scrub picks the video under the pointer again.
                     setScrubLock(null);
                     placePointerRef.current();
                     break;
+                }
                 case "Equal":
                 case "NumpadAdd":
                     // + : another lane below (up to 3).
@@ -909,18 +907,16 @@ function SweepStrip({
                     break;
             }
         };
-        // Letting go of E (or leaving the window, or the view) ends the
-        // fast forward; it keeps going forward at the set speed. Letting go
-        // of Q also turns those lanes forward again.
+        // Letting go of Q / E (or leaving the window, or the view): forward
+        // at the set speed.
         const onKeyUp = (e: KeyboardEvent) => {
-            if (e.code === KEYS.next) releaseDir("three");
-            if (e.code === KEYS.back) releaseDir("one");
+            if (e.code === KEYS.next) releaseDir("next");
+            if (e.code === KEYS.back) releaseDir("back");
         };
-        // Leaving the window: no key is held any more; the lanes keep their
-        // direction at the set speed.
+        // Leaving the window: no key is held any more.
         const stopBoost = () => {
-            releaseDir("one");
-            releaseDir("three");
+            releaseDir("back");
+            releaseDir("next");
             setMotion((m) => m.map((x) => ({ ...x, boost: false })));
         };
         window.addEventListener("keydown", onKey);
@@ -1498,11 +1494,14 @@ function StripLane({
                   ? 12
                   : 4;
             // Stopping, starting and turning round happen at once (no
-            // ease); speed changes in one direction still ease.
+            // ease); speed changes in one direction still ease. Out of a
+            // pause (ramp), a quick ramp up instead.
             velocities.current[index] =
-                target === 0 || v === 0 || Math.sign(target) !== Math.sign(v)
-                    ? target
-                    : v + (target - v) * Math.min(1, dt * ease);
+                motion.ramp && target !== 0 && !scrubbing
+                    ? v + (target - v) * Math.min(1, dt * Math.max(ease, RAMP_EASE))
+                    : target === 0 || v === 0 || Math.sign(target) !== Math.sign(v)
+                      ? target
+                      : v + (target - v) * Math.min(1, dt * ease);
             offset.current -= velocities.current[index] * dt;
             // Ended: the row can't run past its end card (it stops with the
             // card at the right edge).
@@ -1595,7 +1594,7 @@ function StripLane({
         raf = requestAnimationFrame(frame);
         return () => cancelAnimationFrame(raf);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [active, motion.dir, motion.boost, holdStill, speedMult, width, widthOf, topUp, screenShare]);
+    }, [active, motion.dir, motion.boost, motion.ramp, holdStill, speedMult, width, widthOf, topUp, screenShare]);
 
     return (
         <div className="relative min-h-0 flex-1 overflow-hidden">

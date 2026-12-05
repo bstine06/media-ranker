@@ -3,7 +3,8 @@
 // rests on Q W E / A S D; the right is on the mouse.
 //   Q / E       Compare: move the lens; Space picks the file it's on
 //   Q / W / E   a pass: back / skip / no. The file view, Exports: Q previous,
-//               E next. Sweep: Q / E direction, W next lane
+//               E next. Sweep: Q / E held fast reverse / forward, W pause,
+//               Tab next lane
 //   1 / 2 / 3   the focused video: back, play / pause, forward (also ← P →);
 //               hold 4: fast-forward (lib/fastForward)
 //   R rotate    F full screen    G file view    K pin in Compare
@@ -15,9 +16,11 @@
 /** Held or pressed: the physical key (KeyboardEvent.code). */
 export const KEYS = {
     back: "KeyQ",
-    /** A pass: skip. Sweep: the next lane. */
+    /** A pass: skip. Sweep: pause / go on. */
     middle: "KeyW",
     next: "KeyE",
+    /** Sweep: the pointer to the next lane (Shift: the one before). */
+    nextLane: "Tab",
     scrubBack: "Digit1",
     playPause: "Digit2",
     scrubForward: "Digit3",
