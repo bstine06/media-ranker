@@ -858,6 +858,24 @@ function MeasurersRows(): JSX.Element {
     const { measurersOn, setMeasurerOn } = useSettings();
     // (Built-ins have their own settings: Loudness under General.)
     const list = (state?.measurers ?? []).filter((m) => !m.builtin);
+    // Installing: a measurer of that name there already asks first.
+    const [install, setInstall] = useState<
+        | { kind: "replace"; src: string; name: string }
+        | { kind: "done"; name: string }
+        | { kind: "problem"; text: string }
+        | null
+    >(null);
+    const runInstall = async (src: string, replace: boolean) => {
+        const r = await window.api.measurersInstall(src, replace);
+        if (r.ok) setInstall({ kind: "done", name: r.name });
+        else if ("exists" in r) setInstall({ kind: "replace", src, name: r.exists.name });
+        else setInstall({ kind: "problem", text: r.problem });
+    };
+    const pickInstall = async () => {
+        setInstall(null);
+        const src = await window.api.measurersInstallPick();
+        if (src) await runInstall(src, false);
+    };
     return (
         <div className="flex flex-col">
             {state && list.length === 0 && (
@@ -916,6 +934,34 @@ function MeasurersRows(): JSX.Element {
                     {p.folder}: {p.problem}
                 </p>
             ))}
+            <ActionRow label="Add a measurer (a zip or folder)" button="Install…" onClick={() => void pickInstall()} />
+            {install?.kind === "replace" && (
+                <div className="-mt-1 flex items-center justify-between gap-3 pb-2">
+                    <p className="text-[11px] text-amber-400/90">
+                        {install.name} is installed already. Replace it? (Its numbers stay until Measure again.)
+                    </p>
+                    <div className="flex shrink-0 gap-1">
+                        <button
+                            onClick={() => void runInstall(install.src, true)}
+                            className="rounded bg-neutral-200 px-2 py-0.5 text-[10px] font-medium text-neutral-900 hover:bg-neutral-400"
+                        >
+                            Replace
+                        </button>
+                        <button
+                            onClick={() => setInstall(null)}
+                            className="rounded px-2 py-0.5 text-[10px] text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200"
+                        >
+                            Cancel
+                        </button>
+                    </div>
+                </div>
+            )}
+            {install?.kind === "done" && (
+                <p className="-mt-1 pb-2 text-[11px] text-neutral-400">Installed {install.name}: switch it on above.</p>
+            )}
+            {install?.kind === "problem" && (
+                <p className="-mt-1 pb-2 text-[11px] text-red-400">Couldn't install: {install.text}</p>
+            )}
             <ActionRow
                 label="Measurers folder"
                 button="Open"

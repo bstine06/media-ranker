@@ -473,6 +473,17 @@ declare global {
             measurersSetOn: (ids: string[]) => Promise<void>;
             measurersMeasureAgain: (id: string) => Promise<void>;
             measurersOpenFolder: () => Promise<void>;
+            /** Picks a measurer zip or folder to install (null: cancelled). */
+            measurersInstallPick: () => Promise<string | null>;
+            /** Installs it under its own name; one there already: exists, unless replacing. */
+            measurersInstall: (
+                src: string,
+                replace: boolean,
+            ) => Promise<
+                | { ok: true; id: string; name: string }
+                | { ok: false; exists: { id: string; name: string } }
+                | { ok: false; problem: string }
+            >;
             /** Every number a measurer has given (content hash → value; null: none). */
             measurersValues: (id: string) => Promise<Record<string, number | null>>;
             /** One file's numbers, by measurer (null: none); measured ones only. */

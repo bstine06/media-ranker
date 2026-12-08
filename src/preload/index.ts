@@ -624,6 +624,8 @@ const api = {
     measurersSetOn: (ids: string[]): Promise<void> => ipcRenderer.invoke("measurers:set-on", ids),
     measurersMeasureAgain: (id: string): Promise<void> => ipcRenderer.invoke("measurers:measure-again", id),
     measurersOpenFolder: (): Promise<void> => ipcRenderer.invoke("measurers:open-folder"),
+    measurersInstallPick: (): Promise<string | null> => ipcRenderer.invoke("measurers:install-pick"),
+    measurersInstall: (src: string, replace: boolean) => ipcRenderer.invoke("measurers:install", src, replace),
     measurersValues: (id: string): Promise<Record<string, number | null>> => ipcRenderer.invoke("measurers:values", id),
     measurersForFile: (hash: string): Promise<{ id: string; name: string; value: number | null }[]> =>
         ipcRenderer.invoke("measurers:for-file", hash),

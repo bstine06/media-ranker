@@ -30,9 +30,10 @@
 // switched on, kept in the library's measurements table by content hash (a
 // moved file keeps its number, an edited one is measured again).
 
-import { BrowserWindow, app, ipcMain, shell } from "electron";
+import { BrowserWindow, app, dialog, ipcMain, shell } from "electron";
 import { type ChildProcess, execFile, spawn } from "child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync } from "fs";
+import { promisify } from "util";
 import path from "path";
 import { peekDb } from "./db/connection";
 import { library } from "./ipc/context";
@@ -488,6 +489,76 @@ function measureAgain(id: string): void {
     void pump();
 }
 
+// ── Installing ──
+// A measurer shared as a zip (or a folder): unpacked into the measurers
+// folder under its own name, with macOS's "downloaded from the internet"
+// flag taken off, so a program inside it runs without a warning.
+
+const execFileAsync = promisify(execFile);
+
+export type InstallResult =
+    | { ok: true; id: string; name: string }
+    | { ok: false; exists: { id: string; name: string } }
+    | { ok: false; problem: string };
+
+/** The folder holding measurer.json in what was unpacked, and its name. */
+function findUnpacked(dir: string, fallbackName: string): { root: string; id: string } | null {
+    if (existsSync(path.join(dir, "measurer.json"))) return { root: dir, id: fallbackName };
+    const subs = readdirSync(dir).filter((n) => !n.startsWith(".") && n !== "__MACOSX");
+    if (subs.length !== 1) return null;
+    const sub = path.join(dir, subs[0]);
+    if (!statSync(sub).isDirectory() || !existsSync(path.join(sub, "measurer.json"))) return null;
+    return { root: sub, id: subs[0] };
+}
+
+export async function installMeasurer(src: string, replace: boolean): Promise<InstallResult> {
+    const dir = measurersDir();
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+    // Unpacked beside the others (a dot name: not looked at), then moved in.
+    const tmp = mkdtempSync(path.join(dir, ".installing-"));
+    try {
+        const isZip = statSync(src).isFile();
+        if (isZip) await execFileAsync("ditto", ["-x", "-k", src, tmp]);
+        else await execFileAsync("ditto", [src, path.join(tmp, path.basename(src))]);
+        const found = findUnpacked(tmp, path.basename(src).replace(/\.zip$/i, ""));
+        if (!found) return { ok: false, problem: "no measurer.json in it (one folder holding a measurer.json)" };
+        const { id } = found;
+        if (!/^[^/.][^/]*$/.test(id)) return { ok: false, problem: `"${id}" can't be a folder name` };
+        if (BUILTINS.some((b) => b.id === id)) return { ok: false, problem: `"${id}" is a built-in measurer's name` };
+        let m: Measurer;
+        try {
+            m = readMeasurer(found.root);
+        } catch (err) {
+            return { ok: false, problem: (err as Error).message };
+        }
+        const dest = path.join(dir, id);
+        if (existsSync(dest)) {
+            if (!replace) {
+                let name = id;
+                try {
+                    name = readMeasurer(dest).name;
+                } catch {
+                    // (unreadable: its folder name will do)
+                }
+                return { ok: false, exists: { id, name } };
+            }
+            closeBatch(id);
+            if (current?.id === id) child?.kill();
+            rmSync(dest, { recursive: true, force: true });
+        }
+        renameSync(found.root, dest);
+        await execFileAsync("xattr", ["-dr", "com.apple.quarantine", dest]).catch(() => {});
+        refresh();
+        sendStatus();
+        void pump();
+        return { ok: true, id, name: m.name };
+    } catch (err) {
+        return { ok: false, problem: (err as Error).message };
+    } finally {
+        rmSync(tmp, { recursive: true, force: true });
+    }
+}
+
 export function initMeasurers(): void {
     refresh();
     // Until the screen says (SettingsContext): the saved switches, and
@@ -515,6 +586,16 @@ export function initMeasurers(): void {
     ipcMain.handle("measurers:measure-again", (_e, id: string) => measureAgain(String(id)));
     ipcMain.handle("measurers:values", (_e, id: string) => valuesOf(String(id)));
     ipcMain.handle("measurers:for-file", (_e, hash: string) => measurementsOf(String(hash)));
+    ipcMain.handle("measurers:install-pick", async () => {
+        const r = await dialog.showOpenDialog({
+            title: "Install a measurer",
+            buttonLabel: "Install",
+            properties: ["openFile", "openDirectory"],
+            filters: [{ name: "Measurer (zip or folder)", extensions: ["zip"] }],
+        });
+        return r.canceled ? null : (r.filePaths[0] ?? null);
+    });
+    ipcMain.handle("measurers:install", (_e, src: string, replace: boolean) => installMeasurer(String(src), !!replace));
     ipcMain.handle("measurers:open-folder", async () => {
         const dir = measurersDir();
         if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
