@@ -87,6 +87,8 @@ export interface SpotPlayer {
     liveTag?: boolean;
     /** Zoomed in until the picture fills the box (see MediaPlayer). */
     fill?: boolean;
+    /** A large picture's smaller copy (see MediaPlayer). */
+    small?: boolean;
 }
 
 /** A plain picture of a file on screen (a Browse tile's thumbnail): the box
@@ -521,6 +523,7 @@ function Player({ spot, onReady }: { spot: Spot; onReady?: () => void }): JSX.El
             livePlay={p.livePlay}
             liveTag={p.liveTag}
             fill={p.fill}
+            small={p.small}
             // Every layer player's sound goes through the app's mixer.
             mixed
         />

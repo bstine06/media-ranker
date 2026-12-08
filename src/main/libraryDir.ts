@@ -23,6 +23,8 @@ export const dbPath = (root: string): string => join(root, APP_DIR, "library.db"
 export const modelDbPath = (root: string): string => join(root, APP_DIR, "model.db");
 export const thumbDir = (root: string): string => join(root, APP_DIR, "thumbnails");
 export const backupsDir = (root: string): string => join(root, APP_DIR, "backups");
+/** Smaller copies of large pictures, for Sweep (smallCopy.ts). */
+export const smallDir = (root: string): string => join(root, APP_DIR, "small");
 
 /** Names in a library's root that are the app's, not media (the folder, and
  *  what older versions left loose there). */

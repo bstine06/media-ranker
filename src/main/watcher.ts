@@ -32,6 +32,7 @@ import {
 import { saveRootPath, INTERNAL_NAMES } from "./config";
 import { unlink } from "fs/promises";
 import { thumbDir as thumbDirOf } from "./libraryDir";
+import { dropSmallCopy } from "./smallCopy";
 
 /** Folders the app is renaming itself: the watcher skips the rename
  *  events those cause (see rename-folder). */
@@ -491,6 +492,7 @@ export function watchFolder(rootPath: string, _win: BrowserWindow): void {
             try {
                 pendingUnlinks.delete(content_hash);
                 markFileMissing(relativePath);
+                dropSmallCopy(rootPath, content_hash);
                 unlink(join(thumbDir, `${content_hash}.jpg`)).catch((err) => {
                     if (err.code !== "ENOENT") {
                         console.error(
@@ -548,6 +550,7 @@ export function watchFolder(rootPath: string, _win: BrowserWindow): void {
                 const affected = getFilesByPathPrefix(oldRelativeDir);
                 for (const record of affected) {
                     markFileMissing(record.path);
+                    dropSmallCopy(rootPath, record.content_hash);
                     unlink(join(thumbDir, `${record.content_hash}.jpg`)).catch(
                         (err) => {
                             if (err.code !== "ENOENT") {

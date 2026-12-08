@@ -105,6 +105,11 @@ interface MediaPlayerProps {
     /** Zoomed around the centre until the picture fills the box (no black
      *  bars): Compare's ` toggle. */
     fill?: boolean;
+    /** A picture over about 2000 px shows a smaller copy of itself (made in
+     *  the library's _sift/small): Sweep's lanes, where full-size pictures
+     *  stutter the lane as they come on. Turned off (another view takes
+     *  the player), the full picture replaces it once loaded. */
+    small?: boolean;
 }
 
 export function MediaPlayer({
@@ -135,6 +140,7 @@ export function MediaPlayer({
     livePlay,
     liveTag = true,
     fill = false,
+    small = false,
 }: MediaPlayerProps): JSX.Element {
     const videoRef = useRef<HTMLVideoElement | null>(null);
     // The video's own shape (width / height), once known.
@@ -188,6 +194,10 @@ export function MediaPlayer({
         setTimeout(() => setLiveRun((n) => (n === run ? 0 : n)), 300);
     };
     const fullUrl = toMediaUrl(rootPath, file.path, file.content_hash);
+    // What the picture's <img> loads: fullUrl, or its small copy. fullUrl
+    // stays the file's identity (same <img>, so the copy shows on until the
+    // full picture is in).
+    const imgUrl = small && !isVideo && !isGif ? `${fullUrl}${fullUrl.includes("?") ? "&" : "?"}small` : fullUrl;
     const cropRaw = crop === undefined ? file.crop : crop;
     const cropRect = parseCrop(cropRaw);
 
@@ -213,7 +223,7 @@ export function MediaPlayer({
     }, [covered, file.content_hash]);
 
     // Preloaded images show straight away: no thumbnail first.
-    const preloaded = useMemo(() => isImageReady(fullUrl), [fullUrl]);
+    const preloaded = useMemo(() => isImageReady(imgUrl), [imgUrl]);
     const [thumb, setThumb] = useState<{ for: string; url: string } | null>(
         posterUrl ? { for: fullUrl, url: posterUrl } : null,
     );
@@ -890,7 +900,7 @@ export function MediaPlayer({
                     <img
                         key={fullUrl}
                         ref={imgRef}
-                        src={fullUrl}
+                        src={imgUrl}
                         alt={file.filename}
                         className={`relative h-full w-full object-contain ${preloaded || imgCover || thumbUrl ? "" : "transition-opacity duration-200"}`}
                         style={{
@@ -907,7 +917,7 @@ export function MediaPlayer({
                                 setLoadedUrl(fullUrl);
                                 setImgCover(null);
                                 reportReady();
-                                keepImage(fullUrl);
+                                keepImage(imgUrl);
                             });
                         }}
                         onError={() => {

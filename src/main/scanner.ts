@@ -30,6 +30,7 @@ import { INTERNAL_NAMES } from "./config";
 import { pairsAmong } from "./livePhoto";
 import { BrowserWindow } from "electron";
 import { thumbDir as thumbDirOf } from "./libraryDir";
+import { dropSmallCopy } from "./smallCopy";
 
 const execFileAsync = promisify(execFile);
 
@@ -374,6 +375,7 @@ export async function scanFolder(
         if (!isOnDisk && dbFile.status === "active") {
             // Newly missing this scan
             markFileMissing(dbFile.path);
+            dropSmallCopy(rootPath, dbFile.content_hash);
             unlink(join(thumbDir, `${dbFile.content_hash}.jpg`)).catch(
                 (err) => {
                     if (err.code !== "ENOENT")
@@ -386,6 +388,7 @@ export async function scanFolder(
             );
         } else if (!isOnDisk && dbFile.status === "missing") {
             // Already missing from a prior scan — thumbnail may still be lingering
+            dropSmallCopy(rootPath, dbFile.content_hash);
             unlink(join(thumbDir, `${dbFile.content_hash}.jpg`)).catch(
                 (err) => {
                     if (err.code !== "ENOENT")

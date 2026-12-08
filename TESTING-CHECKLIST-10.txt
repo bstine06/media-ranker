@@ -32,3 +32,18 @@ BROWSE SEARCH: TAG LIST CLOSES
     again clears the search
 [ ] Click back into the box, or type: the list comes back
 [ ] List closed by Esc: Space Space just types, no pill
+
+SWEEP: SMALLER COPIES OF LARGE PICTURES + TILE CAP
+[ ] Sweep with the big pictures that stuttered: 1, 2 and 3 lanes,
+    cruising and held E: smooth as they come on
+[ ] They still look sharp in the lanes (a copy 2048 px on its long side)
+[ ] G on a big picture: the file view ends up full quality (the copy
+    shows first, the full one swaps in without a blink); back: fine
+[ ] A HEIC, a PNG, a GIF (still animates), a turned (R) and a cropped
+    picture in the lanes: right way up, right shape
+[ ] Finder: _sift/small fills with copies as Sweep shows big pictures;
+    small pictures get none
+[ ] 3 lanes on a wide window: no tile vanishes on the left while it's
+    still on screen (held E and held Q too)
+[ ] Fast forward at 3 lanes: no blank stretch at the right edge, no
+    black videos (the cap went from 20 to 30 per lane)

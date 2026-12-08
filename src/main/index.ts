@@ -7,6 +7,7 @@ import { closeDb } from "./db";
 import { initExports } from "./exports";
 import { getMimeType, isBrowserNative } from "./formats";
 import { getDisplayCopy } from "./displayCopy";
+import { getSmallCopy } from "./smallCopy";
 import { createReadStream, existsSync, statSync } from "fs";
 import { previousVersionPath } from "./previousVersion";
 import { initModel } from "./model";
@@ -219,8 +220,16 @@ app.whenReady().then(() => {
         let contentType = getMimeType(path.extname(filePath));
 
         try {
-            // Formats Chromium can't decode are served as a JPEG copy.
-            if (!isBrowserNative(path.extname(filePath))) {
+            // A lane's tile (&small): a large picture's smaller copy, if it has one.
+            const small =
+                library.rootPath && version && /^[0-9a-f]+$/i.test(version) && new URLSearchParams(query).has("small")
+                    ? await getSmallCopy(library.rootPath, filePath, version)
+                    : null;
+            if (small) {
+                filePath = small;
+                contentType = "image/jpeg";
+            } else if (!isBrowserNative(path.extname(filePath))) {
+                // Formats Chromium can't decode are served as a JPEG copy.
                 filePath = await getDisplayCopy(filePath);
                 contentType = "image/jpeg";
             }

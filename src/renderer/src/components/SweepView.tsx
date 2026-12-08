@@ -232,8 +232,12 @@ const POINTER_AT = 0.4;
 const BUFFER_PX = 2500;
 /** Most files kept in the row (the rest are dropped from the far end). Each
  *  is a player holding its video: three lanes of 40 (fast forward fills
- *  them) was too many for big files. */
-const MAX_ITEMS = 20;
+ *  them) was too many for big files; 20 ran out at three lanes (thin
+ *  tiles), dropping ones still on screen. */
+const MAX_ITEMS = 30;
+/** A tile is only dropped once it's this far (px) past the edge behind:
+ *  at the cap, the row waits to fetch more rather than drop one on screen. */
+const KEEP_BEHIND_PX = 600;
 /** Videos about to come on screen start playing this long (s) before they
  *  arrive at the lane's speed, so they're moving on arrival; a fixed
  *  distance meant 10+ s of off-screen playing at slow speeds. */
@@ -1368,6 +1372,13 @@ function StripLane({
         const needRight = !goingBack && offset.current + total < width + BUFFER_PX;
         const needLeft = goingBack && offset.current > -BUFFER_PX;
         if (!needRight && !needLeft) return;
+        const now = itemsRef.current;
+        if (now.length >= MAX_ITEMS) {
+            const behind = needRight
+                ? offset.current + widthOf(now[0]) < -KEEP_BEHIND_PX
+                : offset.current + total - widthOf(now[now.length - 1]) > width + KEEP_BEHIND_PX;
+            if (!behind) return;
+        }
 
         fetching.current = true;
         const item = await makeItem();
@@ -1762,6 +1773,7 @@ function StripTile({
                     onClick,
                     livePlay,
                     liveTag,
+                    small: !inspected,
                 }}
             />
             {stamp != null && !stamp.off && <HeartStamp n={stamp.n} at={stamp.at} size={stampSize(height)} stick />}
