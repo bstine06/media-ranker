@@ -5,6 +5,35 @@
 import { useEffect, useState } from "react";
 import type { FilterNode, MeasurersState } from "@renderer/shared/types/types";
 
+/** One file's numbers, kept current as measurers measure it (or forget). */
+export function useFileMeasurements(hash: string | null): { id: string; name: string; value: number | null }[] {
+    const [list, setList] = useState<{ id: string; name: string; value: number | null }[]>([]);
+    useEffect(() => {
+        setList([]);
+        if (!hash) return;
+        let gone = false;
+        const load = () =>
+            window.api
+                .measurersForFile(hash)
+                .then((l) => !gone && setList(l))
+                .catch(() => {});
+        load();
+        const offMeasured = window.api.onMeasurersMeasured((m) => m.hash === hash && load());
+        // (Measure again clears numbers: a status follows.)
+        const offStatus = window.api.onMeasurersStatus(() => load());
+        return () => {
+            gone = true;
+            offMeasured();
+            offStatus();
+        };
+    }, [hash]);
+    return list;
+}
+
+/** A measurement for showing: up to one decimal; null: none. */
+export const formatMeasurement = (v: number | null): string =>
+    v == null ? "none" : Number(v.toFixed(1)).toLocaleString();
+
 /** The measurers, looked for again when a view using them opens. */
 export function useMeasurers(): MeasurersState | null {
     const [state, setState] = useState<MeasurersState | null>(null);

@@ -625,6 +625,8 @@ const api = {
     measurersMeasureAgain: (id: string): Promise<void> => ipcRenderer.invoke("measurers:measure-again", id),
     measurersOpenFolder: (): Promise<void> => ipcRenderer.invoke("measurers:open-folder"),
     measurersValues: (id: string): Promise<Record<string, number | null>> => ipcRenderer.invoke("measurers:values", id),
+    measurersForFile: (hash: string): Promise<{ id: string; name: string; value: number | null }[]> =>
+        ipcRenderer.invoke("measurers:for-file", hash),
     onMeasurersMeasured: (callback: (m: { measurer: string; hash: string; value: number | null }) => void) => {
         const handler = (_: unknown, m: { measurer: string; hash: string; value: number | null }) => callback(m);
         return listen("measurers:measured", handler);

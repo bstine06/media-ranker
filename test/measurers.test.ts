@@ -94,6 +94,11 @@ describe("measuring and searching", () => {
         expect(status().error).toBeNull();
         const values = getDb().prepare(`SELECT value FROM measurements ORDER BY value`).all() as { value: number | null }[];
         expect(values.map((v) => v.value)).toEqual([null, 6, 10, 14]);
+        // One file's numbers, for the file view (by measurer, named); none: null.
+        const forFile = (p: string) => handlers.get("measurers:for-file")!({}, getDb().prepare(`SELECT content_hash FROM files WHERE path = ?`).pluck().get(p));
+        expect(await forFile("abcdef.mp4")).toEqual([{ id: "size", name: "Name length", value: 10 }]);
+        expect(await forFile("none.mp4")).toEqual([{ id: "size", name: "Name length", value: null }]);
+        expect(await forFile("photo.jpg")).toEqual([]);
 
         expect(countFilter(range(8, 12), null)).toMatchObject({ matches: 1, unmeasured: 0 });
         expect(countFilter(range(null, 10), null).matches).toBe(2);

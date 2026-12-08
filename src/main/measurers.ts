@@ -218,6 +218,18 @@ const send = (channel: string, payload: unknown): void => {
 };
 const sendStatus = (): void => send("measurers:status", getMeasurerStatus());
 
+/** A file's numbers, by measurer (built-ins first, as listed); null: none. */
+export function measurementsOf(hash: string): { id: string; name: string; value: number | null }[] {
+    const db = peekDb();
+    if (!db) return [];
+    const rows = db.prepare(`SELECT measurer, value FROM measurements WHERE content_hash = ?`).all(hash) as {
+        measurer: string;
+        value: number | null;
+    }[];
+    const byMeasurer = new Map(rows.map((r) => [r.measurer, r.value]));
+    return measurers.filter((m) => byMeasurer.has(m.id)).map((m) => ({ id: m.id, name: m.name, value: byMeasurer.get(m.id)! }));
+}
+
 /** Every number a measurer has given (content hash → value; null: none). */
 function valuesOf(id: string): Record<string, number | null> {
     const db = peekDb();
@@ -502,6 +514,7 @@ export function initMeasurers(): void {
     );
     ipcMain.handle("measurers:measure-again", (_e, id: string) => measureAgain(String(id)));
     ipcMain.handle("measurers:values", (_e, id: string) => valuesOf(String(id)));
+    ipcMain.handle("measurers:for-file", (_e, hash: string) => measurementsOf(String(hash)));
     ipcMain.handle("measurers:open-folder", async () => {
         const dir = measurersDir();
         if (!existsSync(dir)) mkdirSync(dir, { recursive: true });

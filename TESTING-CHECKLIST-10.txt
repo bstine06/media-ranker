@@ -115,3 +115,11 @@ MEASURERS: BATCH MODE
     "printed "…" unasked (logs belong on stderr)"
 [ ] A script that crashes mid-run: stops with its last error line
 [ ] "batch": "yes" (not true/false): amber problem in Settings
+
+FILE VIEW: MEASUREMENTS
+[ ] A video's file view: under the points / rank, one line per measurer
+    that has measured it: "BPM 120.3", "Loudness (LUFS) -14.2"
+[ ] No beat: "BPM none"; not measured yet: no line
+[ ] A file being measured while its view is open: its line appears
+[ ] Measure again: the line goes, then comes back
+[ ] Photos (no measurers for them): nothing extra

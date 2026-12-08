@@ -475,6 +475,8 @@ declare global {
             measurersOpenFolder: () => Promise<void>;
             /** Every number a measurer has given (content hash → value; null: none). */
             measurersValues: (id: string) => Promise<Record<string, number | null>>;
+            /** One file's numbers, by measurer (null: none); measured ones only. */
+            measurersForFile: (hash: string) => Promise<{ id: string; name: string; value: number | null }[]>;
             onMeasurersStatus: (callback: (s: import("./src/shared/types/types").MeasurersState) => void) => () => void;
             onMeasurersMeasured: (
                 callback: (m: { measurer: string; hash: string; value: number | null }) => void,

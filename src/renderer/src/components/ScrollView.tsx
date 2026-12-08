@@ -10,6 +10,7 @@ import { KEYS, isTyping } from "@renderer/lib/keys";
 import { FolderIcon } from "./icons/FolderIcon";
 import ThumbnailImage from "@renderer/shared/components/ThumbnailImage";
 import { formatFileSize } from "@renderer/lib/media";
+import { formatMeasurement, useFileMeasurements } from "@renderer/lib/measurers";
 import { showInFolder } from "@renderer/lib/filesystem";
 import { MediaSlide } from "./MediaSlide";
 import { MediaSpot, playerSelector, useMediaScope, type TileShape } from "@renderer/media/MediaLayer";
@@ -677,6 +678,7 @@ export default function ScrollView({
                                     {libraryRank} of {rankedTotal}
                                 </span>
                             )}
+                            <FileMeasurements hash={currentFile.content_hash} />
                         </div>
                         <div className="relative flex items-center gap-0.5">
                         {onSimilar && (
@@ -782,5 +784,21 @@ export default function ScrollView({
                 </div>
             )}
         </div>
+    );
+}
+
+/** The file's numbers from the measurers (Loudness, BPM…), one per line;
+ *  nothing until it has some. */
+function FileMeasurements({ hash }: { hash: string }): JSX.Element | null {
+    const list = useFileMeasurements(hash);
+    if (list.length === 0) return null;
+    return (
+        <>
+            {list.map((m) => (
+                <span key={m.id} className="text-neutral-500 text-xs tabular-nums" title="From a measurer (Settings → Measurers)">
+                    {m.name} <span className="text-neutral-400">{formatMeasurement(m.value)}</span>
+                </span>
+            ))}
+        </>
     );
 }
