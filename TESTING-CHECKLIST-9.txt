@@ -649,50 +649,50 @@ Later
     search runs
 
 ── 36. COMPARE'S MARK (WAS THE HEART) ──────────────────────────────────
-[ ] Sidebar: Compare's icon is two overlapping rounded tiles (outline)
-[ ] Sweep: the cursor over the strip is the same shape, white
-[ ] Sweep: click a file: a pink filled stamp of that shape lands under the
+[x] Sidebar: Compare's icon is two overlapping rounded tiles (outline)
+[x] Sweep: the cursor over the strip is the same shape, white
+[x] Sweep: click a file: a pink filled stamp of that shape lands under the
     cursor and rides along with the tile until it leaves
-[ ] Sweep hint line reads "click or S: to Compare"
-[ ] S in Browse / file view / Pass: the pink stamp floats and fades
-[ ] Compare: a queued file's card has the small pink mark (top left, hidden
+[x] Sweep hint line reads "click or S: to Compare"
+[x] S in Browse / file view / Pass: the pink stamp floats and fades
+[x] Compare: a queued file's card has the small pink mark (top left, hidden
     by H); hover title "Queued: still to be placed"
-[ ] Compare strip: pink mark + "N to place" while files are queued
-[ ] File view: the Show similar button is now an ≈ sign
+[x] Compare strip: pink mark + "N to place" while files are queued
+[x] File view: the Show similar button is now an ≈ sign
 
 ── 37. COMPARE: TOP / BOTTOM ───────────────────────────────────────────
 Strip
-[ ] The "Unsettled files" button is gone; "Top" and "Bottom" buttons in
+[x] The "Unsettled files" button is gone; "Top" and "Bottom" buttons in
     its place, both off at first, then "Whole library"
-[ ] Top on: "Settling the top"; Bottom on: "Settling the bottom"; both:
+[x] Top on: "Settling the top"; Bottom on: "Settling the bottom"; both:
     "Settling the top and bottom"; both off: "Whole library"
-[ ] Clicking them never takes the focus (Space still picks after)
-[ ] They stay as set after quitting and reopening
-[ ] Queued files (from Sweep / S) still come first with either on
+[x] Clicking them never takes the focus (Space still picks after)
+[x] They stay as set after quitting and reopening
+[x] Queued files (from Sweep / S) still come first with either on
 Settings → Compare
-[ ] Two rows, Top and Bottom: a % box, a files box, "Kept as %" at first
+[x] Two rows, Top and Bottom: a % box, a files box, "Kept as %" at first
     (10%), the files box grey showing ≈10% of the library
-[ ] Type 200 in Bottom's files box: it turns white, the % box goes grey
+[x] Type 200 in Bottom's files box: it turns white, the % box goes grey
     and shows the share, the caption reads "Kept as file count"
-[ ] Type in the % box again: back to "Kept as %"
-[ ] Over 50% gets held at 50; over half the library in files gets held
+[x] Type in the % box again: back to "Kept as %"
+[x] Over 50% gets held at 50; over half the library in files gets held
     at half
-[ ] Clearing a box while typing doesn't jump; leaving it shows the value
+[x] Clearing a box while typing doesn't jump; leaving it shows the value
 Feel (hard to see quickly, over a session)
-[ ] Bottom on: the low end shows up far more; the same few files near
+[x] Bottom on: the low end shows up far more; the same few files near
     the bottom keep meeting files around the line
-[ ] Top on: high files show up far more, against close scores
-[ ] Middle files still show up now and then (about 1 set in 5)
+[x] Top on: high files show up far more, against close scores
+[x] Middle files still show up now and then (about 1 set in 5)
 
 ── 38. EVERYTHING IS SIFT ──────────────────────────────────────────────
-[ ] Title bar, header, welcome screen, Dock and menu bar say Sift
-[ ] First launch after this: settings, last library and the downloaded
+[x] Title bar, header, welcome screen, Dock and menu bar say Sift
+[x] First launch after this: settings, last library and the downloaded
     model are all still there (nothing to set up or download again)
-[ ] Finder → ~/Library/Application Support: a "Sift Media" folder (with a
+[x] Finder → ~/Library/Application Support: a "Sift Media" folder (with a
     hidden .sift-app file); the old folder it came from is gone
-[ ] Any other old folder (Unfuck / media-ranker / Media Ranker) is left
+[x] Any other old folder (Unfuck / media-ranker / Media Ranker) is left
     as it was: safe to delete by hand once Sift works
-[ ] Delete a file, quit: the library has no .media-ranker-undo or
+[x] Delete a file, quit: the library has no .media-ranker-undo or
     .sift-undo folder left (show hidden files: ⇧⌘.)
 
 ── 39. LIVE PHOTOS ─────────────────────────────────────────────────────
@@ -728,53 +728,53 @@ Rotate / crop / Bake
 
 ── 40. CULL ROUND (Pass) ────────────────────────────────────────────────
 Lobby
-[ ] Pass lobby has a Cull section under the suggested cards: a short
+[x] Pass lobby has a Cull section under the suggested cards: a short
     explanation, "Worst [10] [%|files]", "24 of 240 ranked files here",
     Start cull
-[ ] Check one collection in the sidebar: the count follows it
-[ ] Never-compared files aren't counted ("ranked")
-[ ] Switching % ↔ files keeps the same number of files
-[ ] The size is kept after restarting the app
-[ ] A scope with no ranked files: "No ranked files here yet"
+[x] Check one collection in the sidebar: the count follows it
+[x] Never-compared files aren't counted ("ranked")
+[x] Switching % ↔ files keeps the same number of files
+[x] The size is kept after restarting the app
+[x] A scope with no ranked files: "No ranked files here yet"
 Round
-[ ] Starts on the scope's lowest-ranked file; E goes to the next-worst
-[ ] The file left behind gets red bars top and bottom + "🗑 delete"
-[ ] Space on a file: no bars (kept); Space again: undecided
-[ ] Q back onto a deleted one, Space: kept; Space again: delete again
-[ ] S: stamp, "to Compare" badge, file shows up first in Compare's queue
-[ ] Strip: Exit · Cull · n / N · counts · key hints
-[ ] G opens the file view and comes back; R rotates; F full screen
-[ ] Leave Pass for another view and come back: the round is still there
-[ ] Exit with files marked: "Leave this cull?" Nothing deleted
+[x] Starts on the scope's lowest-ranked file; E goes to the next-worst
+[x] The file left behind gets red bars top and bottom + "🗑 delete"
+[x] Space on a file: no bars (kept); Space again: undecided
+[x] Q back onto a deleted one, Space: kept; Space again: delete again
+[x] S: stamp, "to Compare" badge, file shows up first in Compare's queue
+[x] Strip: Exit · Cull · n / N · counts · key hints
+[x] G opens the file view and comes back; R rotates; F full screen
+[x] Leave Pass for another view and come back: the round is still there
+[x] Exit with files marked: "Leave this cull?" Nothing deleted
 End
-[ ] After the last file: "Cull done" card with counts, Review & delete
-[ ] Space on the end card (or the button) opens the review
-[ ] Review: whole thumbnails with red frames, hover zoom works
-[ ] Click one: frame goes, dimmed, count on Delete drops; click again: back
-[ ] Esc / Back: returns to the end card, choices kept
-[ ] Delete N files: they go, back to the lobby; ⌘Z brings ALL back
-[ ] Nothing marked to delete: "Nothing to delete", no button
-[ ] Review: G over a thumbnail opens it in the file view (flies from the
+[x] After the last file: "Cull done" card with counts, Review & delete
+[x] Space on the end card (or the button) opens the review
+[x] Review: whole thumbnails with red frames, hover zoom works
+[x] Click one: frame goes, dimmed, count on Delete drops; click again: back
+[x] Esc / Back: returns to the end card, choices kept
+[x] Delete N files: they go, back to the lobby; ⌘Z brings ALL back
+[x] Nothing marked to delete: "Nothing to delete", no button
+[x] Review: G over a thumbnail opens it in the file view (flies from the
     thumbnail); Q / E step through the review's files; Esc or G closes it
     and it lands back on its thumbnail; the review is still there
 
 ── 41. THE _sift FOLDER ─────────────────────────────────────────────────
 (Before: copy a library aside if you want a fallback. The move is renames
 only, inside the library.)
-[ ] Open an existing library: its root now has one "_sift" folder and no
+[x] Open an existing library: its root now has one "_sift" folder and no
     _media_index.db, _model_index.db, _thumbnails, _exports, .sift-undo
-[ ] Inside _sift: library.db (+ -wal/-shm while open), model.db,
+[x] Inside _sift: library.db (+ -wal/-shm while open), model.db,
     thumbnails/, Exports/ (if you had exports), backups/ (old
     pre-migration backups), undo/ (only while something's undoable)
-[ ] Ranks, tags, picks, Compare history all still there
-[ ] Thumbnails show at once (no rebuilding)
-[ ] Exports view: old exports still listed, open and drag out
-[ ] Model: search still works without rebuilding the index
-[ ] _sift doesn't show as a collection in the sidebar
-[ ] Delete a file: _sift/undo appears; ⌘Z brings it back; quit: undo/
+[x] Ranks, tags, picks, Compare history all still there
+[x] Thumbnails show at once (no rebuilding)
+[x] Exports view: old exports still listed, open and drag out
+[x] Model: search still works without rebuilding the index
+[x] _sift doesn't show as a collection in the sidebar
+[x] Delete a file: _sift/undo appears; ⌘Z brings it back; quit: undo/
     goes away and the file is in the Trash
-[ ] Make a new export: it lands in _sift/Exports
-[ ] Creating a collection named "_sift": refused ("That name is reserved")
+[x] Make a new export: it lands in _sift/Exports
+[x] Creating a collection named "_sift": refused ("That name is reserved")
 
 ── 42. POLISH PASS (2026-12-04) ─────────────────────────────────────────
 Cull review marks
@@ -841,58 +841,58 @@ Pills without the Model
     it back
 
 45. Sweep stamps (undo, Space, hover)
-[ ] Click a tile: stamp; ⌘Z: the stamp goes (toast "Undid: Sent … to Compare")
-[ ] ⇧⌘Z: the stamp comes back in the same spot
-[ ] Space stamps the file under the pointer, like S
-[ ] Click a tile that's already stamped: nothing changes (no new stamp,
+[x] Click a tile: stamp; ⌘Z: the stamp goes (toast "Undid: Sent … to Compare")
+[x] ⇧⌘Z: the stamp comes back in the same spot
+[x] Space stamps the file under the pointer, like S
+[x] Click a tile that's already stamped: nothing changes (no new stamp,
     no undo step); ⌘Z still takes that stamp off
-[ ] Undo the heart from Compare's queue side (⌘Z in another view):
+[x] Undo the heart from Compare's queue side (⌘Z in another view):
     back in Sweep, the stamp is gone if the tile is still on screen
-[ ] Overlay hidden (H): click, S and Space don't stamp
-[ ] Sidebar hover on Sweep: "files stream past; click one to queue it
+[x] Overlay hidden (H): click, S and Space don't stamp
+[x] Sidebar hover on Sweep: "files stream past; click one to queue it
     for Compare"
-[ ] Hint at the bottom right says "click, S or Space: to Compare"
+[x] Hint at the bottom right says "click, S or Space: to Compare"
 
 46. Sweep keys (Tab lanes, W pause, Q / E held)
-[ ] Default: lanes go forward at the set speed
-[ ] Hold E: fast forward at once, climbing; let go: forward, set speed
-[ ] Hold Q: fast reverse at once; let go: forward, set speed
-[ ] W: pause at once (❚❚ in the corner); W again: quick ramp up to
+[x] Default: lanes go forward at the set speed
+[x] Hold E: fast forward at once, climbing; let go: forward, set speed
+[x] Hold Q: fast reverse at once; let go: forward, set speed
+[x] W: pause at once (❚❚ in the corner); W again: quick ramp up to
     forward (not a jump)
-[ ] Paused, tap E: quick ramp, then forward at the set speed (= play)
-[ ] Paused, hold Q: quick ramp into fast reverse; let go: forward
-[ ] Hold E, then hold Q too, let go of Q: back to fast forward (E still
+[x] Paused, tap E: quick ramp, then forward at the set speed (= play)
+[x] Paused, hold Q: quick ramp into fast reverse; let go: forward
+[x] Hold E, then hold Q too, let go of Q: back to fast forward (E still
     held); let go of E: forward
-[ ] 2 lanes: Tab moves the pointer to the other lane, same height;
+[x] 2 lanes: Tab moves the pointer to the other lane, same height;
     Shift+Tab the other way; 1 lane: Tab does nothing (focus doesn't move)
-[ ] "Q / W / E move all lanes" on: W pauses every lane; off: only the
+[x] "Q / W / E move all lanes" on: W pauses every lane; off: only the
     pointer's lane
-[ ] Scrub (1 / 3) a video, lanes stop; W, Q or E takes over. With
+[x] Scrub (1 / 3) a video, lanes stop; W, Q or E takes over. With
     "Scrubbing stops lanes until W, Q or E" on, they stay stopped till then
-[ ] Edge zones (mouse at the edges) still speed up / rewind
-[ ] Leave the window while holding Q: back to forward
+[x] Edge zones (mouse at the edges) still speed up / rewind
+[x] Leave the window while holding Q: back to forward
 
 47. Stamp queue in Compare (faster, no loop, pause, Placed)
-[ ] Stamp 20+ files in Sweep, open Compare: a stamped file in each set,
+[x] Stamp 20+ files in Sweep, open Compare: a stamped file in each set,
     mostly beside unstamped files; two stamped together only now and then
-[ ] The same few stamped files take turns (about 6 at a time), not all
+[x] The same few stamped files take turns (about 6 at a time), not all
     of them spread thin; the count in the strip goes down steadily
-[ ] A pick that places a stamped file: "Placed · #N" flashes at the top
+[x] A pick that places a stamped file: "Placed · #N" flashes at the top
     for under two seconds; a three placing two shows both places
-[ ] A placed file doesn't come back into the queue later in the session,
+[x] A placed file doesn't come back into the queue later in the session,
     even if its score moves (count never goes up without a new stamp)
-[ ] Stamp a placed file again (S): back in the queue, count +1
-[ ] No stamped file gets more than about 12 picks before it's placed
-[ ] Click the count: "· paused", grey mark; Compare goes back to normal
+[x] Stamp a placed file again (S): back in the queue, count +1
+[x] No stamped file gets more than about 12 picks before it's placed
+[x] Click the count: "· paused", grey mark; Compare goes back to normal
     sets (stamped files only by chance); click again: they come first again
-[ ] Paused stays paused when leaving Compare and coming back; a restart
+[x] Paused stays paused when leaving Compare and coming back; a restart
     starts unpaused
-[ ] Top on while stamped files wait: Top looks dimmed, hover ends "After
+[x] Top on while stamped files wait: Top looks dimmed, hover ends "After
     the N stamped files", strip says "Placing stamped files"; pause the
     queue: Top lit as normal, "Settling the top"
-[ ] Top's hover: "Spend extra picks ordering the very top"; with Top on
+[x] Top's hover: "Spend extra picks ordering the very top"; with Top on
     and no queue, the top files settle sooner than before (fewer repeats)
-[ ] ⌘Z on a pick that placed a stamped file: it's back in the queue
+[x] ⌘Z on a pick that placed a stamped file: it's back in the queue
 
 48. Tag pointer: no auto-pick on a timer
 [ ] Open the picker, Tab back to an earlier tag, wait 5 s: nothing is
@@ -903,47 +903,47 @@ Pills without the Model
 
 49. Make tag from the pointer; file view tag box (pointer put away)
 Pointer search
-[ ] Type a name no tag has: the list ends with "+ Make tag "…"";
+[x] Type a name no tag has: the list ends with "+ Make tag "…"";
     partial matches above it, a line between
-[ ] Space Space (or Enter) on that row: the tag is made, no category, and
+[x] Space Space (or Enter) on that row: the tag is made, no category, and
     becomes the pointer's tag; Space puts it on the file under the pointer
-[ ] Clicking the row does the same
-[ ] Type an existing tag's exact name: no Make row
-[ ] Tab / Shift+Tab step onto the Make row and round again
-[ ] ⌘Z after making one: "Undid: Created tag …"
+[x] Clicking the row does the same
+[x] Type an existing tag's exact name: no Make row
+[x] Tab / Shift+Tab step onto the Make row and round again
+[x] ⌘Z after making one: "Undid: Created tag …"
 File view, pointer showing
-[ ] No tag box in the panel; Tab opens the pointer as before; E Space E
+[x] No tag box in the panel; Tab opens the pointer as before; E Space E
     Space tags file after file with the carried tag
 File view, pointer put away (H over the picture)
-[ ] The tag box shows under the tags ("Add tag… (Tab)")
-[ ] Tab (mouse anywhere in the file view) focuses the box; the pointer
+[x] The tag box shows under the tags ("Add tag… (Tab)")
+[x] Tab (mouse anywhere in the file view) focuses the box; the pointer
     stays away
-[ ] Nothing typed: "Recent" list of tags picked in the pointer or put on
+[x] Nothing typed: "Recent" list of tags picked in the pointer or put on
     with the box, newest first; Tab / ↓ / ↑ move; Space Space puts the
     highlighted one on at once
-[ ] Typing: same matches as the pointer (typos forgiven); Space Space or
+[x] Typing: same matches as the pointer (typos forgiven); Space Space or
     Enter puts the highlighted tag on the file at once; the box clears and
     stays focused for the next one
-[ ] A tag the file already has shows ✓ (greyed); Space Space / Enter on
+[x] A tag the file already has shows ✓ (greyed); Space Space / Enter on
     it does nothing; × on the pill still removes tags
-[ ] No match: "Make tag "…"" makes it (no category) and puts it on
-[ ] A tag the folder rules out: refused, red note under the tags as before
-[ ] Esc leaves the box (file view stays open); then Q / E step files
-[ ] Recent list survives a restart; another library has its own list
-[ ] T or H over the picture brings the pointer back: the box goes
-[ ] File view from Pass (G): pointer on, no box
-[ ] Browse / Compare with the pointer put away: Tab brings it back as before
+[x] No match: "Make tag "…"" makes it (no category) and puts it on
+[x] A tag the folder rules out: refused, red note under the tags as before
+[x] Esc leaves the box (file view stays open); then Q / E step files
+[x] Recent list survives a restart; another library has its own list
+[x] T or H over the picture brings the pointer back: the box goes
+[x] File view from Pass (G): pointer on, no box
+[x] Browse / Compare with the pointer put away: Tab brings it back as before
 
 50. Compare: ` fill zoom, rank bubble
-[ ] ` zooms every card to fill (no black bars), around the centre; ` again
+[x] ` zooms every card to fill (no black bars), around the centre; ` again
     back to the whole picture; instant, no ease; new files show zoomed at once
-[ ] Portrait in a wide card, landscape in a narrow one, 2 and 3 cards,
+[x] Portrait in a wide card, landscape in a narrow one, 2 and 3 cards,
     a turned (R) file, a cropped file, a video, a GIF, a Live Photo
-[ ] Zoomed: R turns and stays filled; the next pick's files come in filled
-[ ] Stays on leaving Compare and coming back; off after a restart
-[ ] Zoomed: loser blur stays inside its card; G file view flies out and
+[x] Zoomed: R turns and stays filled; the next pick's files come in filled
+[x] Stays on leaving Compare and coming back; off after a restart
+[x] Zoomed: loser blur stays inside its card; G file view flies out and
     back without leaving a stray big picture over the next card
-[ ] Rank bubble "#12" beside the collection pill (and stamp mark if
+[x] Rank bubble "#12" beside the collection pill (and stamp mark if
     stamped); same number as "Placed · #12" and the file view's rank
-[ ] Never-compared file: no bubble; after its first pick it gets one
-[ ] H hides it with the pill; sidebar library rank off hides it
+[x] Never-compared file: no bubble; after its first pick it gets one
+[x] H hides it with the pill; sidebar library rank off hides it

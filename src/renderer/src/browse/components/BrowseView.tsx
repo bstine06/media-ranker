@@ -719,6 +719,10 @@ export default function BrowseView({
         );
     }, [searchText, allTags, pills]);
     useEffect(() => setSuggestAt(0), [searchText]);
+    // The list shows only while the box has focus; Esc closes it, typing
+    // or clicking the box opens it again.
+    const [suggestOpen, setSuggestOpen] = useState(false);
+    const showSuggest = suggestOpen && suggestions.length > 0;
     const pickSuggestion = (tag: DbTagWithCategory) => {
         setPills((p) => [...p, tag]);
         setSearchText("");
@@ -1565,19 +1569,30 @@ export default function BrowseView({
             <input
                 value={searchText}
                 hidden={!!similar}
-                onChange={(e) => setSearchText(e.target.value)}
-                onFocus={() => !searchText && setHistoryOpen(true)}
-                onClick={() => !searchText && setHistoryOpen(true)}
+                onChange={(e) => {
+                    setSearchText(e.target.value);
+                    setSuggestOpen(true);
+                }}
+                onFocus={() => {
+                    setSuggestOpen(true);
+                    if (!searchText) setHistoryOpen(true);
+                }}
+                onBlur={() => setSuggestOpen(false)}
+                onClick={() => {
+                    setSuggestOpen(true);
+                    if (!searchText) setHistoryOpen(true);
+                }}
                 onKeyDown={(e) => {
                     e.stopPropagation();
                     if (e.key === "Escape") {
-                        if (searchText || pills.length > 0) clearSearch();
+                        if (showSuggest) setSuggestOpen(false);
+                        else if (searchText || pills.length > 0) clearSearch();
                         else (e.target as HTMLInputElement).blur();
-                    } else if (e.key === " " && suggestions.length > 0 && searchText.endsWith(" ")) {
+                    } else if (e.key === " " && showSuggest && searchText.endsWith(" ")) {
                         // Space Space: the suggested tag (one space just types).
                         e.preventDefault();
                         pickSuggestion(suggestions[Math.min(suggestAt, suggestions.length - 1)]);
-                    } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && suggestions.length > 0) {
+                    } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && showSuggest) {
                         e.preventDefault();
                         const n = suggestions.length;
                         setSuggestAt((i) => (i + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
@@ -1687,7 +1702,7 @@ export default function BrowseView({
                     onChanged={() => setMarksVersion((v) => v + 1)}
                 />
             )}
-            {!similar && suggestions.length > 0 && (
+            {!similar && showSuggest && (
                 <div className="absolute left-10 top-full z-40 mt-1 flex min-w-[14rem] flex-col rounded-md border border-neutral-700 bg-neutral-900 py-1 text-xs shadow-xl">
                     {suggestions.map((tag, i) => (
                         <button
