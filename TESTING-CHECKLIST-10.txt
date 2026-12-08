@@ -70,13 +70,13 @@ EVEN OUT LOUDNESS (Settings → General)
 MEASURERS (your own numbers, searchable in the filter)
 [ ] Settings → Measurers with none installed: the "None yet…" note and
     a Measurers folder Open button; Open makes and opens the folder
-[ ] Make measurers/bpm/ with measurer.json
+[x] Make measurers/bpm/ with measurer.json
     {"name": "BPM", "command": "python3 bpm.py", "types": ["video"]}
     and your script: reopen Settings, BPM shows (no restart needed), off
 [ ] A folder with a broken measurer.json: shows in amber with why
-[ ] Switch BPM on: "Measuring: N of M files" counts up; photos never
+[x] Switch BPM on: "Measuring: N of M files" counts up; photos never
     get the script (videos only)
-[ ] python3 from Homebrew is found (the command runs in your login
+[x] python3 from Homebrew is found (the command runs in your login
     shell, so your PATH applies)
 [ ] A script that crashes: BPM stops on the first file, "Stopped: …"
     in red with the file and the error; off then on tries again
@@ -117,7 +117,7 @@ MEASURERS: BATCH MODE
 [ ] "batch": "yes" (not true/false): amber problem in Settings
 
 FILE VIEW: MEASUREMENTS
-[ ] A video's file view: under the points / rank, one line per measurer
+[x] A video's file view: under the points / rank, one line per measurer
     that has measured it: "BPM 120.3", "Loudness (LUFS) -14.2"
 [ ] No beat: "BPM none"; not measured yet: no line
 [ ] A file being measured while its view is open: its line appears
