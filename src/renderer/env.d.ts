@@ -468,6 +468,14 @@ declare global {
                 callback: (s: import("./src/shared/types/types").SkillsState) => void,
             ) => () => void;
             onModelStatus: (callback: (s: import("./src/shared/types/types").ModelStatus) => void) => () => void;
+            /** Loudness normalization (main/loudness.ts): measuring status,
+             *  every measured value (content hash → LUFS; null: no sound),
+             *  and the setting (measuring runs only while on). */
+            loudnessStatus: () => Promise<import("./src/shared/types/types").LoudnessStatus>;
+            loudnessAll: () => Promise<Record<string, number | null>>;
+            loudnessSetOn: (on: boolean) => Promise<void>;
+            onLoudnessStatus: (callback: (s: import("./src/shared/types/types").LoudnessStatus) => void) => () => void;
+            onLoudnessMeasured: (callback: (m: { hash: string; lufs: number | null }) => void) => () => void;
 
             // Undo history (see main/undo.ts)
             historyList: () => Promise<HistoryItem[]>;

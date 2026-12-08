@@ -38,6 +38,8 @@ export function readSettings(saved: Record<string, unknown>) {
         tileSize: savedNum("tileSize", 200, 100, 300),
         showTagCategoryNames: savedBool("showTagCategoryNames", true),
         pauseWhenUnfocused: savedBool("pauseWhenUnfocused", true),
+        // Videos played at one loudness (lib/loudness); measuring runs only while on.
+        normalizeLoudness: savedBool("normalizeLoudness", true),
         alwaysShowUnsorted: savedBool("alwaysShowUnsorted", false),
         showHistory: savedBool("showHistory", false),
         showLibraryRank: savedBool("showLibraryRank", true),

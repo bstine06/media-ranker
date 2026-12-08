@@ -26,6 +26,7 @@ import FilterBuilder from "./FilterBuilder";
 import { useGuardedMove } from "@renderer/hooks/useGuardedMove";
 import { useEdgeResize } from "@renderer/hooks/useEdgeResize";
 import { usePendingChange } from "@renderer/contexts/PendingChangeContext";
+import { useLoudnessStatus } from "@renderer/lib/loudness";
 
 /** The sidebar's widest (px), dragging its right edge. */
 const SIDEBAR_MAX = 400;
@@ -525,6 +526,8 @@ function SettingsModal({
         toggleShowTagCategoryNames,
         pauseWhenUnfocused,
         togglePauseWhenUnfocused,
+        normalizeLoudness,
+        toggleNormalizeLoudness,
         alwaysShowUnsorted,
         toggleAlwaysShowUnsorted,
         showHistory,
@@ -599,6 +602,12 @@ function SettingsModal({
                                 value={volume}
                                 onChange={handleVolumeChange}
                             />
+                            <ToggleRow
+                                label="Even out loudness between videos"
+                                on={normalizeLoudness}
+                                onToggle={toggleNormalizeLoudness}
+                            />
+                            {normalizeLoudness && <LoudnessProgress />}
                             <ToggleRow
                                 label="Pause videos when the app isn't focused"
                                 on={pauseWhenUnfocused}
@@ -835,6 +844,17 @@ function ActionRow({
                 {button}
             </button>
         </div>
+    );
+}
+
+/** Under the loudness setting while videos are still being measured. */
+function LoudnessProgress(): JSX.Element | null {
+    const status = useLoudnessStatus();
+    if (!status || status.done >= status.total) return null;
+    return (
+        <p className="-mt-1 pb-2 text-[11px] text-neutral-500">
+            Measuring loudness: {status.done.toLocaleString()} of {status.total.toLocaleString()} videos
+        </p>
     );
 }
 

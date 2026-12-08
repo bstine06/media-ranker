@@ -742,6 +742,16 @@ function runMigrations(db: Database.Database): void {
         db.exec(`ALTER TABLE tags ADD COLUMN description_off INTEGER NOT NULL DEFAULT 0`);
     }
 
+    // Migration 19: each video's loudness (LUFS; null: no sound to go by),
+    // by content hash, for loudness normalization (loudness.ts). A cache:
+    // not undo-tracked, and measured again when lost.
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS loudness (
+            content_hash TEXT PRIMARY KEY,
+            lufs         REAL
+        );
+    `);
+
     // Migration 17: a cull round under way (one, like pass_run: a bookmark,
     // not undo-tracked), so it outlasts a restart.
     db.exec(`

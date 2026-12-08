@@ -8,6 +8,7 @@ import type { DbExport } from "@main/db";
 import type { ExportJob, StartResult } from "@main/exports";
 import type { CollectionRank, SettleStats } from "@main/scores";
 import type { DuplicateState, ModelRanking, ModelStatus, SearchRanking, SkillsState } from "@main/model";
+import type { LoudnessStatus } from "@main/loudness";
 
 export interface FolderNode {
     name: string;
@@ -618,6 +619,18 @@ const api = {
     onModelStatus: (callback: (s: ModelStatus) => void) => {
         const handler = (_: unknown, s: ModelStatus) => callback(s);
         return listen("model:status", handler);
+    },
+    // ── Loudness normalization (main/loudness.ts) ──
+    loudnessStatus: (): Promise<LoudnessStatus> => ipcRenderer.invoke("loudness:status"),
+    loudnessAll: (): Promise<Record<string, number | null>> => ipcRenderer.invoke("loudness:all"),
+    loudnessSetOn: (on: boolean): Promise<void> => ipcRenderer.invoke("loudness:set-on", on),
+    onLoudnessStatus: (callback: (s: LoudnessStatus) => void) => {
+        const handler = (_: unknown, s: LoudnessStatus) => callback(s);
+        return listen("loudness:status", handler);
+    },
+    onLoudnessMeasured: (callback: (m: { hash: string; lufs: number | null }) => void) => {
+        const handler = (_: unknown, m: { hash: string; lufs: number | null }) => callback(m);
+        return listen("loudness:measured", handler);
     },
     onRanksChanged: (callback: () => void) => {
         const handler = () => callback();

@@ -392,6 +392,17 @@ export interface CollectionRank {
     medianRank: number | null;
 }
 
+/** Loudness measuring (main/loudness.ts getLoudnessStatus). */
+export interface LoudnessStatus {
+    /** The setting: measuring runs only while on. */
+    on: boolean;
+    /** Videos in the library, and how many of them are measured. */
+    total: number;
+    done: number;
+    /** The open library. */
+    root: string | null;
+}
+
 /** The Model view's state (main/model.ts getModelStatus). */
 export interface ModelStatus {
     installed: boolean;

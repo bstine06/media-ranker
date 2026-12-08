@@ -13,6 +13,7 @@ describe("saved settings", () => {
             tileSize: 200,
             showTagCategoryNames: true,
             pauseWhenUnfocused: true,
+            normalizeLoudness: true,
             alwaysShowUnsorted: false,
             showHistory: false,
             showLibraryRank: true,

@@ -4,6 +4,9 @@
 // more than one is audible, each is turned down by 1 / √(how many), so the
 // sum stays near one file's level; the limiter catches what peaks above.
 //
+// Each also has its own level (setFileGain: loudness normalization, see
+// lib/loudness), multiplied into its gain.
+//
 // A video joins with attach() (it must have crossOrigin set before its src
 // loads, or Web Audio hears silence) and is then heard only through here:
 // its own volume stays at 1 and audible / not is its gain.
@@ -14,6 +17,8 @@ interface Source {
     node: MediaElementAudioSourceNode;
     gain: GainNode;
     audible: boolean;
+    /** Its loudness normalization (×; 1: as it is). */
+    level: number;
 }
 
 let ctx: AudioContext | null = null;
@@ -65,7 +70,7 @@ function rebalance(): void {
     for (const s of sources.values()) if (s.audible) n++;
     const share = n > 1 ? 1 / Math.sqrt(n) : 1;
     for (const s of sources.values()) {
-        s.gain.gain.setTargetAtTime(s.audible ? share : 0, g.ctx.currentTime, RAMP_S / 3);
+        s.gain.gain.setTargetAtTime(s.audible ? share * s.level : 0, g.ctx.currentTime, RAMP_S / 3);
     }
 }
 
@@ -93,7 +98,7 @@ export function attach(el: HTMLMediaElement): boolean {
         node.connect(gain);
         gain.connect(g.master);
         el.volume = 1;
-        const src = { node, gain, audible: false };
+        const src = { node, gain, audible: false, level: 1 };
         routes.set(el, src);
         sources.set(el, src);
         return true;
@@ -131,6 +136,14 @@ export function setAudible(el: HTMLMediaElement, audible: boolean): void {
     if (!s || s.audible === audible) return;
     s.audible = audible;
     rebalance();
+}
+
+/** A video's own level (×): loudness normalization. Kept with its route. */
+export function setFileGain(el: HTMLMediaElement, level: number): void {
+    const s = routes.get(el);
+    if (!s || s.level === level) return;
+    s.level = level;
+    if (sources.has(el)) rebalance();
 }
 
 // The window in the background (with "pause when unfocused" on): the lanes'

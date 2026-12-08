@@ -2,6 +2,7 @@ import { createContext, useContext, useState, useEffect, useMemo } from "react";
 import type { SortMode, ViewMode } from "@renderer/browse/types/browserTypes";
 import { readSettings, type PassOrder, type SettingsValues, type SortDirection } from "@renderer/lib/savedSettings";
 import { setAway } from "@renderer/lib/audioMix";
+import { startLoudness } from "@renderer/lib/loudness";
 import type { TierSize } from "@renderer/shared/types/types";
 
 export type { SortDirection };
@@ -17,6 +18,9 @@ interface Settings {
     toggleShowTagCategoryNames: () => void;
     pauseWhenUnfocused: boolean;
     togglePauseWhenUnfocused: () => void;
+    /** Videos play at one loudness (lib/loudness). */
+    normalizeLoudness: boolean;
+    toggleNormalizeLoudness: () => void;
     alwaysShowUnsorted: boolean;
     toggleAlwaysShowUnsorted: () => void;
     /** The undo history drawer, docked on the right. */
@@ -136,6 +140,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
             handleTileSizeChange: (n: number) => set("tileSize")(inRange("tileSize", n, 100, 300)),
             toggleShowTagCategoryNames: toggle("showTagCategoryNames"),
             togglePauseWhenUnfocused: toggle("pauseWhenUnfocused"),
+            toggleNormalizeLoudness: toggle("normalizeLoudness"),
             toggleAlwaysShowUnsorted: toggle("alwaysShowUnsorted"),
             toggleShowHistory: toggle("showHistory"),
             toggleShowLibraryRank: toggle("showLibraryRank"),
@@ -202,6 +207,13 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
             onFocus();
         };
     }, [pauseWhenUnfocused]);
+
+    // Loudness normalization: measuring in main runs only while it's on.
+    const { normalizeLoudness } = values;
+    useEffect(() => {
+        startLoudness();
+        window.api.loudnessSetOn(normalizeLoudness).catch(() => {});
+    }, [normalizeLoudness]);
 
     // Persist (debounced so dragging a slider doesn't write on every step).
     useEffect(() => {

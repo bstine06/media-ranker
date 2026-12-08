@@ -10,7 +10,8 @@ import React, {
 } from "react";
 import { isImageReady, keepImage, whenDecoded } from "@renderer/lib/imageCache";
 import { useSettings } from "@renderer/contexts/SettingsContext";
-import { attach, detach, setAudible, setMasterVolume } from "@renderer/lib/audioMix";
+import { attach, detach, setAudible, setFileGain, setMasterVolume } from "@renderer/lib/audioMix";
+import { gainFor, useLoudness } from "@renderer/lib/loudness";
 import { playableUrl, playbackFailed, usePlayable } from "@renderer/lib/playable";
 import { holdVideo } from "@renderer/lib/releaseVideo";
 import { isTyping, isPlayPause, isScrubBack, isScrubForward } from "@renderer/lib/keys";
@@ -449,7 +450,10 @@ export function MediaPlayer({
 
     // Settings volume (0–100). Set on every new element too: a new file or
     // version mounts a fresh <video> at full volume.
-    const { volume } = useSettings();
+    const { volume, normalizeLoudness } = useSettings();
+    // Loudness normalization: this file's own level (1 until measured).
+    const lufs = useLoudness(isVideo ? file.content_hash : null);
+    const fileGain = normalizeLoudness && isVideo ? gainFor(lufs) : 1;
     // Through the mixer: the element plays at full volume into it, muted /
     // not is its gain there, the Settings volume is the master's. (Once an
     // element's sound is in the mixer it's heard nowhere else.) If the mixer
@@ -481,11 +485,15 @@ export function MediaPlayer({
         if (inMix && videoEl) setAudible(videoEl, !muted);
     }, [inMix, videoEl, muted]);
     useEffect(() => {
+        if (inMix && videoEl) setFileGain(videoEl, fileGain);
+    }, [inMix, videoEl, fileGain]);
+    useEffect(() => {
         const level = volumeLevel(volume);
         if (inMix) setMasterVolume(level);
-        else if (videoRef.current) videoRef.current.volume = level;
+        // Outside the mixer a file can only be turned down.
+        else if (videoRef.current) videoRef.current.volume = level * Math.min(1, fileGain);
         if (handoffElRef.current && !inMix) handoffElRef.current.volume = level;
-    }, [volume, fullUrl, handoff, inMix]);
+    }, [volume, fullUrl, handoff, inMix, fileGain]);
 
     // A new file starts at 0; a new version of the same file (baked / replaced)
     // keeps its place.

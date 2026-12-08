@@ -47,3 +47,22 @@ SWEEP: SMALLER COPIES OF LARGE PICTURES + TILE CAP
     still on screen (held E and held Q too)
 [ ] Fast forward at 3 lanes: no blank stretch at the right edge, no
     black videos (the cap went from 20 to 30 per lane)
+
+EVEN OUT LOUDNESS (Settings → General)
+[ ] "Even out loudness between videos" is on by default
+[ ] Under it: "Measuring loudness: N of M videos", counting up while
+    Settings is open; gone once every video is done
+[ ] A quiet video and a loud one, back to back (file view Q / E, or
+    Compare): about the same loudness now; turn the setting off: the
+    difference is back at once
+[ ] A very quiet clip comes up but not to a hiss (+12 dB at most); a
+    loud one doesn't clip or crunch
+[ ] Sweep with every lane heard (X), Pass, Compare both sides' audio:
+    still evened out, nothing louder than before overall
+[ ] Setting off: the line goes, measuring stops (no ffmpeg in Activity
+    Monitor); back on: it carries on where it stopped
+[ ] Add a new video in Finder: within about 20 s it's measured (count
+    goes up by one, then done)
+[ ] Bake a video (turn + Bake): it's measured again
+[ ] Restart: nothing is measured twice (the count starts where it was)
+[ ] Volume slider still works on top of it
