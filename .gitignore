@@ -7,3 +7,4 @@ dist/
 
 # A measurer example's own Python environment
 examples/measurers/*/.venv/
+examples/measurers/*/__pycache__/
