@@ -25,8 +25,9 @@ MIN_SECONDS = 3.0
 # Quieter than this throughout: silence (RMS of samples in -1..1).
 SILENT_RMS = 1e-3
 # How regular the beat must be: the onset strength's autocorrelation at
-# the beat's period, relative to its peak at zero. A metronome is near 1;
-# speech and noise sit far lower.
+# the beat's period, relative to its peak at zero (its average taken out
+# first, or anything steady looks regular). A metronome is near 1; speech
+# and noise sit far lower.
 MIN_PULSE = 0.3
 
 
@@ -48,7 +49,7 @@ def load_audio(ff: str, path: str):
 
 def pulse(onset_env, bpm: float) -> float:
     """How strongly the onsets repeat at this tempo (0..1)."""
-    ac = librosa.autocorrelate(onset_env)
+    ac = librosa.autocorrelate(onset_env - onset_env.mean())
     if ac[0] <= 0:
         return 0.0
     hop_seconds = 512 / SR
@@ -66,11 +67,14 @@ def measure(y):
     if float(np.sqrt(np.mean(y**2))) < SILENT_RMS:
         return None
     onset_env = librosa.onset.onset_strength(y=y, sr=SR)
-    tempo, _beats = librosa.beat.beat_track(onset_envelope=onset_env, sr=SR)
+    tempo, beats = librosa.beat.beat_track(onset_envelope=onset_env, sr=SR)
     bpm = float(np.atleast_1d(tempo)[0])
-    if bpm <= 0 or pulse(onset_env, bpm) < MIN_PULSE:
+    if bpm <= 0 or len(beats) < 4 or pulse(onset_env, bpm) < MIN_PULSE:
         return None
-    return bpm
+    # librosa's tempo snaps to a coarse grid (117.5 for 120); the beats it
+    # found, averaged, are much closer.
+    intervals = np.diff(librosa.frames_to_time(beats, sr=SR))
+    return 60.0 / float(intervals.mean())
 
 
 def main() -> None:
