@@ -14,6 +14,12 @@
 // command that fails (exit code not 0) stops its measurer and shows the
 // error in Settings, rather than running through the whole library failing.
 //
+// Batch mode ("batch": true): the command starts once and stays running
+// while there's work: Sift writes one file path per line to its input and
+// reads one line back per file (a number or "none"), so a model loads once
+// instead of once per file. Anything else on its output is an error (logs
+// belong on stderr). A path with a line break in it can't go through: none.
+//
 // Built-in measurers (BUILTINS: Loudness so far) ship with the app and use
 // the same pipe: switched on like the rest (Loudness by its own setting),
 // searchable the same way; a file they can't read is null, never a stop.
@@ -23,7 +29,7 @@
 // moved file keeps its number, an edited one is measured again).
 
 import { BrowserWindow, app, ipcMain, shell } from "electron";
-import { type ChildProcess, execFile } from "child_process";
+import { type ChildProcess, execFile, spawn } from "child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from "fs";
 import path from "path";
 import { peekDb } from "./db/connection";
@@ -41,6 +47,8 @@ export interface Measurer {
     command: string;
     types: string[];
     dir: string;
+    /** Started once, fed paths line by line (see the top). */
+    batch?: boolean;
     /** A built-in: measured in the app, not by a command. */
     builtin?: { run: (abs: string) => Promise<number | null>; stop: () => void };
 }
@@ -106,7 +114,15 @@ export function readMeasurer(dir: string): Measurer {
     if (!Array.isArray(types) || types.length === 0 || !types.every((t) => MEDIA_TYPES.includes(t))) {
         throw new Error("\"types\" must list photo, video and/or gif");
     }
-    return { id: path.basename(dir), name: o.name.trim(), command: o.command.trim(), types: [...new Set(types as string[])], dir };
+    if (o.batch !== undefined && typeof o.batch !== "boolean") throw new Error("\"batch\" must be true or false");
+    return {
+        id: path.basename(dir),
+        name: o.name.trim(),
+        command: o.command.trim(),
+        types: [...new Set(types as string[])],
+        dir,
+        ...(o.batch ? { batch: true } : {}),
+    };
 }
 
 /** Looks in the measurers folder again (at startup, and when Settings opens). */
@@ -218,9 +234,124 @@ export function parseMeasurement(stdout: string): number | null | "bad" {
     return Number.isFinite(v) ? v : "bad";
 }
 
+// ── Batch mode ──
+
+const ANSWER_TIMEOUT_MS = 10 * 60_000;
+
+interface BatchProcess {
+    m: Measurer;
+    proc: ChildProcess;
+    /** What's come out so far that isn't a whole line yet. */
+    partial: string;
+    /** Its stderr's last lines (for the error when it fails). */
+    errTail: string[];
+    /** The answer being waited for. */
+    waiting: ((r: { line: string } | { gone: string }) => void) | null;
+    exited: string | null;
+    /** A line it printed without being asked: the next ask fails with it. */
+    stray: string | null;
+}
+
+const batches = new Map<string, BatchProcess>();
+
+function startBatch(m: Measurer): BatchProcess {
+    const sh = process.env.SHELL || "/bin/zsh";
+    const proc = spawn(sh, ["-lc", m.command], { cwd: m.dir, stdio: ["pipe", "pipe", "pipe"] });
+    const b: BatchProcess = { m, proc, partial: "", errTail: [], waiting: null, exited: null, stray: null };
+    proc.stdout!.setEncoding("utf-8");
+    proc.stdout!.on("data", (chunk: string) => {
+        b.partial += chunk;
+        let nl: number;
+        while ((nl = b.partial.indexOf("\n")) >= 0) {
+            const line = b.partial.slice(0, nl).replace(/\r$/, "");
+            b.partial = b.partial.slice(nl + 1);
+            const w = b.waiting;
+            b.waiting = null;
+            if (w) w({ line });
+            // A line nobody asked for (an extra one, or before the first path).
+            else b.stray ??= line;
+        }
+    });
+    proc.stderr!.setEncoding("utf-8");
+    proc.stderr!.on("data", (chunk: string) => {
+        b.errTail.push(...chunk.split(/\r?\n/).filter((l) => l.trim()));
+        b.errTail = b.errTail.slice(-20);
+    });
+    const gone = (why: string) => {
+        if (b.exited) return;
+        b.exited = b.errTail[b.errTail.length - 1] || why;
+        if (batches.get(m.id) === b) batches.delete(m.id);
+        const w = b.waiting;
+        b.waiting = null;
+        w?.({ gone: b.exited });
+    };
+    proc.on("exit", (code, signal) => gone(signal ? `stopped (${signal})` : `exited with code ${code}`));
+    proc.on("error", (err) => gone(err.message));
+    // Writing to one that has exited: the exit handler reports it.
+    proc.stdin!.on("error", () => {});
+    batches.set(m.id, b);
+    return b;
+}
+
+/** Ends a measurer's batch process (no work, switched off, another library). */
+export function closeBatch(id: string): void {
+    const b = batches.get(id);
+    if (!b) return;
+    batches.delete(id);
+    b.proc.stdin!.end();
+    // Asked nicely (its input closed); if it's still there shortly, gone.
+    setTimeout(() => {
+        if (!b.exited) b.proc.kill();
+    }, 2000).unref();
+}
+
+const closeAllBatches = (): void => {
+    for (const id of [...batches.keys()]) closeBatch(id);
+};
+
+function runBatch(m: Measurer, abs: string): Promise<{ value: number | null } | { error: string }> {
+    if (/[\r\n]/.test(abs)) return Promise.resolve({ value: null });
+    let b = batches.get(m.id);
+    // Its settings changed (edited measurer.json): a fresh process.
+    if (b && b.m !== m) {
+        closeBatch(m.id);
+        b = undefined;
+    }
+    const proc = b ?? startBatch(m);
+    return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+            proc.waiting = null;
+            closeBatch(m.id);
+            proc.proc.kill();
+            resolve({ error: "no answer within 10 minutes" });
+        }, ANSWER_TIMEOUT_MS);
+        proc.waiting = (r) => {
+            clearTimeout(timer);
+            if ("gone" in r) {
+                resolve({ error: r.gone.slice(0, 300) });
+                return;
+            }
+            const v = parseMeasurement(r.line);
+            resolve(v === "bad" ? { error: `printed "${r.line.slice(0, 60)}", not a number or "none"` } : { value: v });
+        };
+        if (proc.stray != null) {
+            clearTimeout(timer);
+            proc.waiting = null;
+            resolve({ error: `printed "${proc.stray.slice(0, 60)}" unasked (logs belong on stderr)` });
+            return;
+        }
+        if (proc.exited) {
+            proc.waiting({ gone: proc.exited });
+            return;
+        }
+        proc.proc.stdin!.write(abs + "\n");
+    });
+}
+
 /** Runs a measurer on one file. */
 export function runMeasurer(m: Measurer, abs: string): Promise<{ value: number | null } | { error: string }> {
     if (m.builtin) return m.builtin.run(abs).then((value) => ({ value }));
+    if (m.batch) return runBatch(m, abs);
     return new Promise((resolve) => {
         const sh = process.env.SHELL || "/bin/zsh";
         // The path as $1, never pasted into the command (no quoting to get wrong).
@@ -278,6 +409,7 @@ async function pump(): Promise<void> {
             if (!isOn(job.m) || byId(job.m.id) !== job.m || library.rootPath !== root || peekDb() !== db) continue;
             if ("error" in result) {
                 errors.set(job.m.id, `${path.basename(job.path)}: ${result.error}`);
+                closeBatch(job.m.id);
                 console.error(`Measurer ${job.m.name} stopped on ${job.path}: ${result.error}`);
             } else {
                 db.prepare(`INSERT OR REPLACE INTO measurements (content_hash, measurer, value) VALUES (?, ?, ?)`).run(
@@ -293,6 +425,8 @@ async function pump(): Promise<void> {
         console.error("Measurers:", err);
     } finally {
         running = false;
+        // Nothing left to do: batch processes don't sit waiting.
+        closeAllBatches();
     }
 }
 
@@ -300,6 +434,7 @@ async function pump(): Promise<void> {
 export function measurersLibraryChanged(): void {
     if (library.rootPath !== lastRoot) {
         lastRoot = library.rootPath;
+        closeAllBatches();
         try {
             // Files gone from the index (edited: a new hash) take theirs along.
             peekDb()?.exec(`DELETE FROM measurements WHERE content_hash NOT IN (SELECT content_hash FROM files)`);
@@ -318,8 +453,10 @@ function setOn(ids: string[]): void {
     onIds = next;
     if (current && !isOn(current)) {
         if (current.builtin) current.builtin.stop();
+        else if (current.batch) batches.get(current.id)?.proc.kill();
         else child?.kill();
     }
+    for (const id of [...batches.keys()]) if (!onIds.has(id)) closeBatch(id);
     sendStatus();
     void pump();
 }

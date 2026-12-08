@@ -102,3 +102,16 @@ LOUDNESS ON THE MEASURER PIPE
     (LUFS) is off)" and matches nothing
 [ ] A folder of yours named "loudness": amber "a built-in measurer has
     this name"
+
+MEASURERS: BATCH MODE
+[ ] "batch": true in measurer.json: Activity Monitor shows ONE python
+    process for the whole run, not one per file
+[ ] A model-based script (TempoCNN, DeepRhythm…) runs at a fraction of a
+    second per file after its first load
+[ ] When the queue empties, the process goes away; a new video in Finder
+    starts it again
+[ ] Switch the measurer off mid-run: its process goes at once
+[ ] A script printing logs to normal output (not stderr): stops with
+    "printed "…" unasked (logs belong on stderr)"
+[ ] A script that crashes mid-run: stops with its last error line
+[ ] "batch": "yes" (not true/false): amber problem in Settings

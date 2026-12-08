@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import path from "path";
 import { app, handlers } from "./electron-stub";
@@ -131,6 +131,71 @@ describe("measuring and searching", () => {
         const s = broken();
         expect(s.error).toMatch(/oops/);
         expect(s.done).toBe(0);
+        library.rootPath = null;
+    });
+
+    it("batch mode: started once for every file, one line back per path; a line-break path is none", async () => {
+        const data = dir();
+        (app as { getPath: (n: string) => string }).getPath = () => data;
+        const starts = path.join(data, "starts.log");
+        put(data, "measurers/len/measurer.json", JSON.stringify({ name: "Len", command: "./len.sh", types: ["photo"], batch: true }));
+        // Notes each start, logs to stderr (allowed), answers each path with its name's length.
+        put(
+            data,
+            "measurers/len/len.sh",
+            `#!/bin/sh\necho start >> "${starts}"\necho "loading" >&2\nwhile IFS= read -r p; do n=$(basename "$p"); printf '%s\\n' "\${#n}"; done\n`,
+        );
+        chmodSync(path.join(data, "measurers/len/len.sh"), 0o755);
+
+        const root = newLibrary();
+        library.rootPath = root;
+        for (const f of ["a.jpg", "abc.jpg", "abcde.jpg", "line\nbreak.jpg"]) {
+            put(root, f, "x");
+            addFile(f);
+        }
+
+        initMeasurers();
+        const status = () => getMeasurerStatus().measurers.find((m) => m.id === "len")!;
+        await handlers.get("measurers:set-on")!({}, ["len"]);
+        await until(() => status().done === 4);
+        expect(status().error).toBeNull();
+        const values = getDb().prepare(`SELECT value FROM measurements WHERE measurer = 'len' ORDER BY value`).all() as {
+            value: number | null;
+        }[];
+        expect(values.map((v) => v.value)).toEqual([null, 5, 7, 9]);
+        expect(readFileSync(starts, "utf-8").trim().split("\n")).toEqual(["start"]);
+        library.rootPath = null;
+    });
+
+    it("batch mode: a crash or a stray line stops the measurer with the reason", async () => {
+        const data = dir();
+        (app as { getPath: (n: string) => string }).getPath = () => data;
+        // Answers once, then dies.
+        put(
+            data,
+            "measurers/crash/measurer.json",
+            JSON.stringify({ name: "Crash", command: "sh -c 'read p; echo 1; echo boom >&2; exit 4'", batch: true }),
+        );
+        // Logs to its output, not stderr.
+        put(
+            data,
+            "measurers/chatty/measurer.json",
+            JSON.stringify({ name: "Chatty", command: "sh -c 'while read p; do echo working; echo 2; done'", batch: true }),
+        );
+        const root = newLibrary();
+        library.rootPath = root;
+        for (const f of ["a.jpg", "b.jpg", "c.jpg"]) {
+            put(root, f, "x");
+            addFile(f);
+        }
+
+        initMeasurers();
+        const status = (id: string) => getMeasurerStatus().measurers.find((m) => m.id === id)!;
+        await handlers.get("measurers:set-on")!({}, ["crash", "chatty"]);
+        await until(() => status("crash").error != null && status("chatty").error != null);
+        expect(status("crash").done).toBe(1);
+        expect(status("crash").error).toMatch(/boom/);
+        expect(status("chatty").error).toMatch(/working/);
         library.rootPath = null;
     });
 });
