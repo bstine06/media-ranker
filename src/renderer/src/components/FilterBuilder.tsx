@@ -8,7 +8,8 @@
 // filters go into the recent list, so a filter that was never saved isn't
 // lost. A filter referring to a deleted tag or category won't apply until
 // it's fixed; the broken items are marked.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { describeMeasure, useMeasurers } from "@renderer/lib/measurers";
 import { createPortal } from "react-dom";
 import { useTags } from "@renderer/contexts/TagsContext";
 import { useFolders } from "@renderer/contexts/FolderContext";
@@ -22,6 +23,7 @@ import type {
     FeedHistoryEntry,
     FilterGroup,
     FilterNode,
+    MeasurersState,
 } from "@renderer/shared/types/types";
 import {
     emptyFilter,
@@ -67,13 +69,18 @@ function describe(
                   : `${categories.find((c) => c.id === node.from)?.name ?? "(deleted category)"} tags`;
         return `${w}${node.op} ${node.n} ${from}`;
     }
+    if (node.kind === "measure") return w + describeMeasure(node, null);
     const inner = node.items
         .map((i) => describe(i, tagMap, categories, false))
         .join(` ${node.op.toUpperCase()} `);
     return top && !node.without ? inner : `${w}(${inner})`;
 }
 
+/** The measurers, for the measurement items (looked for once per open). */
+const MeasurersContext = createContext<MeasurersState | null>(null);
+
 export default function FilterBuilder({ onClose }: { onClose: () => void }): JSX.Element {
+    const measurers = useMeasurers();
     const { filter, loadedFeed, applyFilter, setLoadedFeed, allTags, allCategories, tagMap } =
         useTags();
     const { folderPrefixes } = useFolders();
@@ -82,7 +89,12 @@ export default function FilterBuilder({ onClose }: { onClose: () => void }): JSX
     const [draftFeed, setDraftFeed] = useState<Feed | null>(loadedFeed);
     const [feeds, setFeeds] = useState<Feed[]>([]);
     const [history, setHistory] = useState<FeedHistoryEntry[]>([]);
-    const [count, setCount] = useState<{ matches: number; total: number; inFolders: number | null } | null>(null);
+    const [count, setCount] = useState<{
+        matches: number;
+        total: number;
+        inFolders: number | null;
+        unmeasured: number;
+    } | null>(null);
     const [naming, setNaming] = useState<{ mode: "new" } | { mode: "rename"; feed: Feed } | null>(null);
     const [nameInput, setNameInput] = useState("");
     const [nameError, setNameError] = useState<string | null>(null);
@@ -241,6 +253,7 @@ export default function FilterBuilder({ onClose }: { onClose: () => void }): JSX
     const pct = count && count.total > 0 ? (count.matches / count.total) * 100 : 0;
 
     return createPortal(
+        <MeasurersContext.Provider value={measurers}>
         <div
             data-modal
             className="fixed inset-0 z-40 flex items-center justify-center bg-black/60"
@@ -330,6 +343,11 @@ export default function FilterBuilder({ onClose }: { onClose: () => void }): JSX
                                 {count?.inFolders != null && (
                                     <span className="text-neutral-500">
                                         {" "}· {count.inFolders.toLocaleString()} in selected folders
+                                    </span>
+                                )}
+                                {count != null && count.unmeasured > 0 && (
+                                    <span className="text-amber-400/80">
+                                        {" "}· {count.unmeasured.toLocaleString()} not measured yet
                                     </span>
                                 )}
                             </p>
@@ -435,7 +453,8 @@ export default function FilterBuilder({ onClose }: { onClose: () => void }): JSX
                     onCancel={() => setConfirmDelete(null)}
                 />
             )}
-        </div>,
+        </div>
+        </MeasurersContext.Provider>,
         document.body,
     );
 }
@@ -486,6 +505,7 @@ function GroupEditor({
 }: { group: FilterGroup; path: Path; autoFocus?: boolean } & EditFns): JSX.Element {
     const flipOp = () =>
         edit(path, (g) => (g.kind === "group" ? { ...g, op: g.op === "and" ? "or" : "and" } : g));
+    const firstMeasurer = useContext(MeasurersContext)?.measurers[0];
 
     return (
         <div className="flex flex-col gap-1.5">
@@ -515,6 +535,15 @@ function GroupEditor({
                 <AddButton onClick={() => addTo(path, { kind: "count", op: "=", n: 0, from: "all" })}>
                     + tag count
                 </AddButton>
+                {firstMeasurer && (
+                    <AddButton
+                        onClick={() =>
+                            addTo(path, { kind: "measure", measurer: firstMeasurer.id, min: null, max: null })
+                        }
+                    >
+                        + measurement
+                    </AddButton>
+                )}
                 <AddButton onClick={() => addTo(path, emptyFilter())}>+ group</AddButton>
             </div>
         </div>
@@ -597,6 +626,8 @@ function ItemEditor({ node, path, edit, addTo }: { node: FilterNode; path: Path 
         );
     }
 
+    if (node.kind === "measure") return <MeasureItem node={node} path={path} edit={edit} without={without} remove={removeButton} />;
+
     const setCount = (patch: Partial<Extract<FilterNode, { kind: "count" }>>, mergeKey?: string) =>
         edit(path, (n) => (n.kind === "count" ? { ...n, ...patch } : n), mergeKey);
     const fromValue = typeof node.from === "number" ? String(node.from) : node.from;
@@ -645,6 +676,77 @@ function ItemEditor({ node, path, edit, addTo }: { node: FilterNode; path: Path 
                 {broken && <option value={fromValue}>deleted category</option>}
             </select>
             {removeButton}
+        </div>
+    );
+}
+
+/** A measurement item: which measurer, between min and max (blank: open). */
+function MeasureItem({
+    node,
+    path,
+    edit,
+    without,
+    remove,
+}: {
+    node: Extract<FilterNode, { kind: "measure" }>;
+    path: Path;
+    edit: EditFns["edit"];
+    without: React.ReactNode;
+    remove: React.ReactNode;
+}): JSX.Element {
+    const list = useContext(MeasurersContext)?.measurers ?? [];
+    const m = list.find((x) => x.id === node.measurer);
+    const set = (patch: Partial<Extract<FilterNode, { kind: "measure" }>>, mergeKey?: string) =>
+        edit(path, (n) => (n.kind === "measure" ? { ...n, ...patch } : n), mergeKey);
+    const bound = (v: string): number | null => {
+        if (v.trim() === "") return null;
+        const n = Number(v);
+        return Number.isFinite(n) ? n : null;
+    };
+    // Off, stopped or gone: the item matches nothing, and says why.
+    const why = !m ? "gone" : m.error ? "stopped" : !m.on ? "off" : null;
+    const select =
+        "rounded bg-neutral-800 px-1.5 py-0.5 text-xs text-neutral-200 outline-none focus:ring-1 focus:ring-neutral-600";
+    return (
+        <div className="flex items-center gap-1.5">
+            {without}
+            <select
+                value={node.measurer}
+                onChange={(e) => set({ measurer: e.target.value })}
+                className={`${select} ${why ? "ring-1 ring-amber-500/70" : ""}`}
+            >
+                {list.map((x) => (
+                    <option key={x.id} value={x.id}>
+                        {x.name}
+                    </option>
+                ))}
+                {!m && <option value={node.measurer}>{node.measurer}</option>}
+            </select>
+            <span className="text-xs text-neutral-400">between</span>
+            <input
+                type="number"
+                value={node.min ?? ""}
+                placeholder="any"
+                onChange={(e) => set({ min: bound(e.target.value) }, `measure-min:${path.join(".")}`)}
+                className={`${select} w-20 tabular-nums`}
+            />
+            <span className="text-xs text-neutral-400">and</span>
+            <input
+                type="number"
+                value={node.max ?? ""}
+                placeholder="any"
+                onChange={(e) => set({ max: bound(e.target.value) }, `measure-max:${path.join(".")}`)}
+                className={`${select} w-20 tabular-nums`}
+            />
+            {why && (
+                <span
+                    className="text-[11px] text-amber-400/90"
+                    title="Matches nothing until it's back and switched on (Settings → Measurers)"
+                >
+                    ({m?.name ?? node.measurer} is {why})
+                </span>
+            )}
+            {remove}
         </div>
     );
 }

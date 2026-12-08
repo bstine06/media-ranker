@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { DbFolder, FilterNode } from "@renderer/shared/types/types";
 import { useTags } from "@renderer/contexts/TagsContext";
 import { pruneFilter } from "@renderer/lib/tagFilters";
+import { describeMeasure, useMeasurers } from "@renderer/lib/measurers";
 import ThumbnailImage from "@renderer/shared/components/ThumbnailImage";
 import { FolderIcon } from "./icons/FolderIcon";
 
@@ -107,8 +108,29 @@ const Without = () => (
     <span className="rounded bg-red-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-red-300">WITHOUT</span>
 );
 
+/** A measurement item: "BPM 108–112", amber when it matches nothing (off or gone). */
+function MeasureView({ node }: { node: Extract<FilterNode, { kind: "measure" }> }): JSX.Element {
+    const m = useMeasurers()?.measurers.find((x) => x.id === node.measurer);
+    const idle = !m || !m.on || m.error != null;
+    return (
+        <span className="flex items-center gap-1">
+            {node.without && <Without />}
+            <span
+                className={`rounded-full px-2 py-0.5 text-xs tabular-nums ${
+                    idle ? "bg-amber-950 text-amber-300 ring-1 ring-amber-600/60" : "bg-neutral-700 text-neutral-100"
+                }`}
+                title={idle ? "Matches nothing until it's switched on (Settings → Measurers)" : undefined}
+            >
+                {describeMeasure(node, m?.name ?? null)}
+            </span>
+        </span>
+    );
+}
+
 function FilterView({ node, top = false }: { node: FilterNode; top?: boolean }): JSX.Element {
     const { tagMap, allCategories } = useTags();
+
+    if (node.kind === "measure") return <MeasureView node={node} />;
 
     if (node.kind === "tag") {
         const tag = tagMap.get(node.id);

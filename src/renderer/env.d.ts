@@ -268,7 +268,7 @@ declare global {
             countFilter: (
                 filter: FilterNode | null,
                 folderPrefixes: string[] | null,
-            ) => Promise<{ matches: number; total: number; inFolders: number | null }>;
+            ) => Promise<{ matches: number; total: number; inFolders: number | null; unmeasured: number }>;
             /** Sweep's next file: little-seen files first, settled ones
              *  rarely; `plain` (overlay hidden): any at random. */
             getSweepFile: (
@@ -471,6 +471,12 @@ declare global {
             /** Loudness normalization (main/loudness.ts): measuring status,
              *  every measured value (content hash → LUFS; null: no sound),
              *  and the setting (measuring runs only while on). */
+            /** Measurers (main/measurers.ts): looks in their folder again. */
+            measurersStatus: () => Promise<import("./src/shared/types/types").MeasurersState>;
+            measurersSetOn: (ids: string[]) => Promise<void>;
+            measurersMeasureAgain: (id: string) => Promise<void>;
+            measurersOpenFolder: () => Promise<void>;
+            onMeasurersStatus: (callback: (s: import("./src/shared/types/types").MeasurersState) => void) => () => void;
             loudnessStatus: () => Promise<import("./src/shared/types/types").LoudnessStatus>;
             loudnessAll: () => Promise<Record<string, number | null>>;
             loudnessSetOn: (on: boolean) => Promise<void>;

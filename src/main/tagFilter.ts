@@ -7,6 +7,9 @@
 //   tag    files that have the tag
 //   count  files with < / = / > N tags, from all categories, one category
 //          or uncategorized tags
+//   measure  files whose measurement (a measurer's number, measurers.ts) is
+//          between min and max (null: open-ended); unmeasured files and
+//          measurers switched off or gone match nothing
 // Any node can be WITHOUT, which inverts it. Tags are a file's effective
 // tags: its own, its folder's and implied ones (file_effective_tags).
 // Empty groups are ignored; an empty tree is no filter.
@@ -16,9 +19,22 @@ export type CountFrom = "all" | "uncategorized" | number;
 export type FilterNode =
     | { kind: "group"; op: "and" | "or"; items: FilterNode[]; without?: boolean }
     | { kind: "tag"; id: number; without?: boolean }
-    | { kind: "count"; op: "<" | "=" | ">"; n: number; from: CountFrom; without?: boolean };
+    | { kind: "count"; op: "<" | "=" | ">"; n: number; from: CountFrom; without?: boolean }
+    | { kind: "measure"; measurer: string; min: number | null; max: number | null; without?: boolean };
 
 type Sql = { sql: string; params: unknown[] };
+
+/** A measurer the filter can use: on, and which media types it measures. */
+export interface MeasurerRef {
+    on: boolean;
+    types: string[];
+}
+// Set by measurers.ts (kept out of here: this file stays plain SQL).
+let lookupMeasurer: (id: string) => MeasurerRef | null = () => null;
+export function setMeasurerLookup(fn: (id: string) => MeasurerRef | null): void {
+    lookupMeasurer = fn;
+}
+export const measurerRef = (id: string): MeasurerRef | null => lookupMeasurer(id);
 
 const MAX_DEPTH = 20;
 const MAX_NODES = 500;
@@ -59,6 +75,17 @@ export function validateFilter(value: unknown): FilterNode | null {
                 throw new Error("Bad count category");
             }
             return { kind: "count", op: o.op, n: o.n as number, from: from as CountFrom, ...without };
+        }
+        if (o.kind === "measure") {
+            if (typeof o.measurer !== "string" || o.measurer.length === 0 || o.measurer.length > 200) {
+                throw new Error("Bad measurer");
+            }
+            const bound = (b: unknown): number | null => {
+                if (b == null) return null;
+                if (typeof b !== "number" || !Number.isFinite(b)) throw new Error("Bad measurement bound");
+                return b;
+            };
+            return { kind: "measure", measurer: o.measurer, min: bound(o.min), max: bound(o.max), ...without };
         }
         throw new Error("Bad filter node");
     };
@@ -102,6 +129,36 @@ function countSql(node: Extract<FilterNode, { kind: "count" }>, fileCol: string)
     return { sql: `${fileCol} ${negate ? "NOT IN" : "IN"} (${inSet.sql})`, params: inSet.params };
 }
 
+function measureSql(node: Extract<FilterNode, { kind: "measure" }>, fileCol: string): Sql {
+    if (!lookupMeasurer(node.measurer)?.on) return { sql: "0", params: [] };
+    const conds = ["m.measurer = ?", "m.value IS NOT NULL"];
+    const params: unknown[] = [node.measurer];
+    if (node.min != null) {
+        conds.push("m.value >= ?");
+        params.push(node.min);
+    }
+    if (node.max != null) {
+        conds.push("m.value <= ?");
+        params.push(node.max);
+    }
+    return {
+        sql: `${fileCol} IN (SELECT mf.id FROM files mf JOIN measurements m ON m.content_hash = mf.content_hash
+              WHERE ${conds.join(" AND ")})`,
+        params,
+    };
+}
+
+/** The measurers a filter uses. */
+export function filterMeasurers(filter: FilterNode | null): Set<string> {
+    const out = new Set<string>();
+    const walk = (n: FilterNode) => {
+        if (n.kind === "measure") out.add(n.measurer);
+        else if (n.kind === "group") n.items.forEach(walk);
+    };
+    if (filter) walk(filter);
+    return out;
+}
+
 function nodeSql(node: FilterNode, fileCol: string): Sql | null {
     let out: Sql | null;
     if (node.kind === "tag") {
@@ -111,6 +168,8 @@ function nodeSql(node: FilterNode, fileCol: string): Sql | null {
         };
     } else if (node.kind === "count") {
         out = countSql(node, fileCol);
+    } else if (node.kind === "measure") {
+        out = measureSql(node, fileCol);
     } else {
         const parts = node.items
             .map((i) => nodeSql(i, fileCol))
@@ -144,7 +203,7 @@ export function filterRefs(filter: FilterNode | null): { tagIds: Set<number>; ca
         if (n.kind === "tag") tagIds.add(n.id);
         else if (n.kind === "count") {
             if (typeof n.from === "number") categoryIds.add(n.from);
-        } else n.items.forEach(walk);
+        } else if (n.kind === "group") n.items.forEach(walk);
     };
     if (filter) walk(filter);
     return { tagIds, categoryIds };
@@ -153,6 +212,6 @@ export function filterRefs(filter: FilterNode | null): { tagIds: Set<number>; ca
 /** The filter with tag `from` replaced by `to` (a tag merge). */
 export function replaceTagInFilter(filter: FilterNode, from: number, to: number): FilterNode {
     if (filter.kind === "tag") return filter.id === from ? { ...filter, id: to } : filter;
-    if (filter.kind === "count") return filter;
+    if (filter.kind !== "group") return filter;
     return { ...filter, items: filter.items.map((i) => replaceTagInFilter(i, from, to)) };
 }

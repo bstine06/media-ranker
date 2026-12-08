@@ -620,6 +620,15 @@ const api = {
         const handler = (_: unknown, s: ModelStatus) => callback(s);
         return listen("model:status", handler);
     },
+    // ── Measurers (main/measurers.ts) ──
+    measurersStatus: () => ipcRenderer.invoke("measurers:status"),
+    measurersSetOn: (ids: string[]): Promise<void> => ipcRenderer.invoke("measurers:set-on", ids),
+    measurersMeasureAgain: (id: string): Promise<void> => ipcRenderer.invoke("measurers:measure-again", id),
+    measurersOpenFolder: (): Promise<void> => ipcRenderer.invoke("measurers:open-folder"),
+    onMeasurersStatus: (callback: (s: unknown) => void) => {
+        const handler = (_: unknown, s: unknown) => callback(s);
+        return listen("measurers:status", handler);
+    },
     // ── Loudness normalization (main/loudness.ts) ──
     loudnessStatus: (): Promise<LoudnessStatus> => ipcRenderer.invoke("loudness:status"),
     loudnessAll: (): Promise<Record<string, number | null>> => ipcRenderer.invoke("loudness:all"),

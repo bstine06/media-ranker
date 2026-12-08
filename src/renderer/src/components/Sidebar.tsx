@@ -27,6 +27,7 @@ import { useGuardedMove } from "@renderer/hooks/useGuardedMove";
 import { useEdgeResize } from "@renderer/hooks/useEdgeResize";
 import { usePendingChange } from "@renderer/contexts/PendingChangeContext";
 import { useLoudnessStatus } from "@renderer/lib/loudness";
+import { useMeasurers } from "@renderer/lib/measurers";
 
 /** The sidebar's widest (px), dragging its right edge. */
 const SIDEBAR_MAX = 400;
@@ -701,6 +702,9 @@ function SettingsModal({
                                 onChange={setPassFfFactor}
                             />
                         </SettingsGroup>
+                        <SettingsGroup title="Measurers">
+                            <MeasurersRows />
+                        </SettingsGroup>
                     </div>
                     <div className="border-t border-neutral-800 pt-4">
                         <SettingsGroup title="Library">
@@ -843,6 +847,79 @@ function ActionRow({
             >
                 {button}
             </button>
+        </div>
+    );
+}
+
+/** Settings → Measurers: each measurer's switch, progress, error and
+ *  "Measure again"; folders that couldn't be read; the folder itself. */
+function MeasurersRows(): JSX.Element {
+    const state = useMeasurers();
+    const { measurersOn, setMeasurerOn } = useSettings();
+    const list = state?.measurers ?? [];
+    return (
+        <div className="flex flex-col">
+            {state && list.length === 0 && (
+                <p className="py-2 text-[11px] leading-relaxed text-neutral-500">
+                    None yet. A measurer is a folder with a measurer.json (name, command, types) and a command
+                    that prints a number for the file it's given. Filters can then search by it.
+                </p>
+            )}
+            {list.map((m) => {
+                const on = measurersOn.includes(m.id);
+                return (
+                    <div key={m.id} className="py-1.5">
+                        <div className="flex items-center justify-between gap-3">
+                            <p className="text-xs text-neutral-400">
+                                {m.name} <span className="text-neutral-600">· {m.types.join(", ")}</span>
+                            </p>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                                {m.done > 0 && (
+                                    <button
+                                        onClick={() => void window.api.measurersMeasureAgain(m.id)}
+                                        title="Forget every number it gave and measure all files again"
+                                        className="rounded px-1.5 py-0.5 text-[10px] text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200"
+                                    >
+                                        Measure again
+                                    </button>
+                                )}
+                                <button
+                                    onClick={() => setMeasurerOn(m.id, !on)}
+                                    className={`w-9 rounded py-0.5 text-center text-[10px] font-medium transition-colors ${
+                                        on
+                                            ? "bg-neutral-200 text-neutral-900 hover:bg-neutral-400"
+                                            : "bg-neutral-800 text-neutral-400 hover:text-neutral-200"
+                                    }`}
+                                >
+                                    {on ? "on" : "off"}
+                                </button>
+                            </div>
+                        </div>
+                        {m.error ? (
+                            <p className="mt-0.5 break-words text-[11px] text-red-400">
+                                Stopped: {m.error}. Fix it, then switch it off and on.
+                            </p>
+                        ) : (
+                            on &&
+                            m.done < m.total && (
+                                <p className="mt-0.5 text-[11px] text-neutral-500">
+                                    Measuring: {m.done.toLocaleString()} of {m.total.toLocaleString()} files
+                                </p>
+                            )
+                        )}
+                    </div>
+                );
+            })}
+            {state?.problems.map((p) => (
+                <p key={p.folder} className="py-1 text-[11px] text-amber-400/90">
+                    {p.folder}: {p.problem}
+                </p>
+            ))}
+            <ActionRow
+                label="Measurers folder"
+                button="Open"
+                onClick={() => void window.api.measurersOpenFolder()}
+            />
         </div>
     );
 }

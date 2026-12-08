@@ -208,7 +208,9 @@ export type CountFrom = "all" | "uncategorized" | number;
 export type FilterNode =
     | { kind: "group"; op: "and" | "or"; items: FilterNode[]; without?: boolean }
     | { kind: "tag"; id: number; without?: boolean }
-    | { kind: "count"; op: "<" | "=" | ">"; n: number; from: CountFrom; without?: boolean };
+    | { kind: "count"; op: "<" | "=" | ">"; n: number; from: CountFrom; without?: boolean }
+    /** A measurer's number between min and max (null: open-ended). */
+    | { kind: "measure"; measurer: string; min: number | null; max: number | null; without?: boolean };
 
 export type FilterGroup = Extract<FilterNode, { kind: "group" }>;
 
@@ -390,6 +392,27 @@ export interface CollectionRank {
     averageScore: number | null;
     /** Of its ranked files (best = 1). */
     medianRank: number | null;
+}
+
+/** A measurer (main/measurers.ts): the user's command giving each file a number. */
+export interface MeasurerStatus {
+    /** Its folder's name: what filters refer to. */
+    id: string;
+    name: string;
+    types: string[];
+    on: boolean;
+    total: number;
+    done: number;
+    /** Why it stopped (its command failed), until switched on again. */
+    error: string | null;
+}
+
+export interface MeasurersState {
+    measurers: MeasurerStatus[];
+    /** Folders whose measurer.json couldn't be used. */
+    problems: { folder: string; problem: string }[];
+    /** The measurers folder. */
+    dir: string;
 }
 
 /** Loudness measuring (main/loudness.ts getLoudnessStatus). */

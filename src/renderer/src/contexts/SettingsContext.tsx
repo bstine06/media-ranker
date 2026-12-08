@@ -21,6 +21,9 @@ interface Settings {
     /** Videos play at one loudness (lib/loudness). */
     normalizeLoudness: boolean;
     toggleNormalizeLoudness: () => void;
+    /** Measurers switched on (main/measurers.ts), by folder name. */
+    measurersOn: string[];
+    setMeasurerOn: (id: string, on: boolean) => void;
     alwaysShowUnsorted: boolean;
     toggleAlwaysShowUnsorted: () => void;
     /** The undo history drawer, docked on the right. */
@@ -141,6 +144,13 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
             toggleShowTagCategoryNames: toggle("showTagCategoryNames"),
             togglePauseWhenUnfocused: toggle("pauseWhenUnfocused"),
             toggleNormalizeLoudness: toggle("normalizeLoudness"),
+            setMeasurerOn: (id: string, on: boolean) =>
+                setValues((v) => ({
+                    ...v,
+                    measurersOn: on
+                        ? [...v.measurersOn.filter((x) => x !== id), id]
+                        : v.measurersOn.filter((x) => x !== id),
+                })),
             toggleAlwaysShowUnsorted: toggle("alwaysShowUnsorted"),
             toggleShowHistory: toggle("showHistory"),
             toggleShowLibraryRank: toggle("showLibraryRank"),
@@ -214,6 +224,13 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         startLoudness();
         window.api.loudnessSetOn(normalizeLoudness).catch(() => {});
     }, [normalizeLoudness]);
+
+    // Measurers: main measures with the ones switched on.
+    const measurersKey = values.measurersOn.join("\u0000");
+    useEffect(() => {
+        window.api.measurersSetOn(values.measurersOn).catch(() => {});
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [measurersKey]);
 
     // Persist (debounced so dragging a slider doesn't write on every step).
     useEffect(() => {

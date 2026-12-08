@@ -752,6 +752,18 @@ function runMigrations(db: Database.Database): void {
         );
     `);
 
+    // Migration 20: measurers' numbers (measurers.ts), by content hash and
+    // measurer (its folder's name); null: nothing to measure. A cache like
+    // loudness: not undo-tracked.
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS measurements (
+            content_hash TEXT NOT NULL,
+            measurer     TEXT NOT NULL,
+            value        REAL,
+            PRIMARY KEY (content_hash, measurer)
+        );
+    `);
+
     // Migration 17: a cull round under way (one, like pass_run: a bookmark,
     // not undo-tracked), so it outlasts a restart.
     db.exec(`

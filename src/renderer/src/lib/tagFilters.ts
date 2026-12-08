@@ -15,6 +15,7 @@ export function canonical(node: FilterNode): FilterNode {
         return { kind: "group", op: node.op, items: node.items.map(canonical), ...w };
     }
     if (node.kind === "tag") return { kind: "tag", id: node.id, ...w };
+    if (node.kind === "measure") return { kind: "measure", measurer: node.measurer, min: node.min, max: node.max, ...w };
     return { kind: "count", op: node.op, n: node.n, from: node.from, ...w };
 }
 
@@ -61,6 +62,6 @@ export function filterIsBroken(
 /** The filter with tag `from` replaced by `to` (a tag merge). */
 export function replaceTag(node: FilterNode, from: number, to: number): FilterNode {
     if (node.kind === "tag") return node.id === from ? { ...node, id: to } : node;
-    if (node.kind === "count") return node;
+    if (node.kind !== "group") return node;
     return { ...node, items: node.items.map((i) => replaceTag(i, from, to)) };
 }

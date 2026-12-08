@@ -77,6 +77,10 @@ export function readSettings(saved: Record<string, unknown>) {
             "alphabetical",
         ),
         passDirection: savedOneOf<SortDirection>("passDirection", ["up", "down"], "down"),
+        // Measurers switched on (main/measurers.ts), by folder name.
+        measurersOn: Array.isArray(saved.measurersOn)
+            ? (saved.measurersOn as unknown[]).filter((s): s is string => typeof s === "string")
+            : ([] as string[]),
         sidebarWidth: savedNum("sidebarWidth", 208, 208, 400),
         tagPanelWidth: savedNum("tagPanelWidth", 288, 200, 600),
     };

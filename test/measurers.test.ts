@@ -1,0 +1,135 @@
+import { describe, expect, it } from "vitest";
+import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
+import path from "path";
+import { app, handlers } from "./electron-stub";
+import { addFile, newLibrary } from "./helpers";
+import { countFilter } from "../src/main/feeds";
+import { getDb } from "../src/main/db";
+import { library } from "../src/main/ipc/context";
+import {
+    findMeasurers,
+    getMeasurerStatus,
+    initMeasurers,
+    parseMeasurement,
+    readMeasurer,
+} from "../src/main/measurers";
+import type { FilterNode } from "../src/main/tagFilter";
+
+// Measurers: the user's commands giving each file a number, measured in the
+// background while switched on, searched by range in filters.
+
+const dir = () => mkdtempSync(path.join(tmpdir(), "sift-measurers-"));
+const put = (root: string, rel: string, text: string) => {
+    mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+    writeFileSync(path.join(root, rel), text);
+};
+
+describe("measurer.json", () => {
+    it("name, command and types; types default to every kind", () => {
+        const d = dir();
+        put(d, "bpm/measurer.json", JSON.stringify({ name: " BPM ", command: "python3 bpm.py", types: ["video"] }));
+        put(d, "any/measurer.json", JSON.stringify({ name: "Any", command: "echo 1" }));
+        expect(readMeasurer(path.join(d, "bpm"))).toMatchObject({ id: "bpm", name: "BPM", command: "python3 bpm.py", types: ["video"] });
+        expect(readMeasurer(path.join(d, "any")).types).toEqual(["photo", "video", "gif"]);
+    });
+
+    it("folders that can't be used are reported with the reason, not found", () => {
+        const d = dir();
+        put(d, "ok/measurer.json", JSON.stringify({ name: "Ok", command: "echo 1" }));
+        put(d, "nocmd/measurer.json", JSON.stringify({ name: "No command" }));
+        put(d, "badjson/measurer.json", "{");
+        put(d, "badtypes/measurer.json", JSON.stringify({ name: "x", command: "y", types: ["audio"] }));
+        mkdirSync(path.join(d, "empty"));
+        put(d, "loose.txt", "not a folder");
+        const r = findMeasurers(d);
+        expect(r.found.map((m) => m.id)).toEqual(["ok"]);
+        expect(r.problems.map((p) => p.folder).sort()).toEqual(["badjson", "badtypes", "empty", "nocmd"]);
+        expect(r.problems.find((p) => p.folder === "nocmd")!.problem).toMatch(/command/);
+    });
+});
+
+describe("what a command prints", () => {
+    it("its last line as a number; none or nothing: null; anything else: bad", () => {
+        expect(parseMeasurement("loading model...\n118.5\n")).toBe(118.5);
+        expect(parseMeasurement("-3")).toBe(-3);
+        expect(parseMeasurement("none\n")).toBeNull();
+        expect(parseMeasurement("")).toBeNull();
+        expect(parseMeasurement("fast")).toBe("bad");
+    });
+});
+
+const until = async (done: () => boolean): Promise<void> => {
+    for (let i = 0; i < 200 && !done(); i++) await new Promise((r) => setTimeout(r, 50));
+};
+const range = (min: number | null, max: number | null): FilterNode => ({ kind: "measure", measurer: "size", min, max });
+
+describe("measuring and searching", () => {
+    it("measures only while on, by type; filters by range; off or gone matches nothing", async () => {
+        const data = dir();
+        (app as { getPath: (n: string) => string }).getPath = () => data;
+        // The file's name length, from a script beside measurer.json (run in its folder).
+        put(data, "measurers/size/measurer.json", JSON.stringify({ name: "Name length", command: "./len.sh", types: ["video"] }));
+        put(data, "measurers/size/len.sh", '#!/bin/sh\nn=$(basename "$1"); case "$n" in none*) echo none;; *) printf "%s" "$n" | wc -c;; esac\n');
+        chmodSync(path.join(data, "measurers/size/len.sh"), 0o755);
+
+        const root = newLibrary();
+        library.rootPath = root;
+        for (const f of ["ab.mp4", "abcdef.mp4", "abcdefghij.mp4", "none.mp4"]) put(root, f, "x");
+        addFile("ab.mp4", "video");
+        addFile("abcdef.mp4", "video");
+        addFile("abcdefghij.mp4", "video");
+        addFile("none.mp4", "video");
+        addFile("photo.jpg");
+
+        initMeasurers();
+        const status = () => getMeasurerStatus().measurers[0];
+        expect(status()).toMatchObject({ id: "size", name: "Name length", on: false, total: 4, done: 0 });
+        // Off: matches nothing, nothing counts as waiting.
+        expect(countFilter(range(null, null), null)).toMatchObject({ matches: 0, unmeasured: 0 });
+
+        await handlers.get("measurers:set-on")!({}, ["size"]);
+        expect(countFilter(range(null, null), null).unmeasured).toBeGreaterThan(0);
+        await until(() => status().done === 4);
+        expect(status().error).toBeNull();
+        const values = getDb().prepare(`SELECT value FROM measurements ORDER BY value`).all() as { value: number | null }[];
+        expect(values.map((v) => v.value)).toEqual([null, 6, 10, 14]);
+
+        expect(countFilter(range(8, 12), null)).toMatchObject({ matches: 1, unmeasured: 0 });
+        expect(countFilter(range(null, 10), null).matches).toBe(2);
+        expect(countFilter(range(10, null), null).matches).toBe(2);
+        // WITHOUT: everything else (the photo, and the file with no number, too).
+        expect(countFilter({ ...range(8, 12), without: true }, null).matches).toBe(4);
+        // Gone: nothing.
+        expect(countFilter({ kind: "measure", measurer: "nope", min: null, max: null }, null).matches).toBe(0);
+
+        // Measure again: the numbers go, then come back.
+        await handlers.get("measurers:measure-again")!({}, "size");
+        await until(() => status().done === 4);
+        expect(countFilter(range(8, 12), null).matches).toBe(1);
+
+        await handlers.get("measurers:set-on")!({}, []);
+        expect(countFilter(range(8, 12), null).matches).toBe(0);
+        library.rootPath = null;
+    });
+
+    it("a failing command stops its measurer, with the error, instead of running on", async () => {
+        const data = dir();
+        (app as { getPath: (n: string) => string }).getPath = () => data;
+        put(data, "measurers/broken/measurer.json", JSON.stringify({ name: "Broken", command: "sh -c 'echo oops >&2; exit 3'" }));
+        const root = newLibrary();
+        library.rootPath = root;
+        put(root, "a.jpg", "x");
+        put(root, "b.jpg", "x");
+        addFile("a.jpg");
+        addFile("b.jpg");
+
+        initMeasurers();
+        await handlers.get("measurers:set-on")!({}, ["broken"]);
+        await until(() => getMeasurerStatus().measurers[0].error != null);
+        const s = getMeasurerStatus().measurers[0];
+        expect(s.error).toMatch(/oops/);
+        expect(s.done).toBe(0);
+        library.rootPath = null;
+    });
+});

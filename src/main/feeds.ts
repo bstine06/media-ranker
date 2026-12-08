@@ -4,7 +4,7 @@
 // validated on the way in and on the way out.
 
 import { getDb, folderScopeSql } from "./db";
-import { filterSql, filterRefs, validateFilter, type FilterNode } from "./tagFilter";
+import { filterMeasurers, filterSql, filterRefs, measurerRef, validateFilter, type FilterNode } from "./tagFilter";
 
 export interface Feed {
     id: number;
@@ -145,7 +145,7 @@ export function feedsUsing(ref: { tagId: number } | { categoryId: number }): str
 export function countFilter(
     tree: FilterNode | null,
     folderPrefixes: string[] | null,
-): { matches: number; total: number; inFolders: number | null } {
+): { matches: number; total: number; inFolders: number | null; unmeasured: number } {
     const db = getDb();
     const filter = filterSql(tree);
     const where = filter ? `AND ${filter.sql}` : "";
@@ -162,5 +162,17 @@ export function countFilter(
     let inFolders: number | null = null;
     const scope = folderScopeSql(folderPrefixes);
     if (scope) inFolders = count(`AND ${scope.sql} ${where}`, [...scope.params, ...params]);
-    return { matches, total, inFolders };
+    // Files the filter's measurers haven't measured yet (not counted as
+    // matching or not: their numbers aren't in).
+    let unmeasured = 0;
+    for (const id of filterMeasurers(tree)) {
+        const ref = measurerRef(id);
+        if (!ref?.on || ref.types.length === 0) continue;
+        unmeasured += count(
+            `AND f.media_type IN (${ref.types.map(() => "?").join(", ")})
+             AND NOT EXISTS (SELECT 1 FROM measurements m WHERE m.content_hash = f.content_hash AND m.measurer = ?)`,
+            [...ref.types, id],
+        );
+    }
+    return { matches, total, inFolders, unmeasured };
 }

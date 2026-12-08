@@ -66,3 +66,26 @@ EVEN OUT LOUDNESS (Settings → General)
 [ ] Bake a video (turn + Bake): it's measured again
 [ ] Restart: nothing is measured twice (the count starts where it was)
 [ ] Volume slider still works on top of it
+
+MEASURERS (your own numbers, searchable in the filter)
+[ ] Settings → Measurers with none installed: the "None yet…" note and
+    a Measurers folder Open button; Open makes and opens the folder
+[ ] Make measurers/bpm/ with measurer.json
+    {"name": "BPM", "command": "python3 bpm.py", "types": ["video"]}
+    and your script: reopen Settings, BPM shows (no restart needed), off
+[ ] A folder with a broken measurer.json: shows in amber with why
+[ ] Switch BPM on: "Measuring: N of M files" counts up; photos never
+    get the script (videos only)
+[ ] python3 from Homebrew is found (the command runs in your login
+    shell, so your PATH applies)
+[ ] A script that crashes: BPM stops on the first file, "Stopped: …"
+    in red with the file and the error; off then on tries again
+[ ] Filter → "+ measurement" (only once a measurer exists): BPM between
+    108 and 112; one end blank = open; WITHOUT flips it; AND/OR with tags
+[ ] Live count at the top says "· N not measured yet" while BPM runs
+[ ] The filter bar shows "BPM 108–112"; switch BPM off: amber, matches
+    nothing, the filter row says "(BPM is off)"; on again: back
+[ ] Save it as a feed, restart: still there, still works
+[ ] Measure again: numbers cleared, measured from the start
+[ ] Restart: nothing measured twice; a new video in Finder gets
+    measured within about 20 s

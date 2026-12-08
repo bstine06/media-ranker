@@ -40,6 +40,7 @@ describe("saved settings", () => {
             coverageScope: "library",
             passOrder: "alphabetical",
             passDirection: "down",
+            measurersOn: [],
             sidebarWidth: 208,
             tagPanelWidth: 288,
         });
