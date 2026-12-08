@@ -405,6 +405,8 @@ export interface MeasurerStatus {
     done: number;
     /** Why it stopped (its command failed), until switched on again. */
     error: string | null;
+    /** Ships with the app (Loudness: switched by its own setting). */
+    builtin: boolean;
 }
 
 export interface MeasurersState {
@@ -413,15 +415,6 @@ export interface MeasurersState {
     problems: { folder: string; problem: string }[];
     /** The measurers folder. */
     dir: string;
-}
-
-/** Loudness measuring (main/loudness.ts getLoudnessStatus). */
-export interface LoudnessStatus {
-    /** The setting: measuring runs only while on. */
-    on: boolean;
-    /** Videos in the library, and how many of them are measured. */
-    total: number;
-    done: number;
     /** The open library. */
     root: string | null;
 }

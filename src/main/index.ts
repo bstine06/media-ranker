@@ -8,7 +8,6 @@ import { initExports } from "./exports";
 import { getMimeType, isBrowserNative } from "./formats";
 import { getDisplayCopy } from "./displayCopy";
 import { getSmallCopy } from "./smallCopy";
-import { initLoudness } from "./loudness";
 import { initMeasurers } from "./measurers";
 import { createReadStream, existsSync, statSync } from "fs";
 import { previousVersionPath } from "./previousVersion";
@@ -274,7 +273,6 @@ app.whenReady().then(() => {
 
     registerIpcHandlers();
     initModel();
-    initLoudness();
     initMeasurers();
     setAppMenu();
     createWindow();

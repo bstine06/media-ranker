@@ -742,16 +742,6 @@ function runMigrations(db: Database.Database): void {
         db.exec(`ALTER TABLE tags ADD COLUMN description_off INTEGER NOT NULL DEFAULT 0`);
     }
 
-    // Migration 19: each video's loudness (LUFS; null: no sound to go by),
-    // by content hash, for loudness normalization (loudness.ts). A cache:
-    // not undo-tracked, and measured again when lost.
-    db.exec(`
-        CREATE TABLE IF NOT EXISTS loudness (
-            content_hash TEXT PRIMARY KEY,
-            lufs         REAL
-        );
-    `);
-
     // Migration 20: measurers' numbers (measurers.ts), by content hash and
     // measurer (its folder's name); null: nothing to measure. A cache like
     // loudness: not undo-tracked.
@@ -763,6 +753,18 @@ function runMigrations(db: Database.Database): void {
             PRIMARY KEY (content_hash, measurer)
         );
     `);
+    // Loudness had a table of its own for a while: its numbers move over
+    // (the built-in Loudness measurer).
+    const hadLoudness = db
+        .prepare(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'loudness'`)
+        .get();
+    if (hadLoudness) {
+        db.exec(`
+            INSERT OR IGNORE INTO measurements (content_hash, measurer, value)
+                SELECT content_hash, 'loudness', lufs FROM loudness;
+            DROP TABLE loudness;
+        `);
+    }
 
     // Migration 17: a cull round under way (one, like pass_run: a bookmark,
     // not undo-tracked), so it outlasts a restart.

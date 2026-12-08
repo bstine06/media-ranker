@@ -468,20 +468,17 @@ declare global {
                 callback: (s: import("./src/shared/types/types").SkillsState) => void,
             ) => () => void;
             onModelStatus: (callback: (s: import("./src/shared/types/types").ModelStatus) => void) => () => void;
-            /** Loudness normalization (main/loudness.ts): measuring status,
-             *  every measured value (content hash → LUFS; null: no sound),
-             *  and the setting (measuring runs only while on). */
             /** Measurers (main/measurers.ts): looks in their folder again. */
             measurersStatus: () => Promise<import("./src/shared/types/types").MeasurersState>;
             measurersSetOn: (ids: string[]) => Promise<void>;
             measurersMeasureAgain: (id: string) => Promise<void>;
             measurersOpenFolder: () => Promise<void>;
+            /** Every number a measurer has given (content hash → value; null: none). */
+            measurersValues: (id: string) => Promise<Record<string, number | null>>;
             onMeasurersStatus: (callback: (s: import("./src/shared/types/types").MeasurersState) => void) => () => void;
-            loudnessStatus: () => Promise<import("./src/shared/types/types").LoudnessStatus>;
-            loudnessAll: () => Promise<Record<string, number | null>>;
-            loudnessSetOn: (on: boolean) => Promise<void>;
-            onLoudnessStatus: (callback: (s: import("./src/shared/types/types").LoudnessStatus) => void) => () => void;
-            onLoudnessMeasured: (callback: (m: { hash: string; lufs: number | null }) => void) => () => void;
+            onMeasurersMeasured: (
+                callback: (m: { measurer: string; hash: string; value: number | null }) => void,
+            ) => () => void;
 
             // Undo history (see main/undo.ts)
             historyList: () => Promise<HistoryItem[]>;

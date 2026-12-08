@@ -83,7 +83,7 @@ describe("measuring and searching", () => {
         addFile("photo.jpg");
 
         initMeasurers();
-        const status = () => getMeasurerStatus().measurers[0];
+        const status = () => getMeasurerStatus().measurers.find((m) => m.id === "size")!;
         expect(status()).toMatchObject({ id: "size", name: "Name length", on: false, total: 4, done: 0 });
         // Off: matches nothing, nothing counts as waiting.
         expect(countFilter(range(null, null), null)).toMatchObject({ matches: 0, unmeasured: 0 });
@@ -126,8 +126,9 @@ describe("measuring and searching", () => {
 
         initMeasurers();
         await handlers.get("measurers:set-on")!({}, ["broken"]);
-        await until(() => getMeasurerStatus().measurers[0].error != null);
-        const s = getMeasurerStatus().measurers[0];
+        const broken = () => getMeasurerStatus().measurers.find((m) => m.id === "broken")!;
+        await until(() => broken().error != null);
+        const s = broken();
         expect(s.error).toMatch(/oops/);
         expect(s.done).toBe(0);
         library.rootPath = null;

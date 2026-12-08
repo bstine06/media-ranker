@@ -856,7 +856,8 @@ function ActionRow({
 function MeasurersRows(): JSX.Element {
     const state = useMeasurers();
     const { measurersOn, setMeasurerOn } = useSettings();
-    const list = state?.measurers ?? [];
+    // (Built-ins have their own settings: Loudness under General.)
+    const list = (state?.measurers ?? []).filter((m) => !m.builtin);
     return (
         <div className="flex flex-col">
             {state && list.length === 0 && (

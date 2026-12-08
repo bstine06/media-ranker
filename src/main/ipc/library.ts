@@ -4,7 +4,6 @@ import { unwatchAll, watchFolder } from "../watcher";
 import { clearHistory, flushHolding, hasHeldFiles } from "../undo";
 import { loadSavedRootPath, loadSettings, saveRootPath, saveSettings } from "../config";
 import { modelLibraryChanged } from "../model";
-import { loudnessLibraryChanged } from "../loudness";
 import { measurersLibraryChanged } from "../measurers";
 import { forgetUndoRoot, library, openLibraryDb, scanLibrary } from "./context";
 
@@ -51,7 +50,6 @@ export function registerLibraryHandlers(): void {
         } catch (err) {
             console.error("Model:", err);
         }
-        loudnessLibraryChanged();
         measurersLibraryChanged();
 
         return result;

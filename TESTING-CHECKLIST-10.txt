@@ -89,3 +89,16 @@ MEASURERS (your own numbers, searchable in the filter)
 [ ] Measure again: numbers cleared, measured from the start
 [ ] Restart: nothing measured twice; a new video in Finder gets
     measured within about 20 s
+
+LOUDNESS ON THE MEASURER PIPE
+[ ] First launch of this version: loudness already measured stays
+    measured (numbers moved over, nothing measured twice)
+[ ] "Even out loudness" still on by default, its line still counts
+[ ] Filter → + measurement now shows even with no measurers of yours:
+    "Loudness (LUFS)" is in the list; e.g. between -10 and (blank) =
+    the loudest videos
+[ ] Loudness isn't in Settings → Measurers (it's under General)
+[ ] Turn "Even out loudness" off: a Loudness filter row says "(Loudness
+    (LUFS) is off)" and matches nothing
+[ ] A folder of yours named "loudness": amber "a built-in measurer has
+    this name"

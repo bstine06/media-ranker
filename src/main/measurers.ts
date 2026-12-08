@@ -14,10 +14,13 @@
 // command that fails (exit code not 0) stops its measurer and shows the
 // error in Settings, rather than running through the whole library failing.
 //
-// Measured in the background like loudness (loudness.ts): one file at a
-// time, only for measurers switched on, kept in the library's measurements
-// table by content hash (a moved file keeps its number, an edited one is
-// measured again).
+// Built-in measurers (BUILTINS: Loudness so far) ship with the app and use
+// the same pipe: switched on like the rest (Loudness by its own setting),
+// searchable the same way; a file they can't read is null, never a stop.
+//
+// Measured in the background, one file at a time, only for measurers
+// switched on, kept in the library's measurements table by content hash (a
+// moved file keeps its number, an edited one is measured again).
 
 import { BrowserWindow, app, ipcMain, shell } from "electron";
 import { type ChildProcess, execFile } from "child_process";
@@ -27,17 +30,32 @@ import { peekDb } from "./db/connection";
 import { library } from "./ipc/context";
 import { loadSettings } from "./config";
 import { setMeasurerLookup } from "./tagFilter";
+import { measureLoudness, stopLoudness } from "./loudness";
 
 const MEDIA_TYPES = ["photo", "video", "gif"] as const;
 
 export interface Measurer {
-    /** Its folder's name: what filters and the on switch refer to. */
+    /** Its folder's name (a built-in's own): what filters and the on switch refer to. */
     id: string;
     name: string;
     command: string;
     types: string[];
     dir: string;
+    /** A built-in: measured in the app, not by a command. */
+    builtin?: { run: (abs: string) => Promise<number | null>; stop: () => void };
 }
+
+/** The measurers that ship with the app, ahead of the user's. */
+export const BUILTINS: Measurer[] = [
+    {
+        id: "loudness",
+        name: "Loudness (LUFS)",
+        command: "",
+        types: ["video"],
+        dir: "",
+        builtin: { run: measureLoudness, stop: stopLoudness },
+    },
+];
 
 export interface MeasurerStatus {
     id: string;
@@ -49,6 +67,8 @@ export interface MeasurerStatus {
     done: number;
     /** Why it stopped (its command failed), until switched on again. */
     error: string | null;
+    /** Ships with the app (switched by its own setting, not in the list). */
+    builtin: boolean;
 }
 
 /** A measurer folder whose measurer.json couldn't be used. */
@@ -114,12 +134,21 @@ export function findMeasurers(dir = measurersDir()): { found: Measurer[]; proble
 
 function refresh(): void {
     const r = findMeasurers();
+    const taken = new Set(BUILTINS.map((b) => b.id));
     // Unchanged ones stay the same object (a running job's result still counts).
-    measurers = r.found.map((m) => {
-        const old = byId(m.id);
-        return old && JSON.stringify(old) === JSON.stringify(m) ? old : m;
-    });
-    problems = r.problems;
+    const mine = r.found
+        .filter((m) => !taken.has(m.id))
+        .map((m) => {
+            const old = byId(m.id);
+            return old && JSON.stringify(old) === JSON.stringify(m) ? old : m;
+        });
+    measurers = [...BUILTINS, ...mine];
+    problems = [
+        ...r.found
+            .filter((m) => taken.has(m.id))
+            .map((m) => ({ folder: m.id, problem: "a built-in measurer has this name: rename the folder" })),
+        ...r.problems,
+    ];
 }
 
 const byId = (id: string): Measurer | undefined => measurers.find((m) => m.id === id);
@@ -127,7 +156,12 @@ const isOn = (m: Measurer): boolean => onIds.has(m.id) && !errors.has(m.id);
 
 const typeList = (types: string[]) => types.map(() => "?").join(", ");
 
-export function getMeasurerStatus(): { measurers: MeasurerStatus[]; problems: MeasurerProblem[]; dir: string } {
+export function getMeasurerStatus(): {
+    measurers: MeasurerStatus[];
+    problems: MeasurerProblem[];
+    dir: string;
+    root: string | null;
+} {
     const db = peekDb();
     const list = measurers.map((m) => {
         let total = 0;
@@ -143,14 +177,37 @@ export function getMeasurerStatus(): { measurers: MeasurerStatus[]; problems: Me
             total = c.total;
             done = c.done;
         }
-        return { id: m.id, name: m.name, types: m.types, on: onIds.has(m.id), total, done, error: errors.get(m.id) ?? null };
+        return {
+            id: m.id,
+            name: m.name,
+            types: m.types,
+            on: onIds.has(m.id),
+            total,
+            done,
+            error: errors.get(m.id) ?? null,
+            builtin: !!m.builtin,
+        };
     });
-    return { measurers: list, problems, dir: measurersDir() };
+    return { measurers: list, problems, dir: measurersDir(), root: library.rootPath };
 }
 
-const sendStatus = (): void => {
-    BrowserWindow.getAllWindows()[0]?.webContents.send("measurers:status", getMeasurerStatus());
+const send = (channel: string, payload: unknown): void => {
+    BrowserWindow.getAllWindows()[0]?.webContents.send(channel, payload);
 };
+const sendStatus = (): void => send("measurers:status", getMeasurerStatus());
+
+/** Every number a measurer has given (content hash → value; null: none). */
+function valuesOf(id: string): Record<string, number | null> {
+    const db = peekDb();
+    if (!db) return {};
+    const out: Record<string, number | null> = {};
+    const rows = db.prepare(`SELECT content_hash, value FROM measurements WHERE measurer = ?`).all(id) as {
+        content_hash: string;
+        value: number | null;
+    }[];
+    for (const r of rows) out[r.content_hash] = r.value;
+    return out;
+}
 
 /** A command's output as a number: its last line; "none" or empty: null. */
 export function parseMeasurement(stdout: string): number | null | "bad" {
@@ -163,6 +220,7 @@ export function parseMeasurement(stdout: string): number | null | "bad" {
 
 /** Runs a measurer on one file. */
 export function runMeasurer(m: Measurer, abs: string): Promise<{ value: number | null } | { error: string }> {
+    if (m.builtin) return m.builtin.run(abs).then((value) => ({ value }));
     return new Promise((resolve) => {
         const sh = process.env.SHELL || "/bin/zsh";
         // The path as $1, never pasted into the command (no quoting to get wrong).
@@ -227,6 +285,7 @@ async function pump(): Promise<void> {
                     job.m.id,
                     result.value,
                 );
+                send("measurers:measured", { measurer: job.m.id, hash: job.hash, value: result.value });
             }
             sendStatus();
         }
@@ -257,7 +316,10 @@ function setOn(ids: string[]): void {
     // Switched (back) on: its error is forgotten, it tries again.
     for (const id of next) if (!onIds.has(id)) errors.delete(id);
     onIds = next;
-    if (current && !isOn(current)) child?.kill();
+    if (current && !isOn(current)) {
+        if (current.builtin) current.builtin.stop();
+        else child?.kill();
+    }
     sendStatus();
     void pump();
 }
@@ -272,8 +334,13 @@ function measureAgain(id: string): void {
 
 export function initMeasurers(): void {
     refresh();
-    const saved = loadSettings().measurersOn;
-    if (Array.isArray(saved)) onIds = new Set(saved.filter((s): s is string => typeof s === "string"));
+    // Until the screen says (SettingsContext): the saved switches, and
+    // Loudness with its setting (on unless switched off).
+    const settings = loadSettings();
+    const saved = Array.isArray(settings.measurersOn)
+        ? settings.measurersOn.filter((s): s is string => typeof s === "string")
+        : [];
+    onIds = new Set([...saved, ...(settings.normalizeLoudness === false ? [] : ["loudness"])]);
     setMeasurerLookup((id) => {
         const m = byId(id);
         return m ? { on: isOn(m), types: m.types } : null;
@@ -290,6 +357,7 @@ export function initMeasurers(): void {
         setOn(Array.isArray(ids) ? ids.filter((s): s is string => typeof s === "string") : []),
     );
     ipcMain.handle("measurers:measure-again", (_e, id: string) => measureAgain(String(id)));
+    ipcMain.handle("measurers:values", (_e, id: string) => valuesOf(String(id)));
     ipcMain.handle("measurers:open-folder", async () => {
         const dir = measurersDir();
         if (!existsSync(dir)) mkdirSync(dir, { recursive: true });

@@ -218,19 +218,16 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         };
     }, [pauseWhenUnfocused]);
 
-    // Loudness normalization: measuring in main runs only while it's on.
+    // Measurers: main measures with the ones switched on, and with the
+    // built-in Loudness while normalization is on.
     const { normalizeLoudness } = values;
-    useEffect(() => {
-        startLoudness();
-        window.api.loudnessSetOn(normalizeLoudness).catch(() => {});
-    }, [normalizeLoudness]);
-
-    // Measurers: main measures with the ones switched on.
     const measurersKey = values.measurersOn.join("\u0000");
     useEffect(() => {
-        window.api.measurersSetOn(values.measurersOn).catch(() => {});
+        startLoudness();
+        const ids = [...values.measurersOn.filter((id) => id !== "loudness"), ...(normalizeLoudness ? ["loudness"] : [])];
+        window.api.measurersSetOn(ids).catch(() => {});
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [measurersKey]);
+    }, [measurersKey, normalizeLoudness]);
 
     // Persist (debounced so dragging a slider doesn't write on every step).
     useEffect(() => {
