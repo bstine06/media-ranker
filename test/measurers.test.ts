@@ -198,4 +198,22 @@ describe("measuring and searching", () => {
         expect(status("chatty").error).toMatch(/working/);
         library.rootPath = null;
     });
+
+    it("a measurer gets the app's ffmpeg as SIFT_FFMPEG", async () => {
+        const data = dir();
+        (app as { getPath: (n: string) => string }).getPath = () => data;
+        // 1 if SIFT_FFMPEG runs, else a failure.
+        put(data, "measurers/ff/measurer.json", JSON.stringify({ name: "Ff", command: "sh -c '\"$SIFT_FFMPEG\" -version >/dev/null && echo 1'" }));
+        const root = newLibrary();
+        library.rootPath = root;
+        put(root, "a.jpg", "x");
+        addFile("a.jpg");
+        initMeasurers();
+        const status = () => getMeasurerStatus().measurers.find((m) => m.id === "ff")!;
+        await handlers.get("measurers:set-on")!({}, ["ff"]);
+        await until(() => status().done === 1 || status().error != null);
+        expect(status().error).toBeNull();
+        expect(getDb().prepare(`SELECT value FROM measurements WHERE measurer = 'ff'`).get()).toEqual({ value: 1 });
+        library.rootPath = null;
+    });
 });

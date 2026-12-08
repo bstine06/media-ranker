@@ -10,7 +10,9 @@
 //
 // The command runs in its folder, through the user's login shell (so their
 // PATH applies, e.g. Homebrew's python3), with the file's path added as its
-// last argument. It prints a number, or "none" (nothing to measure). A
+// last argument. SIFT_FFMPEG in its environment is the app's own ffmpeg,
+// so a measurer needs nothing installed to read audio or frames. It prints a
+// number, or "none" (nothing to measure). A
 // command that fails (exit code not 0) stops its measurer and shows the
 // error in Settings, rather than running through the whole library failing.
 //
@@ -37,6 +39,10 @@ import { library } from "./ipc/context";
 import { loadSettings } from "./config";
 import { setMeasurerLookup } from "./tagFilter";
 import { measureLoudness, stopLoudness } from "./loudness";
+import { ffmpegBin } from "./imageConvert";
+
+/** What a measurer's command runs with: the app's ffmpeg as SIFT_FFMPEG. */
+const measurerEnv = (): NodeJS.ProcessEnv => ({ ...process.env, SIFT_FFMPEG: ffmpegBin() });
 
 const MEDIA_TYPES = ["photo", "video", "gif"] as const;
 
@@ -256,7 +262,7 @@ const batches = new Map<string, BatchProcess>();
 
 function startBatch(m: Measurer): BatchProcess {
     const sh = process.env.SHELL || "/bin/zsh";
-    const proc = spawn(sh, ["-lc", m.command], { cwd: m.dir, stdio: ["pipe", "pipe", "pipe"] });
+    const proc = spawn(sh, ["-lc", m.command], { cwd: m.dir, env: measurerEnv(), stdio: ["pipe", "pipe", "pipe"] });
     const b: BatchProcess = { m, proc, partial: "", errTail: [], waiting: null, exited: null, stray: null };
     proc.stdout!.setEncoding("utf-8");
     proc.stdout!.on("data", (chunk: string) => {
@@ -356,7 +362,8 @@ export function runMeasurer(m: Measurer, abs: string): Promise<{ value: number |
         const sh = process.env.SHELL || "/bin/zsh";
         // The path as $1, never pasted into the command (no quoting to get wrong).
         const args = ["-lc", `${m.command} "$1"`, "sift-measurer", abs];
-        child = execFile(sh, args, { cwd: m.dir, maxBuffer: 4 * 1024 * 1024, timeout: 10 * 60_000 }, (err, stdout, stderr) => {
+        const opts = { cwd: m.dir, env: measurerEnv(), maxBuffer: 4 * 1024 * 1024, timeout: 10 * 60_000 };
+        child = execFile(sh, args, opts, (err, stdout, stderr) => {
             child = null;
             if (err) {
                 const why = String(stderr).trim().split(/\r?\n/).pop() || err.message;

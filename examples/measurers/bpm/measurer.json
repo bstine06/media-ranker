@@ -1,0 +1,6 @@
+{
+    "name": "BPM",
+    "command": ".venv/bin/python bpm.py",
+    "types": ["video"],
+    "batch": true
+}

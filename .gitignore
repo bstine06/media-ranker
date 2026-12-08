@@ -4,3 +4,6 @@ dist/
 *.tsbuildinfo
 .DS_Store
 .test-natives/
+
+# A measurer example's own Python environment
+examples/measurers/*/.venv/
