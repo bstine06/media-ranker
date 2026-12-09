@@ -66,7 +66,9 @@ export default function ScrollView({
 }: {
     /** Find similar (with the Model): this file's lookalikes in the whole
      *  library. */
-    onSimilar?: (file: DbFile) => void;
+    /** Find similar: from the whole library (the selection, filter and
+     *  words step aside), or with `keep` as they are (right-click). */
+    onSimilar?: (file: DbFile, keep?: boolean) => void;
     /** Opened from search results (Browse): N marks the file "not this" for
      *  the words (or takes the mark off), asking first. */
     searchRefine?: {
@@ -394,6 +396,23 @@ export default function ScrollView({
 
     // The copy button shows a check for a moment after copying.
     const [copied, setCopied] = useState(false);
+    // The ≈ button's right-click menu; any click elsewhere or Esc closes it.
+    const [similarMenu, setSimilarMenu] = useState(false);
+    useEffect(() => {
+        if (!similarMenu) return;
+        const close = () => setSimilarMenu(false);
+        const onKey = (e: KeyboardEvent) => {
+            if (e.key !== "Escape") return;
+            e.stopImmediatePropagation();
+            close();
+        };
+        window.addEventListener("mousedown", close);
+        window.addEventListener("keydown", onKey, true);
+        return () => {
+            window.removeEventListener("mousedown", close);
+            window.removeEventListener("keydown", onKey, true);
+        };
+    }, [similarMenu]);
     useEffect(() => {
         if (!copied) return;
         const t = setTimeout(() => setCopied(false), 1200);
@@ -669,11 +688,40 @@ export default function ScrollView({
                             <FileMeasurements hash={currentFile.content_hash} />
                         </div>
                         <div className="relative flex items-center gap-0.5">
+                        {onSimilar && similarMenu && (
+                            <div
+                                className="absolute right-0 top-full z-40 mt-1 flex w-56 flex-col rounded-md border border-neutral-700 bg-neutral-900 py-1 text-xs shadow-xl"
+                                onMouseDown={(e) => e.stopPropagation()}
+                            >
+                                <button
+                                    onClick={() => {
+                                        setSimilarMenu(false);
+                                        onSimilar(currentFile);
+                                    }}
+                                    className="px-3 py-1.5 text-left text-neutral-200 hover:bg-neutral-800"
+                                >
+                                    Find similar in the whole library
+                                </button>
+                                <button
+                                    onClick={() => {
+                                        setSimilarMenu(false);
+                                        onSimilar(currentFile, true);
+                                    }}
+                                    className="px-3 py-1.5 text-left text-neutral-200 hover:bg-neutral-800"
+                                >
+                                    Find similar, with current filters
+                                </button>
+                            </div>
+                        )}
                         {onSimilar && (
                             <button
                                 className="rounded p-1.5 text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-100"
-                                title="Find similar in the whole library"
+                                title="Find similar in the whole library (right-click: with current filters)"
                                 onClick={() => onSimilar(currentFile)}
+                                onContextMenu={(e) => {
+                                    e.preventDefault();
+                                    setSimilarMenu(true);
+                                }}
                             >
                                 {/* ≈ (overlapping tiles are Compare's). */}
                                 <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" className="h-4 w-4">

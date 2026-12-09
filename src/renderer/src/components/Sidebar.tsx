@@ -15,13 +15,11 @@ import { FolderIcon } from "./icons/FolderIcon";
 import { UNSORTED, useFolders } from "@renderer/contexts/FolderContext";
 import { usePass } from "@renderer/contexts/PassContext";
 import { PassIcon } from "./icons/PassIcon";
-import { useTags } from "@renderer/contexts/TagsContext";
 import { CompareIcon } from "./icons/CompareIcon";
 import { TagIcon } from "./icons/TagIcon";
 import { StatsIcon } from "./icons/StatsIcon";
 import { ModelIcon } from "./icons/ModelIcon";
 import { useModelStatus } from "@renderer/hooks/useModelStatus";
-import FilterBuilder from "./FilterBuilder";
 import { useGuardedMove } from "@renderer/hooks/useGuardedMove";
 import { useEdgeResize } from "@renderer/hooks/useEdgeResize";
 import { usePendingChange } from "@renderer/contexts/PendingChangeContext";
@@ -382,53 +380,6 @@ function StatusRow({
     return (
         <div className="mx-2 mb-2 flex shrink-0 flex-col gap-1.5 rounded-lg border border-neutral-800 bg-neutral-800/60 px-3 py-2 text-[11px]">
             {lines}
-        </div>
-    );
-}
-
-// The tag filter: a button opening the filter builder (FilterBuilder.tsx),
-// which is where the filter is made and changed. Here only whether one is
-// on, and a way to clear it.
-function TagFilterSection(): JSX.Element {
-    const { filter, filterBroken, clearFilter } = useTags();
-    const [open, setOpen] = useState(false);
-
-    return (
-        <div className="px-2 mb-3 mt-1">
-            <p className="text-xs px-1 mb-1.5 font-semibold uppercase tracking-widest text-neutral-500">
-                Tags
-            </p>
-            <div className="flex items-center gap-1">
-                <button
-                    onClick={() => setOpen(true)}
-                    title="Build or change the tag filter"
-                    className={`flex min-w-0 flex-1 items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs transition-colors ${
-                        filter
-                            ? filterBroken
-                                ? "bg-red-950 text-red-300"
-                                : "bg-neutral-200 text-neutral-900"
-                            : "bg-neutral-800 text-neutral-400 hover:text-neutral-200"
-                    }`}
-                >
-                    <span className="truncate">
-                        {!filter
-                            ? "Filter…"
-                            : filterBroken
-                              ? "Filter needs fixing"
-                              : "Filter on"}
-                    </span>
-                </button>
-                {filter && (
-                    <button
-                        onClick={clearFilter}
-                        title="Turn the filter off"
-                        className="rounded px-1.5 py-1 text-xs text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200"
-                    >
-                        ×
-                    </button>
-                )}
-            </div>
-            {open && <FilterBuilder onClose={() => setOpen(false)} />}
         </div>
     );
 }
@@ -1776,7 +1727,6 @@ export default function Sidebar({
             
 
 
-            <TagFilterSection />
             <div className="relative shrink-0">
             {/* The status: a row of its own just above the buttons, shown
                 only while something is happening. The collections list

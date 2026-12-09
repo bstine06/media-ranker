@@ -17,6 +17,10 @@ import TagManagerView from "./components/TagManagerView";
 import { CursorPointer } from "./components/TagPointer";
 import { HeartStamps } from "./lib/heart";
 import { HistoryDrawer, UndoToast } from "./components/History";
+import TopBar from "./components/TopBar";
+
+/** The views the top bar narrows (the sidebar's first row). */
+const MEDIA_VIEWS = new Set<View>(["browse", "compare", "sweep", "pass"]);
 import { PendingDock } from "./components/PendingDock";
 import SingleFileView from "./components/SingleFileView";
 import { usePendingChange } from "./contexts/PendingChangeContext";
@@ -230,6 +234,7 @@ export default function App(): JSX.Element {
                 )}
 
                 <main className="flex flex-1 flex-col overflow-hidden bg-neutral-950 min-w-0">
+                    {!focus && shown && MEDIA_VIEWS.has(shown) && <TopBar view={shown} />}
                     <div
                         className={
                             shown === "browse"

@@ -78,6 +78,10 @@ interface Tags {
     setShowLeftOut: (on: boolean) => void;
     /** The Model is there to search with. */
     canSearch: boolean;
+    /** Puts words in the recent searches (once they're used). */
+    recordTextSearch: (text: string) => void;
+    /** Changes when a search is recorded. */
+    textHistoryVersion: number;
 
     // Refresh
     refreshTags: () => Promise<void>;
@@ -156,6 +160,8 @@ const TagsContext = createContext<Tags>({
     showLeftOut: false,
     setShowLeftOut: () => {},
     canSearch: false,
+    recordTextSearch: () => {},
+    textHistoryVersion: 0,
     refreshTags: async () => {},
     createTag: async () => {},
     updateTag: async () => ({ ok: true }),
@@ -317,6 +323,14 @@ export function TagsProvider({ children }: { children: React.ReactNode }) {
             stale = true;
         };
     }, [textQuery, canSearch, noesVersion]);
+    const [textHistoryVersion, setTextHistoryVersion] = useState(0);
+    const recordTextSearch = useCallback(
+        (text: string) => {
+            if (!text.trim() || !canSearch) return;
+            void window.api.modelSearchRecord(text).then(() => setTextHistoryVersion((v) => v + 1));
+        },
+        [canSearch],
+    );
     const setTextNo = useCallback(
         (fileId: number, on: boolean) => {
             if (!textQuery) return;
@@ -324,10 +338,10 @@ export function TagsProvider({ children }: { children: React.ReactNode }) {
             setTextNoes((n) => (on ? [fileId, ...n.filter((id) => id !== fileId)] : n.filter((id) => id !== fileId)));
             void window.api.modelSearchNo(textQuery, fileId, on).then(() => {
                 setNoesVersion((v) => v + 1);
-                void window.api.modelSearchRecord(textQuery);
+                recordTextSearch(textQuery);
             });
         },
-        [textQuery],
+        [textQuery, recordTextSearch],
     );
     const textSearch = useMemo<TextSearch | null>(() => {
         if (!found) return null;
@@ -514,6 +528,8 @@ export function TagsProvider({ children }: { children: React.ReactNode }) {
                 showLeftOut,
                 setShowLeftOut,
                 canSearch,
+                recordTextSearch,
+                textHistoryVersion,
                 refreshTags,
                 createTag,
                 updateTag,

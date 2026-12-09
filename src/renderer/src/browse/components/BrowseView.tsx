@@ -34,8 +34,6 @@ import { KEYS, isTyping } from "@renderer/lib/keys";
 import ConfirmDialog from "@renderer/components/ConfirmDialog";
 import { usePin } from "@renderer/contexts/PinContext";
 import { useSimilarRequest } from "@renderer/contexts/SimilarRequestContext";
-import SearchHistory from "./SearchHistory";
-import { useModelStatus } from "@renderer/hooks/useModelStatus";
 
 // ─── BrowseView ───────────────────────────────────────────────────────────────
 
@@ -680,7 +678,7 @@ export default function BrowseView({
         } else if (selectMode || e?.metaKey || e?.ctrlKey) {
             toggleSelected(file);
         } else {
-            if (search && !similar) recordSearch(search.words);
+            if (search && !similar) recordTextSearch(search.words);
             openFileView(index);
         }
     };
@@ -692,55 +690,20 @@ export default function BrowseView({
     };
 
     // ── Search (the Model) ──
-    // The words are the app's (TagsContext): their likely matches, from the
-    // whole library, narrow every view; here they also come best first.
-    // The box applies them after a pause.
+    // The words are the app's (the top bar, TagsContext): their likely
+    // matches, from the whole library, narrow every view; here they also
+    // come best first.
     const {
         textQuery,
         setTextQuery,
         textSearch: search,
         textNoes,
         setTextNo,
-        showLeftOut,
-        setShowLeftOut,
         canSearch,
+        recordTextSearch,
     } = useTags();
-    const modelStatus = useModelStatus();
-    const [searchText, setSearchText] = useState(textQuery);
-    useEffect(() => setSearchText((t) => (t.trim().replace(/\s+/g, " ") === textQuery ? t : textQuery)), [textQuery]);
-    useEffect(() => {
-        const t = setTimeout(() => setTextQuery(searchText), 500);
-        return () => clearTimeout(t);
-    }, [searchText, setTextQuery]);
-    const searching = !!search?.busy || searchText.trim().replace(/\s+/g, " ") !== textQuery;
-    const clearSearch = () => {
-        setSearchText("");
-        setTextQuery("");
-    };
     const noeSet = useMemo(() => new Set(textNoes), [textNoes]);
     const setSearchNo = (file: DbFile, on: boolean) => setTextNo(file.id, on);
-    // Search history: a search counts once it's used (Enter, a result opened
-    // or marked). The menu shows under the empty box while it has focus.
-    const [historyOpen, setHistoryOpen] = useState(false);
-    const [searchHistoryVersion, setSearchHistoryVersion] = useState(0);
-    const searchRowRef = useRef<HTMLDivElement>(null);
-    const recordSearch = (text = textQuery) => {
-        if (!text.trim() || !canSearch) return;
-        void window.api.modelSearchRecord(text).then(() => setSearchHistoryVersion((v) => v + 1));
-    };
-    useEffect(() => {
-        if (searchText) setHistoryOpen(false);
-    }, [searchText]);
-    useEffect(() => {
-        if (!historyOpen) return;
-        const onDown = (e: MouseEvent) => {
-            const t = e.target as HTMLElement;
-            if (searchRowRef.current?.contains(t) || t.closest("[data-modal]")) return;
-            setHistoryOpen(false);
-        };
-        window.addEventListener("mousedown", onDown);
-        return () => window.removeEventListener("mousedown", onDown);
-    }, [historyOpen]);
 
     // ── Find similar: a file's lookalikes in the whole library, best first ──
     const [similar, setSimilar] = useState<{
@@ -788,15 +751,16 @@ export default function BrowseView({
         };
     }, [similar]);
     // The whole library: the look, the selection, the filter and the words
-    // step aside meanwhile (✕ puts them back).
-    const startSimilar = (file: DbFile) => {
-        const moves = looking || folderPrefixes !== null || filter !== null || textQuery !== "";
+    // step aside meanwhile (✕ puts them back). `keep`: they stay, and only
+    // the order changes.
+    const startSimilar = (file: DbFile, keep = false) => {
+        const moves = !keep && (looking || folderPrefixes !== null || filter !== null || textQuery !== "");
         if (moves) {
             ownSwitch.current = true;
             if (looking) endLook();
             if (folderPrefixes !== null) selectAll();
             if (filter) clearFilter();
-            clearSearch();
+            setTextQuery("");
         }
         setSimilar({
             file,
@@ -813,7 +777,7 @@ export default function BrowseView({
     // Asked for from a file view elsewhere.
     const { request: similarRequest } = useSimilarRequest();
     useEffect(() => {
-        if (similarRequest) startSimilar(similarRequest.file);
+        if (similarRequest) startSimilar(similarRequest.file, similarRequest.keep);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [similarRequest?.n]);
     const endSimilar = () => {
@@ -827,12 +791,16 @@ export default function BrowseView({
             }
             if (back.selected) setAllChecked(back.selected);
             if (back.filter) applyFilter(back.filter);
-            if (back.text) {
-                setSearchText(back.text);
-                setTextQuery(back.text);
-            }
+            if (back.text) setTextQuery(back.text);
         }
     };
+    // The top bar shows it and its ✕.
+    const { setCurrent: setSimilarShown, endRef: similarEndRef } = useSimilarRequest();
+    similarEndRef.current = endSimilar;
+    useEffect(
+        () => setSimilarShown(similar ? { file: similar.file, busy: similarBusy, error: similarResult?.error } : null),
+        [similar, similarBusy, similarResult, setSimilarShown],
+    );
     // Right-click on a file: find similar.
     const [fileMenu, setFileMenu] = useState<{ x: number; y: number; file: DbFile } | null>(null);
     useEffect(() => {
@@ -866,7 +834,6 @@ export default function BrowseView({
         const at = new Map(order.map((id, i) => [id, i]));
         return plain.sort((a, b) => (at.get(a.id) ?? Infinity) - (at.get(b.id) ?? Infinity));
     }, [files, sortMode, sortDirection, order]);
-    const leftOut = !similar && search && !search.error ? textNoes.length : 0;
     const sortedFilesRef = useRef(sortedFiles);
     sortedFilesRef.current = sortedFiles;
 
@@ -1161,9 +1128,9 @@ export default function BrowseView({
                 moments={moments}
                 onSimilar={
                     canSearch
-                        ? (file) => {
+                        ? (file, keep) => {
                               dropFileView();
-                              startSimilar(file);
+                              startSimilar(file, keep);
                           }
                         : undefined
                 }
@@ -1409,106 +1376,6 @@ export default function BrowseView({
             </div>
         </div>
 
-        {/* Search */}
-        <div ref={searchRowRef} className="relative flex items-center gap-2 border-b border-neutral-800 px-5 py-1.5">
-            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} className="h-3.5 w-3.5 shrink-0 text-neutral-600">
-                <circle cx="8.5" cy="8.5" r="5.5" />
-                <path d="M13 13l4 4" strokeLinecap="round" />
-            </svg>
-            {similar && (
-                <span className="flex min-w-0 flex-1 items-center gap-1.5 text-xs text-neutral-300">
-                    <span className="shrink-0 text-neutral-500">Similar to</span>
-                    <span className="truncate" title={similar.file.path}>
-                        {similar.file.filename}
-                    </span>
-                    <span className="shrink-0 text-neutral-500">· in the whole library</span>
-                </span>
-            )}
-            <input
-                value={searchText}
-                hidden={!!similar}
-                disabled={!canSearch}
-                onChange={(e) => setSearchText(e.target.value)}
-                onFocus={() => {
-                    if (!searchText) setHistoryOpen(true);
-                }}
-                onClick={() => {
-                    if (!searchText) setHistoryOpen(true);
-                }}
-                onKeyDown={(e) => {
-                    e.stopPropagation();
-                    if (e.key === "Escape") {
-                        if (searchText) clearSearch();
-                        else (e.target as HTMLInputElement).blur();
-                    } else if (e.key === "Enter") {
-                        setTextQuery(searchText);
-                        recordSearch(searchText);
-                        (e.target as HTMLInputElement).blur();
-                    }
-                }}
-                maxLength={300}
-                placeholder={
-                    canSearch
-                        ? "Search by what's in it, e.g. a dog on the beach at sunset"
-                        : modelStatus?.installed
-                          ? "Search needs the Model working (Model view)"
-                          : "Search needs the Model (Model view)"
-                }
-                className="min-w-0 flex-1 bg-transparent py-0.5 text-xs text-neutral-200 placeholder-neutral-600 outline-none disabled:cursor-not-allowed"
-            />
-            {(similar ? similarBusy : searching) && (
-                <span className="shrink-0 text-[11px] text-neutral-600">Searching…</span>
-            )}
-            {similar && !similarBusy && similarResult?.error && (
-                <span className="shrink-0 text-[11px] text-red-400" title={similarResult.error}>
-                    {similarResult.error}
-                </span>
-            )}
-            {!similar && !searching && search?.error && (
-                <span className="shrink-0 text-[11px] text-red-400" title={search.error}>
-                    Search failed
-                </span>
-            )}
-            {!similar && !searching && search && !search.error && (
-                <span className="shrink-0 text-[11px] text-neutral-600">
-                    {search.matches.length === 0 ? "No clear matches" : `${search.matches.length} match${search.matches.length === 1 ? "" : "es"}`}
-                    {search.unread > 0 && ` · ${search.unread} not read yet`}
-                </span>
-            )}
-            {leftOut > 0 && (
-                <span className="shrink-0 text-[11px] text-neutral-500">
-                    {leftOut} left out as "not this" ·{" "}
-                    <button
-                        onClick={() => setShowLeftOut(!showLeftOut)}
-                        title={showLeftOut ? "Leave them out again" : "Put them back in, at the end, marked (N takes a mark off)"}
-                        className="text-neutral-300 hover:text-neutral-100"
-                    >
-                        {showLeftOut ? "Hide" : "Show"}
-                    </button>
-                </span>
-            )}
-            {historyOpen && !similar && !searchText && canSearch && (
-                <SearchHistory
-                    version={searchHistoryVersion}
-                    onPick={(text) => {
-                        setHistoryOpen(false);
-                        setSearchText(text);
-                        recordSearch(text);
-                    }}
-                    onClose={() => setHistoryOpen(false)}
-                />
-            )}
-            {(searchText || similar) && (
-                <button
-                    onClick={() => (similar ? endSimilar() : clearSearch())}
-                    title={similar ? "Back to the usual order" : "Clear the search (Esc)"}
-                    className="shrink-0 rounded px-1 text-xs text-neutral-500 hover:text-neutral-300"
-                >
-                    ✕
-                </button>
-            )}
-        </div>
-
         {/* Body */}
         <div className="flex flex-1 overflow-hidden">
             <div className="flex flex-1 flex-col overflow-hidden">
@@ -1721,6 +1588,18 @@ export default function BrowseView({
                         className="px-3 py-1.5 text-left text-neutral-200 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:text-neutral-600 disabled:hover:bg-transparent"
                     >
                         Find similar
+                    </button>
+                    <button
+                        disabled={!canSearch}
+                        title={canSearch ? "Only the order changes: the selection, filter and words stay" : "Needs the Model (Model view)"}
+                        onClick={() => {
+                            const f = fileMenu.file;
+                            setFileMenu(null);
+                            startSimilar(f, true);
+                        }}
+                        className="px-3 py-1.5 text-left text-neutral-200 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:text-neutral-600 disabled:hover:bg-transparent"
+                    >
+                        Find similar, with current filters
                     </button>
                     {!similar && search && !search.error && (
                         <>

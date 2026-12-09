@@ -120,8 +120,8 @@ export default function SingleFileView({
             inspect={inspect}
             onSimilar={
                 canSimilar
-                    ? (f) => {
-                          requestSimilar(f);
+                    ? (f, keep) => {
+                          requestSimilar(f, keep);
                           onClose();
                           setView("browse");
                       }
