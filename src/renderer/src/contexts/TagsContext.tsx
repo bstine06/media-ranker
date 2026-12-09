@@ -26,9 +26,6 @@ import {
 import { useHistoryVersion } from "@renderer/hooks/useHistoryVersion";
 import { useModelStatus } from "@renderer/hooks/useModelStatus";
 
-/** How long a filter stays unchanged before it counts as used (Recent). */
-const RECENT_AFTER_MS = 8000;
-
 export interface TextSearch {
     words: string;
     busy: boolean;
@@ -63,6 +60,8 @@ interface Tags {
     /** Applies a filter (and records it in the recent filters). */
     applyFilter: (tree: FilterNode | null) => void;
     clearFilter: () => void;
+    /** The filter on screen is used: it goes in the recent ones. */
+    commitFilter: () => void;
     resetTags: () => void;
 
     // The bar's words: a text search (the Model) over the whole library.
@@ -154,6 +153,7 @@ const TagsContext = createContext<Tags>({
     filterBroken: false,
     applyFilter: () => {},
     clearFilter: () => {},
+    commitFilter: () => {},
     resetTags: () => {},
     textQuery: "",
     setTextQuery: () => {},
@@ -274,13 +274,11 @@ export function TagsProvider({ children }: { children: React.ReactNode }) {
         recordFilter({ tree: next });
         setFilter(next);
     }, []);
-    // A filter goes in the recent ones once it has stayed a while (the bar
-    // builds one a piece at a time: the steps on the way aren't kept).
-    useEffect(() => {
-        if (!filter) return;
-        const t = setTimeout(() => void window.api.pushRecentFilter(filter), RECENT_AFTER_MS);
-        return () => clearTimeout(t);
-    }, [filter]);
+    // Recent filters: main keeps the one on screen, and it goes in once
+    // it's used (the bar commits when focus leaves it) or when the app
+    // quits. The steps of building one a piece at a time aren't kept.
+    useEffect(() => window.api.setCurrentFilter(filter), [filter]);
+    const commitFilter = useCallback(() => void window.api.commitFilter(), []);
 
     const clearFilter = useCallback(() => {
         recordFilter({ tree: null });
@@ -528,6 +526,7 @@ export function TagsProvider({ children }: { children: React.ReactNode }) {
                 filterBroken,
                 applyFilter,
                 clearFilter,
+                commitFilter,
                 resetTags,
                 textQuery,
                 setTextQuery,

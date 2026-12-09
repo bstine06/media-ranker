@@ -416,7 +416,10 @@ const api = {
 
     // ── Recent filters ────────────────────────────────────────────────
     getRecentFilters: () => ipcRenderer.invoke("filters:recent"),
-    pushRecentFilter: (tree: FilterNode) => ipcRenderer.invoke("filters:push-recent", tree),
+    /** The filter on screen (main keeps it, for Recent). */
+    setCurrentFilter: (tree: FilterNode | null) => ipcRenderer.send("filters:current", tree),
+    /** The filter on screen is used: into Recent. */
+    commitFilter: (): Promise<void> => ipcRenderer.invoke("filters:commit"),
     countFilter: (filter: FilterNode | null, folderPrefixes: string[] | null) =>
         ipcRenderer.invoke("filters:count", filter, folderPrefixes),
 

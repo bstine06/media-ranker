@@ -75,6 +75,7 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
         tagMap,
         filter,
         applyFilter,
+        commitFilter,
         textQuery,
         setTextQuery,
         textSearch,
@@ -121,6 +122,32 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
     };
     const putPiece = (i: number, piece: FilterNode, at: number | null) => putRow(i, withPiece(rows[i] ?? [], piece, at));
     const removePiece = (i: number, at: number) => putRow(i, (rows[i] ?? []).filter((_, k) => k !== at));
+
+    // ── Recent filters: the filter counts as used once focus leaves the bar
+    // (a click or Tab elsewhere, another view, Focus); quitting with it
+    // still on screen keeps it too (main) ──
+    const barRef = useRef<HTMLDivElement>(null);
+    const unsaved = useRef(false);
+    useEffect(() => {
+        unsaved.current = !!filter;
+        // filter: a new tree on each change.
+    }, [filter]);
+    const commit = () => {
+        if (!unsaved.current) return;
+        unsaved.current = false;
+        commitFilter();
+    };
+    const commitRef = useRef(commit);
+    commitRef.current = commit;
+    useEffect(() => {
+        const onDown = (e: MouseEvent) => {
+            if (!barRef.current?.contains(e.target as Node)) commitRef.current();
+        };
+        window.addEventListener("mousedown", onDown, true);
+        return () => window.removeEventListener("mousedown", onDown, true);
+    }, []);
+    // Another view, or the bar hidden (Focus, an admin view).
+    useEffect(() => () => commitRef.current(), [view]);
 
     // ── The box: the words, applied after a pause ──
     const [text, setText] = useState(textQuery);
@@ -418,7 +445,13 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
     const shownRows = [...rows, ...(activeRow >= rows.length ? [[]] : [])];
 
     return (
-        <div className="relative shrink-0 border-b border-neutral-800 bg-neutral-950 px-4 py-1.5">
+        <div
+            ref={barRef}
+            onBlur={(e) => {
+                if (e.relatedTarget && !barRef.current?.contains(e.relatedTarget as Node)) commit();
+            }}
+            className="relative shrink-0 border-b border-neutral-800 bg-neutral-950 px-4 py-1.5"
+        >
             <div className="flex items-center gap-2">
                 <div
                     className={`relative flex min-w-0 flex-1 items-center gap-2 rounded-md bg-neutral-900 px-2.5 py-1 ring-1 ${

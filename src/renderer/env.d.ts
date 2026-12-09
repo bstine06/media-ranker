@@ -254,7 +254,10 @@ declare global {
             getMostUsedTags: (folderId?: number) => Promise<DbTag[]>;
             getFileIdsByFilter: (filter: FilterNode | null) => Promise<number[]>;
             getRecentFilters: () => Promise<RecentFilter[]>;
-            pushRecentFilter: (tree: FilterNode) => Promise<void>;
+            /** The filter on screen (main keeps it, for Recent). */
+            setCurrentFilter: (tree: FilterNode | null) => void;
+            /** The filter on screen is used: into Recent. */
+            commitFilter: () => Promise<void>;
             /** Active files matching a filter: library-wide, and within the folders (null if none). */
             countFilter: (
                 filter: FilterNode | null,

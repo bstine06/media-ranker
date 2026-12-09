@@ -28,6 +28,7 @@ import { clearHistory, flushHolding, hasHeldFiles, initUndo } from "../undo";
 import { INTERNAL_NAMES } from "../config";
 import { onScoresRefitted, picksChanged } from "../scores";
 import { modelOpenLibrary } from "../model";
+import { commitCurrentFilter } from "../filters";
 
 // What the handlers share: the open library, opening and scanning it,
 // labels for undo steps, and small file helpers.
@@ -71,6 +72,8 @@ export function forgetUndoRoot(): void {
     undoRoot = null;
 }
 export function openLibraryDb(root: string): void {
+    // The last library's filter on screen goes in its Recent first.
+    commitCurrentFilter();
     if (undoRoot === root) {
         initDb(root);
         return;

@@ -26,6 +26,7 @@ import { registerFiltersHandlers } from "./ipc/filters";
 import { registerSweepHandlers } from "./ipc/sweep";
 import { registerCompareHandlers } from "./ipc/compare";
 import { registerSubfoldersHandlers } from "./ipc/subfolders";
+import { commitCurrentFilter } from "./filters";
 
 function registerIpcHandlers(): void {
     initExports(() => library.rootPath);
@@ -287,4 +288,8 @@ app.whenReady().then(() => {
 app.on("window-all-closed", () => {
     if (process.platform !== "darwin") app.quit();
 });
-app.on("will-quit", () => closeDb());
+app.on("will-quit", () => {
+    // A filter on screen that wasn't used yet still goes in Recent.
+    commitCurrentFilter();
+    closeDb();
+});

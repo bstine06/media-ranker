@@ -1,5 +1,5 @@
 // main/filters.ts
-// Recent filters and the live match count the filter builder shows. Trees
+// Recent filters and a filter's match count. Trees
 // are stored as JSON (see tagFilter.ts); they're validated on the way in and
 // on the way out.
 
@@ -47,6 +47,28 @@ export function pushRecentFilter(tree: unknown): void {
                 SELECT id FROM feed_history ORDER BY used_at DESC, id DESC LIMIT ?)`,
         ).run(RECENT_LIMIT);
     })();
+}
+
+// The filter on screen, as the renderer last said (null: none). It goes in
+// the recent ones when the renderer says it's used (focus left the bar) or,
+// failing that, when the app quits or another library opens: a filter half
+// built when the app closes is kept too.
+let current: unknown = null;
+
+export function setCurrentFilter(tree: unknown): void {
+    current = tree;
+}
+
+/** Puts the filter on screen in the recent ones (nothing if none). */
+export function commitCurrentFilter(): void {
+    const tree = current;
+    current = null;
+    if (!tree) return;
+    try {
+        pushRecentFilter(tree);
+    } catch {
+        // No library open, or a bad tree: nothing to keep.
+    }
 }
 
 /**
