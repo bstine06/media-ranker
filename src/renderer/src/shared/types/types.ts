@@ -205,12 +205,17 @@ export type CountFrom = "all" | "uncategorized" | number;
  * The tag filter, as a tree (mirrors main/tagFilter.ts). A group joins its
  * items with one word, AND or OR; any node can be WITHOUT (inverted).
  */
+/** A tag item's state: tagged (unset), marked no, or neither. */
+export type TagState = "no" | "unanswered";
+
 export type FilterNode =
     | { kind: "group"; op: "and" | "or"; items: FilterNode[]; without?: boolean }
-    | { kind: "tag"; id: number; without?: boolean }
+    | { kind: "tag"; id: number; state?: TagState; without?: boolean }
     | { kind: "count"; op: "<" | "=" | ">"; n: number; from: CountFrom; without?: boolean }
     /** A measurer's number between min and max (null: open-ended). */
-    | { kind: "measure"; measurer: string; min: number | null; max: number | null; without?: boolean };
+    | { kind: "measure"; measurer: string; min: number | null; max: number | null; without?: boolean }
+    /** Exactly these files: a text search's matches (`label`: its words). */
+    | { kind: "files"; ids: number[]; label: string; without?: boolean };
 
 export type FilterGroup = Extract<FilterNode, { kind: "group" }>;
 

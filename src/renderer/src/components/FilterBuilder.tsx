@@ -21,6 +21,7 @@ import type {
     FilterNode,
     MeasurersState,
     RecentFilter,
+    TagState,
 } from "@renderer/shared/types/types";
 import {
     emptyFilter,
@@ -28,6 +29,7 @@ import {
     filterKey,
     nodeIsBroken,
     pruneFilter,
+    tagStateWords,
 } from "@renderer/lib/tagFilters";
 
 type Path = number[];
@@ -56,7 +58,8 @@ function describe(
     top = true,
 ): string {
     const w = node.without ? "WITHOUT " : "";
-    if (node.kind === "tag") return w + (tagMap.get(node.id)?.name ?? "(deleted tag)");
+    if (node.kind === "tag") return w + tagStateWords(node.state) + (tagMap.get(node.id)?.name ?? "(deleted tag)");
+    if (node.kind === "files") return `${w}"${node.label}"`;
     if (node.kind === "count") {
         const from =
             node.from === "all"
@@ -447,11 +450,38 @@ function ItemEditor({ node, path, edit, addTo }: { node: FilterNode; path: Path 
         );
     }
 
+    if (node.kind === "files") {
+        return (
+            <div className="flex items-center gap-1.5">
+                {without}
+                <span className="rounded-full bg-neutral-700 px-2 py-0.5 text-xs text-neutral-100">"{node.label}"</span>
+                {removeButton}
+            </div>
+        );
+    }
+
     if (node.kind === "tag") {
         const tag = tagMap.get(node.id);
         return (
             <div className="flex items-center gap-1.5">
                 {without}
+                <select
+                    value={node.state ?? "has"}
+                    title="Tagged, marked no, or neither"
+                    onChange={(e) => {
+                        const v = e.target.value;
+                        edit(path, (n) =>
+                            n.kind === "tag"
+                                ? { kind: "tag", id: n.id, ...(v === "has" ? {} : { state: v as TagState }), ...(n.without ? { without: true } : {}) }
+                                : n,
+                        );
+                    }}
+                    className="rounded bg-neutral-800 px-1.5 py-0.5 text-xs text-neutral-200 outline-none focus:ring-1 focus:ring-neutral-600"
+                >
+                    <option value="has">has</option>
+                    <option value="no">marked no</option>
+                    <option value="unanswered">unanswered</option>
+                </select>
                 <span
                     className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-xs ${
                         broken ? "bg-red-950 text-red-300 ring-1 ring-red-500" : "bg-neutral-200 text-neutral-900"

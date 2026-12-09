@@ -4,23 +4,31 @@
 // A filter is a tree, mirrored in the renderer's shared types:
 //   group  items joined by AND or OR (one word per group; mixing needs a
 //          nested group)
-//   tag    files that have the tag
+//   tag    files that have the tag; with `state`, files marked no for it
+//          (a no of their own, from their folder or through links, and
+//          not tagged), or unanswered (neither tagged nor marked no)
 //   count  files with < / = / > N tags, from all categories, one category
 //          or uncategorized tags
 //   measure  files whose measurement (a measurer's number, measurers.ts) is
 //          between min and max (null: open-ended); unmeasured files and
 //          measurers switched off or gone match nothing
+//   files  exactly these files (a text search's matches; `label` is the
+//          words, for showing)
 // Any node can be WITHOUT, which inverts it. Tags are a file's effective
 // tags: its own, its folder's and implied ones (file_effective_tags).
 // Empty groups are ignored; an empty tree is no filter.
 
 export type CountFrom = "all" | "uncategorized" | number;
 
+/** A tag item's state: tagged (the default), marked no, or neither. */
+export type TagState = "no" | "unanswered";
+
 export type FilterNode =
     | { kind: "group"; op: "and" | "or"; items: FilterNode[]; without?: boolean }
-    | { kind: "tag"; id: number; without?: boolean }
+    | { kind: "tag"; id: number; state?: TagState; without?: boolean }
     | { kind: "count"; op: "<" | "=" | ">"; n: number; from: CountFrom; without?: boolean }
-    | { kind: "measure"; measurer: string; min: number | null; max: number | null; without?: boolean };
+    | { kind: "measure"; measurer: string; min: number | null; max: number | null; without?: boolean }
+    | { kind: "files"; ids: number[]; label: string; without?: boolean };
 
 type Sql = { sql: string; params: unknown[] };
 
@@ -38,6 +46,8 @@ export const measurerRef = (id: string): MeasurerRef | null => lookupMeasurer(id
 
 const MAX_DEPTH = 20;
 const MAX_NODES = 500;
+/** A files item's most ids (a library's worth). */
+const MAX_IDS = 1_000_000;
 
 /**
  * A filter tree from the renderer, checked: right shape, integer ids and
@@ -65,7 +75,9 @@ export function validateFilter(value: unknown): FilterNode | null {
         }
         if (o.kind === "tag") {
             if (!Number.isInteger(o.id)) throw new Error("Bad tag id");
-            return { kind: "tag", id: o.id as number, ...without };
+            if (o.state != null && o.state !== "no" && o.state !== "unanswered") throw new Error("Bad tag state");
+            const state = o.state ? { state: o.state as TagState } : {};
+            return { kind: "tag", id: o.id as number, ...state, ...without };
         }
         if (o.kind === "count") {
             if (o.op !== "<" && o.op !== "=" && o.op !== ">") throw new Error("Bad count op");
@@ -86,6 +98,13 @@ export function validateFilter(value: unknown): FilterNode | null {
                 return b;
             };
             return { kind: "measure", measurer: o.measurer, min: bound(o.min), max: bound(o.max), ...without };
+        }
+        if (o.kind === "files") {
+            if (!Array.isArray(o.ids) || o.ids.length > MAX_IDS || !o.ids.every((i) => Number.isInteger(i))) {
+                throw new Error("Bad file ids");
+            }
+            if (typeof o.label !== "string") throw new Error("Bad files label");
+            return { kind: "files", ids: o.ids as number[], label: o.label.slice(0, 300), ...without };
         }
         throw new Error("Bad filter node");
     };
@@ -148,6 +167,20 @@ function measureSql(node: Extract<FilterNode, { kind: "measure" }>, fileCol: str
     };
 }
 
+/** Files tagged, marked no, or neither for a tag. A no: the file's own
+ *  (taken off, or a pass), its folder's, or one through links; a tag the
+ *  file has wins over any no (as coverage counts them). */
+function tagSql(node: Extract<FilterNode, { kind: "tag" }>, fileCol: string): Sql {
+    const has = `${fileCol} IN (SELECT file_id FROM file_effective_tags WHERE tag_id = ?)`;
+    if (!node.state) return { sql: has, params: [node.id] };
+    const no = `${fileCol} IN (
+        SELECT file_id FROM tag_checks WHERE tag_id = ? AND (rejected = 1 OR passed = 1)
+        UNION SELECT file_id FROM file_derived_noes WHERE tag_id = ?)`;
+    return node.state === "no"
+        ? { sql: `(NOT ${has} AND ${no})`, params: [node.id, node.id, node.id] }
+        : { sql: `(NOT ${has} AND NOT ${no})`, params: [node.id, node.id, node.id] };
+}
+
 /** The measurers a filter uses. */
 export function filterMeasurers(filter: FilterNode | null): Set<string> {
     const out = new Set<string>();
@@ -162,10 +195,9 @@ export function filterMeasurers(filter: FilterNode | null): Set<string> {
 function nodeSql(node: FilterNode, fileCol: string): Sql | null {
     let out: Sql | null;
     if (node.kind === "tag") {
-        out = {
-            sql: `${fileCol} IN (SELECT file_id FROM file_effective_tags WHERE tag_id = ?)`,
-            params: [node.id],
-        };
+        out = tagSql(node, fileCol);
+    } else if (node.kind === "files") {
+        out = { sql: `${fileCol} IN (SELECT value FROM json_each(?))`, params: [JSON.stringify(node.ids)] };
     } else if (node.kind === "count") {
         out = countSql(node, fileCol);
     } else if (node.kind === "measure") {

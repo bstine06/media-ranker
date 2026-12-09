@@ -1,7 +1,7 @@
 // Helpers for the tag filter tree (FilterNode; main/tagFilter.ts turns it
 // into SQL). A group joins its items with one word, AND or OR; any node can
 // be WITHOUT. Empty groups are ignored; an empty tree is no filter.
-import type { DbTag, DbTagCategory, FilterGroup, FilterNode } from "@renderer/shared/types/types";
+import type { DbTag, DbTagCategory, FilterGroup, FilterNode, TagState } from "@renderer/shared/types/types";
 
 export const emptyFilter = (): FilterGroup => ({ kind: "group", op: "and", items: [] });
 
@@ -14,10 +14,15 @@ export function canonical(node: FilterNode): FilterNode {
     if (node.kind === "group") {
         return { kind: "group", op: node.op, items: node.items.map(canonical), ...w };
     }
-    if (node.kind === "tag") return { kind: "tag", id: node.id, ...w };
+    if (node.kind === "tag") return { kind: "tag", id: node.id, ...(node.state ? { state: node.state } : {}), ...w };
+    if (node.kind === "files") return { kind: "files", ids: node.ids, label: node.label, ...w };
     if (node.kind === "measure") return { kind: "measure", measurer: node.measurer, min: node.min, max: node.max, ...w };
     return { kind: "count", op: node.op, n: node.n, from: node.from, ...w };
 }
+
+/** A tag item's state in words, before the tag's name ("" when tagged). */
+export const tagStateWords = (state: TagState | undefined): string =>
+    state === "no" ? "marked no: " : state === "unanswered" ? "unanswered: " : "";
 
 /** A stable string for a filter: for equality and effect dependencies. */
 export const filterKey = (node: FilterNode | null): string =>

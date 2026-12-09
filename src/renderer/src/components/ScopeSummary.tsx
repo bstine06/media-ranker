@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { DbFolder, FilterNode } from "@renderer/shared/types/types";
 import { useTags } from "@renderer/contexts/TagsContext";
-import { pruneFilter } from "@renderer/lib/tagFilters";
+import { pruneFilter, tagStateWords } from "@renderer/lib/tagFilters";
 import { describeMeasure, useMeasurers } from "@renderer/lib/measurers";
 import ThumbnailImage from "@renderer/shared/components/ThumbnailImage";
 import { FolderIcon } from "./icons/FolderIcon";
@@ -126,11 +126,21 @@ function FilterView({ node, top = false }: { node: FilterNode; top?: boolean }):
 
     if (node.kind === "measure") return <MeasureView node={node} />;
 
+    if (node.kind === "files") {
+        return (
+            <span className="flex items-center gap-1">
+                {node.without && <Without />}
+                <span className="rounded-full bg-neutral-700 px-2 py-0.5 text-xs text-neutral-100">"{node.label}"</span>
+            </span>
+        );
+    }
+
     if (node.kind === "tag") {
         const tag = tagMap.get(node.id);
         return (
             <span className="flex items-center gap-1">
                 {node.without && <Without />}
+                {node.state && <span className="text-[11px] text-neutral-400">{tagStateWords(node.state).slice(0, -2)}</span>}
                 <span className="flex items-center gap-1 rounded-full bg-neutral-200 px-2 py-0.5 text-xs text-neutral-900">
                     {tag?.category && (
                         <span
