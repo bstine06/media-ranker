@@ -1,3 +1,4 @@
+import { TagChip } from "./TagChip";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useTags } from "@renderer/contexts/TagsContext";
 import { useFolders } from "@renderer/contexts/FolderContext";
@@ -132,10 +133,9 @@ export function FileTagBox({
                             >
                                 {row.kind === "tag" ? (
                                     <>
-                                        <span className="w-3 text-center text-[10px]" style={{ color: row.tag.category?.color }}>
-                                            {row.tag.category?.icon ?? ""}
+                                        <span className="min-w-0 flex-1">
+                                            <TagChip tag={row.tag} className={on ? "opacity-50" : ""} />
                                         </span>
-                                        <span className="flex-1 truncate">{row.tag.name}</span>
                                         {on && <span className="text-neutral-400">✓</span>}
                                     </>
                                 ) : (
