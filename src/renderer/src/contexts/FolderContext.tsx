@@ -16,19 +16,30 @@ interface FolderContextValue {
     folders: FolderNode[];
     refreshFolders: () => Promise<void>;
 
-    // Navigation
+    // Looking: Browse shows one collection (or all files, or Unsorted)
+    // without touching the selection. Not looking, Browse shows the
+    // selection. Compare, Sweep and Pass always use the selection.
+    /** A look is on. */
+    looking: boolean;
+    /** The collection looked at (null: all files, or Unsorted). */
     activeFolder: string | null;
+    /** Looks at a collection (null: all files). */
     setActiveFolder: (path: string | null) => void;
-    /** Browsing files that sit directly in the library folder. activeFolder
-     *  is null while this is on. Choosing a folder turns it off. */
+    /** Looking at the files directly in the library folder. activeFolder
+     *  is null while this is on. */
     showUnsorted: boolean;
+    /** Looks at Unsorted (false: leaves Unsorted, the look stays). */
     setShowUnsorted: (show: boolean) => void;
+    /** Back to the selection. */
+    endLook: () => void;
 
     // Filtering
     checkedFolders: Set<string>;
     toggleFolder: (path: string, allPaths: string[]) => void;
     checkAll: () => void;
     setAllChecked: (paths: string[]) => void;
+    /** Every collection (and Unsorted) selected. */
+    selectAll: () => void;
     /** Derived: null = every collection selected (no limit, Unsorted
      *  included), [] = none selected (no files), else the selected ones. */
     folderPrefixes: string[] | null;
@@ -49,14 +60,17 @@ const FolderContext = createContext<FolderContextValue>({
     setRootPath: (path: string) => {},
     folders: [],
     refreshFolders: async () => {},
+    looking: false,
     activeFolder: null,
     setActiveFolder: () => {},
     showUnsorted: false,
     setShowUnsorted: () => {},
+    endLook: () => {},
     checkedFolders: new Set(),
     toggleFolder: () => {},
     checkAll: () => {},
     setAllChecked: () => {},
+    selectAll: () => {},
     folderPrefixes: null,
     folderMetaVersion: 0,
     handleFolderMetadataChanged: () => {},
@@ -141,10 +155,22 @@ export function FolderProvider({ children }: { children: React.ReactNode }) {
     const [folders, setFolders] = useState<FolderNode[]>([]);
     const [activeFolder, setActiveFolder] = useState<string | null>(null);
     const [showUnsorted, setShowUnsorted] = useState(false);
-    // Picking a real folder always leaves Unsorted.
-    const selectFolder = useCallback((path: string | null) => {
-        if (path !== null) setShowUnsorted(false);
+    const [looking, setLooking] = useState(false);
+    const lookAtFolder = useCallback((path: string | null) => {
+        setShowUnsorted(false);
         setActiveFolder(path);
+        setLooking(true);
+    }, []);
+    const lookAtUnsorted = useCallback((on: boolean) => {
+        setShowUnsorted(on);
+        if (!on) return;
+        setActiveFolder(null);
+        setLooking(true);
+    }, []);
+    const endLook = useCallback(() => {
+        setLooking(false);
+        setActiveFolder(null);
+        setShowUnsorted(false);
     }, []);
     const [checkedFolders, setCheckedFolders] = useState<Set<string>>(
         new Set(),
@@ -209,9 +235,11 @@ export function FolderProvider({ children }: { children: React.ReactNode }) {
                 setFolders((prev) =>
                     prev.filter((f) => f.relativePath !== relativePath),
                 );
-                setActiveFolder((prev) =>
-                    prev === relativePath ? null : prev,
-                );
+                setActiveFolder((prev) => {
+                    if (prev !== relativePath) return prev;
+                    setLooking(false);
+                    return null;
+                });
                 setCheckedFolders((prev) => removeFromSet(prev, relativePath));
             }),
 
@@ -295,6 +323,10 @@ export function FolderProvider({ children }: { children: React.ReactNode }) {
         (paths: string[]) => changeSelection(() => new Set(paths)),
         [changeSelection],
     );
+    const selectAll = useCallback(
+        () => changeSelection(() => new Set(selectable(foldersRef.current))),
+        [changeSelection],
+    );
 
 
     const resetFolders = useCallback(() => {
@@ -302,6 +334,7 @@ export function FolderProvider({ children }: { children: React.ReactNode }) {
         setFolders([]);
         setActiveFolder(null);
         setShowUnsorted(false);
+        setLooking(false);
         setCheckedFolders(new Set());
 
     }, []);
@@ -319,14 +352,17 @@ export function FolderProvider({ children }: { children: React.ReactNode }) {
                 setRootPath,
                 folders,
                 refreshFolders,
+                looking,
                 activeFolder,
-                setActiveFolder: selectFolder,
+                setActiveFolder: lookAtFolder,
                 showUnsorted,
-                setShowUnsorted,
+                setShowUnsorted: lookAtUnsorted,
+                endLook,
                 checkedFolders,
                 toggleFolder,
                 checkAll,
                 setAllChecked,
+                selectAll,
                 folderPrefixes,
                 folderMetaVersion,
                 handleFolderMetadataChanged,

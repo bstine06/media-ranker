@@ -11,6 +11,7 @@ import MediaTile from "./MediaTile";
 import { useStatus } from "../../contexts/StatusContext";
 import { SortMode } from "../types/browserTypes";
 import { SORTS, sortFiles } from "@renderer/lib/sorts";
+import { inSelection } from "@renderer/lib/selection";
 import BrowseRow from "./BrowseRow";
 import MetadataView from "./MetadataView";
 import { useFolders } from "@renderer/contexts/FolderContext";
@@ -187,7 +188,15 @@ export default function BrowseView({
         handleFolderMetadataChanged,
         showUnsorted,
         setShowUnsorted,
+        looking,
+        endLook,
+        folderPrefixes,
+        checkedFolders,
+        setAllChecked,
+        selectAll,
     } = useFolders();
+    // Not looking at a collection, Browse shows the selection.
+    const prefixKey = folderPrefixes === null ? "*" : JSON.stringify(folderPrefixes);
     useEffect(() => {
         listScroll.current = 0;
     }, [activeFolder, showUnsorted]);
@@ -204,17 +213,17 @@ export default function BrowseView({
 
     //get files on mount, clear browseScroll
     useEffect(() => {
-        getFilesForFolder(activeFolder, activeFilter, showUnsorted);
+        reload();
         setFileView(null);
         setBrowseScrollIndex(null);
-    }, [rootPath, activeFolder, activeFilter, showUnsorted]);
+    }, [rootPath, activeFolder, activeFilter, showUnsorted, looking, prefixKey]);
 
     // The launch-time catch-up scan can add, move or drop files in bulk
     // without per-file events: reload the list once it's done.
     useEffect(() => {
         return window.api.onLibraryScanned((result) => {
             if (result)
-                getFilesForFolder(activeFolder, activeFilter, showUnsorted);
+                reload();
         });
     }, [activeFolder, activeFilter, showUnsorted]);
 
@@ -345,7 +354,7 @@ export default function BrowseView({
         };
     }, []);
     useEffect(() => {
-        if (historyVersion > 0) getFilesForFolder(activeFolder, activeFilter, showUnsorted);
+        if (historyVersion > 0) reload();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [historyVersion]);
 
@@ -395,33 +404,34 @@ export default function BrowseView({
         }
     }, [files, activeFolder]);
 
-    const getFilesForFolder = useCallback(
-        async (
-            folder: string | null,
-            filter: FilterNode | null,
-            unsorted = false,
-        ) => {
-            setActiveFolder(folder);
-            const result: DbFile[] = unsorted
-                ? await window.api.getRootFiles()
-                : folder
-                  ? await window.api.getFilesInFolder(folder)
-                  : await window.api.getAllActiveFiles();
-
-            //filter on tags
-            if (filter) {
-                const tagMatchFileIds = await window.api.getFileIdsByFilter(filter);
-                const tagMatchSet = new Set(tagMatchFileIds);
-                const filteredResult = result.filter((f) => {
-                    return tagMatchSet.has(f.id);
-                });
-                setFiles(filteredResult);
-            } else {
-                setFiles(result);
-            }
-        },
-        [],
-    );
+    // Loads what Browse shows: the look (a collection, Unsorted or all
+    // files) or else the selection, then the filter (tags, text) on it.
+    // Reads the latest state, so callbacks can call it any time.
+    const scope = useRef({ activeFolder, activeFilter, showUnsorted, looking, folderPrefixes });
+    scope.current = { activeFolder, activeFilter, showUnsorted, looking, folderPrefixes };
+    const loadSeq = useRef(0);
+    const reload = useCallback(async () => {
+        const { activeFolder: folder, activeFilter: filter, showUnsorted: unsorted, looking: look, folderPrefixes: prefixes } =
+            scope.current;
+        const seq = ++loadSeq.current;
+        const [result, matching] = await Promise.all([
+            !look
+                ? window.api.getAllActiveFiles().then((all) => all.filter((f) => inSelection(f.path, prefixes)))
+                : unsorted
+                  ? window.api.getRootFiles()
+                  : folder
+                    ? window.api.getFilesInFolder(folder)
+                    : window.api.getAllActiveFiles(),
+            filter ? window.api.getFileIdsByFilter(filter) : Promise.resolve(null),
+        ]);
+        if (seq !== loadSeq.current) return;
+        if (matching) {
+            const set = new Set(matching);
+            setFiles(result.filter((f) => set.has(f.id)));
+        } else {
+            setFiles(result);
+        }
+    }, []);
 
     //load folder metadata on folder change
     useEffect(() => {
@@ -488,19 +498,19 @@ export default function BrowseView({
             staleFilterList.current = true;
             return;
         }
-        getFilesForFolder(activeFolder, activeFilter, showUnsorted);
+        reload();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [dataVersion]);
     useEffect(() => {
         if (browseScrollIndex !== null || !staleFilterList.current) return;
         staleFilterList.current = false;
-        if (activeFilter) getFilesForFolder(activeFolder, activeFilter, showUnsorted);
+        if (activeFilter) reload();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [browseScrollIndex === null]);
     // A fresh load (other folder or filter) makes any pending reload moot.
     useEffect(() => {
         staleFilterList.current = false;
-    }, [rootPath, activeFolder, activeFilter, showUnsorted]);
+    }, [rootPath, activeFolder, activeFilter, showUnsorted, looking, prefixKey]);
 
     const handleDrop = async (e: React.DragEvent) => {
         e.preventDefault();
@@ -736,7 +746,12 @@ export default function BrowseView({
     const [similar, setSimilar] = useState<{
         file: DbFile;
         /** Where Browse was, to go back to on ✕ (null: it didn't move). */
-        back: { folder: string | null; unsorted: boolean; filter: typeof filter } | null;
+        back: {
+            look: { folder: string | null; unsorted: boolean } | null;
+            selected: string[] | null;
+            filter: typeof filter;
+            text: string;
+        } | null;
     } | null>(null);
     const [similarResult, setSimilarResult] = useState<{
         order: number[];
@@ -752,7 +767,7 @@ export default function BrowseView({
             return;
         }
         setSimilar(null);
-    }, [rootPath, activeFolder, filter, showUnsorted]);
+    }, [rootPath, activeFolder, filter, showUnsorted, looking, prefixKey]);
     useEffect(() => {
         setSimilarResult(null);
         if (!similar) {
@@ -772,17 +787,28 @@ export default function BrowseView({
             stale = true;
         };
     }, [similar]);
-    // The whole library: the collection and filter step aside meanwhile.
+    // The whole library: the look, the selection, the filter and the words
+    // step aside meanwhile (✕ puts them back).
     const startSimilar = (file: DbFile) => {
-        clearSearch();
-        const moves = activeFolder !== null || showUnsorted || activeFilter !== null;
+        const moves = looking || folderPrefixes !== null || filter !== null || textQuery !== "";
         if (moves) {
             ownSwitch.current = true;
-            setActiveFolder(null);
-            setShowUnsorted(false);
+            if (looking) endLook();
+            if (folderPrefixes !== null) selectAll();
             if (filter) clearFilter();
+            clearSearch();
         }
-        setSimilar({ file, back: moves ? { folder: activeFolder, unsorted: showUnsorted, filter } : null });
+        setSimilar({
+            file,
+            back: moves
+                ? {
+                      look: looking ? { folder: activeFolder, unsorted: showUnsorted } : null,
+                      selected: folderPrefixes !== null ? [...checkedFolders] : null,
+                      filter,
+                      text: textQuery,
+                  }
+                : null,
+        });
     };
     // Asked for from a file view elsewhere.
     const { request: similarRequest } = useSimilarRequest();
@@ -795,9 +821,16 @@ export default function BrowseView({
         setSimilar(null);
         // Back where it was (going anywhere else meanwhile ended it already).
         if (back) {
-            setActiveFolder(back.folder);
-            setShowUnsorted(back.unsorted);
+            if (back.look) {
+                setActiveFolder(back.look.folder);
+                setShowUnsorted(back.look.unsorted);
+            }
+            if (back.selected) setAllChecked(back.selected);
             if (back.filter) applyFilter(back.filter);
+            if (back.text) {
+                setSearchText(back.text);
+                setTextQuery(back.text);
+            }
         }
     };
     // Right-click on a file: find similar.
@@ -920,7 +953,7 @@ export default function BrowseView({
             if (reloadTimer) clearTimeout(reloadTimer);
             reloadTimer = setTimeout(() => {
                 reloadTimer = null;
-                getFilesForFolder(activeFolder, activeFilter, showUnsorted);
+                reload();
             }, 100);
         };
 
@@ -983,7 +1016,7 @@ export default function BrowseView({
             handleUpdated();
             if (reloadTimer) clearTimeout(reloadTimer);
         };
-    }, [rootPath, activeFolder, showUnsorted, activeFilter, getFilesForFolder]);
+    }, [rootPath, activeFolder, showUnsorted, activeFilter, looking, prefixKey, reload]);
 
     // The file view remembers WHICH file is on screen (by id), never a bare
     // position: the list changes under it (deletes, undo/redo, Finder, the
@@ -1164,9 +1197,31 @@ export default function BrowseView({
         {/* Header */}
         <div className="flex items-center justify-between border-b border-neutral-800 px-5 py-3">
             <div className="flex items-center gap-3 min-w-0">
-                <h2 className="truncate text-sm font-medium text-neutral-300">
-                    {showUnsorted ? "Unsorted" : (activeFolder ?? "All Files")}
-                </h2>
+                {looking ? (
+                    <h2 className="flex min-w-0 items-center gap-1 text-sm font-medium text-neutral-300">
+                        <span className="shrink-0 font-normal text-neutral-500">Looking at</span>
+                        <span className="truncate">{showUnsorted ? "Unsorted" : (activeFolder ?? "all files")}</span>
+                        <button
+                            onClick={endLook}
+                            title="Back to the selection"
+                            className="shrink-0 rounded px-1 text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200"
+                        >
+                            ×
+                        </button>
+                    </h2>
+                ) : (
+                    <h2 className="truncate text-sm font-medium text-neutral-300">
+                        {folderPrefixes === null
+                            ? "All files"
+                            : folderPrefixes.length === 0
+                              ? "No collections selected"
+                              : folderPrefixes.length === 1
+                                ? folderPrefixes[0] === ""
+                                    ? "Unsorted"
+                                    : folderPrefixes[0]
+                                : `${folderPrefixes.length} collections`}
+                    </h2>
+                )}
                 <button
                     onClick={() =>
                         selectMode ? clearSelection() : setSelectMode(true)

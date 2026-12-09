@@ -66,54 +66,6 @@ function useFileDropTarget(onDropFiles: (absPaths: string[]) => void) {
     };
 }
 
-/**
- * The sidebar's checkbox (in place of the browser's own): a rounded square,
- * filled with a dark check when checked. The click area is the whole
- * gutter around it, not just the box.
- */
-function SideCheck({
-    checked,
-    onToggle,
-    label,
-}: {
-    checked: boolean;
-    onToggle: () => void;
-    label: string;
-}): JSX.Element {
-    return (
-        <button
-            role="checkbox"
-            aria-checked={checked}
-            aria-label={label}
-            onClick={(e) => {
-                e.stopPropagation();
-                onToggle();
-            }}
-            className="group/check flex shrink-0 items-center self-stretch pl-3 pr-2"
-        >
-            <span
-                className={`flex h-3.5 w-3.5 items-center justify-center rounded-[4px] border transition-colors ${
-                    checked
-                        ? "border-neutral-100 bg-neutral-100 group-hover/check:border-white group-hover/check:bg-white"
-                        : "border-neutral-500 group-hover/check:border-neutral-300 group-hover/check:bg-neutral-800"
-                }`}
-            >
-                {checked && (
-                    <svg viewBox="0 0 12 12" className="h-2.5 w-2.5 text-neutral-900" fill="none">
-                        <path
-                            d="M2.5 6.2 5 8.6 9.5 3.6"
-                            stroke="currentColor"
-                            strokeWidth="1.8"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                        />
-                    </svg>
-                )}
-            </span>
-        </button>
-    );
-}
-
 /** A word-link in the selection row (select all, show only, clear). */
 function SelectionLink({
     onClick,
@@ -135,22 +87,24 @@ function SelectionLink({
     );
 }
 
-/** The space a row without a checkbox leaves, so names line up. */
-const CHECK_GUTTER = <span className="w-[2.125rem] shrink-0" />;
+/** A row's left edge: a thin accent line while its collection is in the
+ *  selection (not while everything is: that's no limit). */
+const selectionEdge = (on: boolean) => `border-l-2 pl-3 ${on ? "border-sky-400" : "border-transparent"}`;
 
 function FolderItem({
     node,
     isActive,
-    isChecked,
+    isSelected,
     onOpen,
     onToggle,
     folderMetaVersion,
     onDropFiles,
 }: {
     node: FolderNode;
-    /** Open in Browse right now. */
+    /** Looked at in Browse right now. */
     isActive: boolean;
-    isChecked: boolean;
+    /** In the selection (a line on the left edge). */
+    isSelected: boolean;
     onOpen: () => void;
     onToggle: () => void;
     folderMetaVersion: number;
@@ -179,21 +133,18 @@ function FolderItem({
     return (
         <div
             data-folder={node.relativePath}
-            className={`flex items-center pr-2 transition-colors ${
+            className={`flex items-center pr-2 transition-colors ${selectionEdge(isSelected)} ${
                 isDropTarget
                     ? "bg-neutral-700 ring-1 ring-inset ring-neutral-400"
-                    : "hover:bg-neutral-800"
+                    : isActive
+                      ? "bg-neutral-800"
+                      : "hover:bg-neutral-800"
             }`}
             {...dropHandlers}
         >
-            <SideCheck
-                checked={isChecked}
-                onToggle={onToggle}
-                label={`Select ${node.name}`}
-            />
             <button
-                onClick={onOpen}
-                title={`Open ${node.name} in Browse`}
+                onClick={(e) => (e.metaKey ? onToggle() : onOpen())}
+                title={`Look at ${node.name} in Browse · ⌘-click: ${isSelected ? "take it out of" : "add it to"} the selection`}
                 className={`flex min-w-0 flex-1 items-center rounded-md py-1 pr-1 text-left text-sm transition-colors ${
                     isActive ? "font-medium text-white" : "text-neutral-300 hover:text-white"
                 }`}
@@ -252,15 +203,15 @@ function FileDropRow({
 function UnsortedItem({
     active,
     count,
-    checked,
+    selected,
     onToggle,
     onSelect,
     onDropFiles,
 }: {
     active: boolean;
     count: number;
-    /** Selected, like a collection. */
-    checked: boolean;
+    /** In the selection, like a collection. */
+    selected: boolean;
     onToggle: () => void;
     onSelect: () => void;
     onDropFiles: (absPaths: string[]) => void;
@@ -268,17 +219,18 @@ function UnsortedItem({
     const { isDropTarget, dropHandlers } = useFileDropTarget(onDropFiles);
     return (
         <div
-            className={`flex items-center pr-2 transition-colors ${
+            className={`flex items-center pr-2 transition-colors ${selectionEdge(selected)} ${
                 isDropTarget
                     ? "bg-neutral-700 ring-1 ring-inset ring-neutral-400"
-                    : "hover:bg-neutral-800"
+                    : active
+                      ? "bg-neutral-800"
+                      : "hover:bg-neutral-800"
             }`}
             {...dropHandlers}
         >
-            <SideCheck checked={checked} onToggle={onToggle} label="Select Unsorted" />
             <button
-                onClick={onSelect}
-                title="Files sitting directly in the library folder"
+                onClick={(e) => (e.metaKey ? onToggle() : onSelect())}
+                title="Files sitting directly in the library folder · ⌘-click: in or out of the selection"
                 className={`flex min-w-0 flex-1 items-center justify-between rounded-md py-1.5 pr-1 text-left text-sm transition-colors ${
                     active
                         ? "text-white font-medium"
@@ -302,7 +254,7 @@ function ExportsItem({ active, onSelect }: { active: boolean; onSelect: () => vo
     if (exports.length === 0 && jobs.length === 0) return null;
     const busy = jobs.some((j) => j.state !== "failed");
     return (
-        <div className="flex items-center pr-2 pl-[34px] hover:bg-neutral-800 transition-colors">
+        <div className={`flex items-center pr-2 hover:bg-neutral-800 transition-colors ${selectionEdge(false)}`}>
             <button
                 onClick={onSelect}
                 title="Edited copies made with Export"
@@ -1206,7 +1158,7 @@ export default function Sidebar({
             setTimeout(resetStatus, 2500);
         }
     };
-    const { rootPath, folders, checkedFolders, toggleFolder, activeFolder, setActiveFolder, folderMetaVersion, refreshFolders, setAllChecked } = useFolders();
+    const { rootPath, folders, checkedFolders, toggleFolder, activeFolder, setActiveFolder, folderMetaVersion, refreshFolders, setAllChecked, looking, endLook } = useFolders();
     const { enterPass } = usePass();
     const { showUnsorted, setShowUnsorted } = useFolders();
     const { alwaysShowUnsorted } = useSettings();
@@ -1237,12 +1189,11 @@ export default function Sidebar({
         };
     }, [rootPath]);
 
-    // Last unsorted file got filed away while viewing Unsorted: go back to All.
+    // Last unsorted file got filed away while looking at Unsorted: back to
+    // the selection.
     useEffect(() => {
-        if (showUnsorted && unsortedCount === 0 && !alwaysShowUnsorted) {
-            setShowUnsorted(false);
-        }
-    }, [showUnsorted, unsortedCount, alwaysShowUnsorted, setShowUnsorted]);
+        if (showUnsorted && unsortedCount === 0 && !alwaysShowUnsorted) endLook();
+    }, [showUnsorted, unsortedCount, alwaysShowUnsorted, endLook]);
 
     // New folder
     const [creatingFolder, setCreatingFolder] = useState(false);
@@ -1478,8 +1429,9 @@ export default function Sidebar({
     const offerCreate =
         isSearching && !folders.some((n) => n.name.toLowerCase() === searchName.toLowerCase());
 
-    // A collection's name (or All files, Unsorted) opens it in Browse, from
-    // any view; the checkbox is what selects.
+    // A collection's name (or All files, Unsorted) is a look in Browse, from
+    // any view; the selection stays. ⌘-click adds or takes it out of the
+    // selection; while everything is selected, ⌘-click selects only it.
     const { setOpenFile } = usePendingChange();
     const openInBrowse = (folder: string | null, unsorted = false) => {
         setOpenFile(null);
@@ -1488,6 +1440,11 @@ export default function Sidebar({
         setShowUnsorted(unsorted);
     };
     const inBrowse = view === "browse";
+    const lookingAt = inBrowse && looking;
+    const toggleInSelection = (path: string) => {
+        if (allSelected) setAllChecked([path]);
+        else toggleFolder(path, [path]);
+    };
 
     // Settings, the sidebar's width (drag its right edge; remembered).
     const [settingsOpen, setSettingsOpen] = useState(false);
@@ -1703,12 +1660,11 @@ export default function Sidebar({
 
                     {!isSearching && (
                         <FileDropRow onDropFiles={(paths) => handleDropOnFolder("", paths)}>
-                            {CHECK_GUTTER}
                             <button
                                 onClick={() => openInBrowse(null)}
-                                title="Every file in the library, in Browse"
-                                className={`flex-1 truncate rounded-md py-1.5 pr-2 text-left text-sm transition-colors ${
-                                    inBrowse && activeFolder === null && !showUnsorted
+                                title="Look at every file in the library, in Browse"
+                                className={`flex-1 truncate rounded-md py-1.5 pr-2 text-left text-sm transition-colors ${selectionEdge(false)} ${
+                                    lookingAt && activeFolder === null && !showUnsorted
                                         ? "text-white font-medium"
                                         : "text-neutral-400 hover:text-white"
                                 }`}
@@ -1720,10 +1676,10 @@ export default function Sidebar({
 
                     {!isSearching && unsortedShown && (
                         <UnsortedItem
-                            active={inBrowse && showUnsorted}
+                            active={lookingAt && showUnsorted}
                             count={unsortedCount}
-                            checked={unsortedChecked}
-                            onToggle={() => toggleFolder(UNSORTED, [UNSORTED])}
+                            selected={unsortedChecked && !allSelected}
+                            onToggle={() => toggleInSelection(UNSORTED)}
                             onSelect={() => openInBrowse(null, true)}
                             onDropFiles={(paths) => handleDropOnFolder("", paths)}
                         />
@@ -1741,7 +1697,7 @@ export default function Sidebar({
                             <>
                                 <span className="truncate">All collections</span>
                                 <span>·</span>
-                                <SelectionLink onClick={() => setAllChecked([])} title="Unselect every collection, then check the ones you want">
+                                <SelectionLink onClick={() => setAllChecked([])} title="Select nothing, then ⌘-click the collections wanted">
                                     clear
                                 </SelectionLink>
                             </>
@@ -1782,10 +1738,10 @@ export default function Sidebar({
                                 <FolderItem
                                     key={node.relativePath}
                                     node={node}
-                                    isActive={inBrowse && !showUnsorted && activeFolder === node.relativePath}
-                                    isChecked={checkedFolders.has(node.relativePath)}
+                                    isActive={lookingAt && !showUnsorted && activeFolder === node.relativePath}
+                                    isSelected={!allSelected && checkedFolders.has(node.relativePath)}
                                     onOpen={() => openInBrowse(node.relativePath)}
-                                    onToggle={() => toggleFolder(node.relativePath, [node.relativePath])}
+                                    onToggle={() => toggleInSelection(node.relativePath)}
                                     folderMetaVersion={folderMetaVersion}
                                     onDropFiles={(paths) =>
                                         handleDropOnFolder(node.relativePath, paths)
