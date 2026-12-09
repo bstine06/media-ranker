@@ -75,7 +75,6 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
         tagMap,
         filter,
         applyFilter,
-        clearFilter,
         textQuery,
         setTextQuery,
         textSearch,
@@ -104,23 +103,24 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
     const inBrowse = view === "browse";
 
     // ── The rows ──
-    const rows = filterRows(filter);
+    // A filter rows can't show (nested groups) can't be made any more:
+    // treated as none.
+    const rows = filterRows(filter) ?? [[]];
     // Which row new pieces go in (rows.length: a new one, after "+ or").
     const [activeRow, setActiveRow] = useState(0);
-    const rowCount = rows?.length ?? 1;
+    const rowCount = rows.length;
     useEffect(() => {
         if (activeRow > rowCount) setActiveRow(rowCount - 1);
     }, [activeRow, rowCount]);
-    const row = rows ? (rows[activeRow] ?? []) : [];
+    const row = rows[activeRow] ?? [];
     const putRow = (i: number, next: FilterNode[]) => {
-        if (!rows) return;
         applyFilter(fromRows(setRow(rows, i, next)));
         // A row emptied out goes; the ones after move up.
         if (next.length === 0 && i < activeRow) setActiveRow(activeRow - 1);
         else if (i >= rows.length) setActiveRow(i);
     };
-    const putPiece = (i: number, piece: FilterNode, at: number | null) => putRow(i, withPiece(rows?.[i] ?? [], piece, at));
-    const removePiece = (i: number, at: number) => putRow(i, (rows?.[i] ?? []).filter((_, k) => k !== at));
+    const putPiece = (i: number, piece: FilterNode, at: number | null) => putRow(i, withPiece(rows[i] ?? [], piece, at));
+    const removePiece = (i: number, at: number) => putRow(i, (rows[i] ?? []).filter((_, k) => k !== at));
 
     // ── The box: the words, applied after a pause ──
     const [text, setText] = useState(textQuery);
@@ -411,11 +411,11 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
         </>
     );
     const hasSelectionPieces = (inBrowse && !!similar.current) || lookShown || folderPrefixes !== null;
-    const lastRowFilled = rows ? rows[rows.length - 1].length > 0 : false;
+    const lastRowFilled = rows[rows.length - 1].length > 0;
     const showRows = hasSelectionPieces || !!filter || activeRow >= rowCount;
     // Recent searches: only on a fresh start (nothing applied).
     const fresh = !filter && folderPrefixes === null && !lookShown;
-    const shownRows = rows ? [...rows, ...(activeRow >= rows.length ? [[]] : [])] : [];
+    const shownRows = [...rows, ...(activeRow >= rows.length ? [[]] : [])];
 
     return (
         <div className="relative shrink-0 border-b border-neutral-800 bg-neutral-950 px-4 py-1.5">
@@ -583,45 +583,36 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
 
             {showRows && (
                 <div className="mt-1.5 flex flex-col gap-1">
-                    {rows === null ? (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                            {selectionPieces}
-                            <Pill onRemove={clearFilter} title="An older filter the rows can't show (groups inside groups)">
-                                Older filter
-                            </Pill>
+                    {shownRows.map((r, i) => (
+                        <div
+                            key={i}
+                            onClick={(e) => e.target === e.currentTarget && setActiveRow(i)}
+                            className={`flex min-h-[1.5rem] flex-wrap items-center gap-1.5 border-l-2 pl-1.5 ${
+                                shownRows.length > 1 && i === activeRow
+                                    ? "border-neutral-500"
+                                    : `border-transparent ${shownRows.length > 1 ? "cursor-pointer" : ""}`
+                            }`}
+                            title={shownRows.length > 1 && i !== activeRow ? "Click to add pieces to this row" : undefined}
+                        >
+                            {i === 0 ? selectionPieces : <span className="text-[10px] font-semibold text-neutral-500">OR</span>}
+                            {renderRow(r, i)}
+                            {i >= rows.length && (
+                                <span className="text-[11px] text-neutral-600">add pieces from the box</span>
+                            )}
+                            {i === rows.length - 1 && lastRowFilled && activeRow < rows.length && (
+                                <button
+                                    onClick={() => {
+                                        setActiveRow(rows.length);
+                                        inputRef.current?.focus();
+                                    }}
+                                    title="Another row: files matching it OR the rows above"
+                                    className="rounded-full px-2 py-0.5 text-[11px] text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200"
+                                >
+                                    + or
+                                </button>
+                            )}
                         </div>
-                    ) : (
-                        shownRows.map((r, i) => (
-                            <div
-                                key={i}
-                                onClick={(e) => e.target === e.currentTarget && setActiveRow(i)}
-                                className={`flex min-h-[1.5rem] flex-wrap items-center gap-1.5 border-l-2 pl-1.5 ${
-                                    shownRows.length > 1 && i === activeRow
-                                        ? "border-neutral-500"
-                                        : `border-transparent ${shownRows.length > 1 ? "cursor-pointer" : ""}`
-                                }`}
-                                title={shownRows.length > 1 && i !== activeRow ? "Click to add pieces to this row" : undefined}
-                            >
-                                {i === 0 ? selectionPieces : <span className="text-[10px] font-semibold text-neutral-500">OR</span>}
-                                {renderRow(r, i)}
-                                {i >= rows.length && (
-                                    <span className="text-[11px] text-neutral-600">add pieces from the box</span>
-                                )}
-                                {i === rows.length - 1 && lastRowFilled && activeRow < rows.length && (
-                                    <button
-                                        onClick={() => {
-                                            setActiveRow(rows.length);
-                                            inputRef.current?.focus();
-                                        }}
-                                        title="Another row: files matching it OR the rows above"
-                                        className="rounded-full px-2 py-0.5 text-[11px] text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200"
-                                    >
-                                        + or
-                                    </button>
-                                )}
-                            </div>
-                        ))
-                    )}
+                    ))}
                 </div>
             )}
 

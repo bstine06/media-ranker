@@ -5,9 +5,8 @@ import type { FilterNode } from "@renderer/shared/types/types";
 // suggest.
 
 /** The filter as rows: each row's pieces AND together, and the rows OR
- *  together. null: it has a shape rows can't show (groups inside groups,
- *  WITHOUT on a group: only older filters, from the undo list). No filter
- *  is one empty row. */
+ *  together. null: a shape rows can't show (groups inside groups, WITHOUT
+ *  on a group), which the bar never makes. No filter is one empty row. */
 export function filterRows(filter: FilterNode | null): FilterNode[][] | null {
     if (!filter) return [[]];
     const rowOf = (n: FilterNode): FilterNode[] | null => {
