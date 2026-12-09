@@ -868,11 +868,10 @@ export default function BrowseView({
         };
     }, [searchText, searchPool, canSearch, marksVersion]);
 
-    // ── Find similar: a file's lookalikes first, here or in the whole library ──
+    // ── Find similar: a file's lookalikes in the whole library, best first ──
     const [similar, setSimilar] = useState<{
         file: DbFile;
-        scope: "here" | "library";
-        /** Whole library: where Browse was, to go back to on ✕. */
+        /** Where Browse was, to go back to on ✕ (null: it didn't move). */
         back: { folder: string | null; unsorted: boolean; filter: typeof filter } | null;
     } | null>(null);
     const [similarResult, setSimilarResult] = useState<{
@@ -890,7 +889,6 @@ export default function BrowseView({
         }
         setSimilar(null);
     }, [rootPath, activeFolder, activeFilter, showUnsorted]);
-    const similarFiles = similar?.scope === "here" ? files : null;
     useEffect(() => {
         setSimilarResult(null);
         if (!similar) {
@@ -900,7 +898,7 @@ export default function BrowseView({
         let stale = false;
         setSimilarBusy(true);
         void window.api
-            .modelSimilar(similar.file.id, similarFiles ? similarFiles.map((f) => f.id) : null)
+            .modelSimilar(similar.file.id, null)
             .then((r) => {
                 if (stale) return;
                 setSimilarBusy(false);
@@ -909,43 +907,23 @@ export default function BrowseView({
         return () => {
             stale = true;
         };
-    }, [similar, similarFiles]);
-    const startSimilar = (file: DbFile, scope: "here" | "library") => {
+    }, [similar]);
+    // The whole library: the collection and filter step aside meanwhile.
+    const startSimilar = (file: DbFile) => {
         clearSearch();
-        let back = null;
-        if (scope === "library") {
-            back = { folder: activeFolder, unsorted: showUnsorted, filter };
-            const moves = activeFolder !== null || showUnsorted || activeFilter !== null;
-            if (moves) {
-                ownSwitch.current = true;
-                setActiveFolder(null);
-                setShowUnsorted(false);
-                if (filter) clearFilter();
-            }
-        }
-        setSimilar({ file, scope, back });
-    };
-    // Asked for from a file view elsewhere: "collection" goes to the file's
-    // own collection (no filter) first.
-    const { request: similarRequest } = useSimilarRequest();
-    useEffect(() => {
-        if (!similarRequest) return;
-        const { file, scope } = similarRequest;
-        if (scope === "library") {
-            startSimilar(file, "library");
-            return;
-        }
-        clearSearch();
-        const folder = file.path.includes("/") ? file.path.split("/")[0] : null;
-        const back = { folder: activeFolder, unsorted: showUnsorted, filter };
-        const moves = activeFolder !== folder || showUnsorted !== (folder === null) || activeFilter !== null;
+        const moves = activeFolder !== null || showUnsorted || activeFilter !== null;
         if (moves) {
             ownSwitch.current = true;
-            setActiveFolder(folder);
-            setShowUnsorted(folder === null);
+            setActiveFolder(null);
+            setShowUnsorted(false);
             if (filter) clearFilter();
         }
-        setSimilar({ file, scope: "here", back: moves ? back : null });
+        setSimilar({ file, back: moves ? { folder: activeFolder, unsorted: showUnsorted, filter } : null });
+    };
+    // Asked for from a file view elsewhere.
+    const { request: similarRequest } = useSimilarRequest();
+    useEffect(() => {
+        if (similarRequest) startSimilar(similarRequest.file);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [similarRequest?.n]);
     const endSimilar = () => {
@@ -1306,9 +1284,9 @@ export default function BrowseView({
                 moments={ranking && !ranking.error ? ranking.moments : undefined}
                 onSimilar={
                     canSearch
-                        ? (file, scope) => {
+                        ? (file) => {
                               dropFileView();
-                              startSimilar(file, scope);
+                              startSimilar(file);
                           }
                         : undefined
                 }
@@ -1551,9 +1529,7 @@ export default function BrowseView({
                     <span className="truncate" title={similar.file.path}>
                         {similar.file.filename}
                     </span>
-                    <span className="shrink-0 text-neutral-500">
-                        · {similar.scope === "here" ? "in this view" : "in the whole library"}
-                    </span>
+                    <span className="shrink-0 text-neutral-500">· in the whole library</span>
                 </span>
             )}
             {!similar &&
@@ -1952,21 +1928,18 @@ export default function BrowseView({
                     style={{ left: Math.min(fileMenu.x, window.innerWidth - 200), top: Math.min(fileMenu.y, window.innerHeight - 170) }}
                     onMouseDown={(e) => e.stopPropagation()}
                 >
-                    {(["here", "library"] as const).map((scope) => (
-                        <button
-                            key={scope}
-                            disabled={!canSearch}
-                            title={canSearch ? undefined : "Needs the Model (Model view)"}
-                            onClick={() => {
-                                const f = fileMenu.file;
-                                setFileMenu(null);
-                                startSimilar(f, scope);
-                            }}
-                            className="px-3 py-1.5 text-left text-neutral-200 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:text-neutral-600 disabled:hover:bg-transparent"
-                        >
-                            {scope === "here" ? "Similar here" : "Similar in whole library"}
-                        </button>
-                    ))}
+                    <button
+                        disabled={!canSearch}
+                        title={canSearch ? undefined : "Needs the Model (Model view)"}
+                        onClick={() => {
+                            const f = fileMenu.file;
+                            setFileMenu(null);
+                            startSimilar(f);
+                        }}
+                        className="px-3 py-1.5 text-left text-neutral-200 hover:bg-neutral-800 disabled:cursor-not-allowed disabled:text-neutral-600 disabled:hover:bg-transparent"
+                    >
+                        Find similar
+                    </button>
                     {!similar && search && !search.error && (
                         <>
                             <div className="my-1 border-t border-neutral-800" />

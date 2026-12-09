@@ -62,13 +62,11 @@ export default function ScrollView({
     inspect,
     moments,
     onSimilar,
-    similarHereLabel = "Similar here",
     searchRefine,
 }: {
-    /** Find similar (with the Model): this file's lookalikes. */
-    onSimilar?: (file: DbFile, scope: "here" | "library") => void;
-    /** The "here" choice's words (outside Browse: the file's collection). */
-    similarHereLabel?: string;
+    /** Find similar (with the Model): this file's lookalikes in the whole
+     *  library. */
+    onSimilar?: (file: DbFile) => void;
     /** Opened from search results (Browse): N / Y mark the file "not this" /
      *  "more like this" for the words, each asking first. */
     searchRefine?: {
@@ -100,7 +98,6 @@ export default function ScrollView({
      *  brought back. */
     jumpTo?: { file: DbFile; dir: "up" | "down"; n: number } | null;
 }): JSX.Element {
-    const [similarMenu, setSimilarMenu] = useState(false);
     const momentOf = (f: DbFile): number | undefined =>
         f.media_type === "video" ? moments?.[f.id] : undefined;
     // Edit mode is on (mirrors the session below, which needs the file
@@ -119,8 +116,6 @@ export default function ScrollView({
     } = useScrollSlots({ initialFile, resolver, active, locked: editOpen });
 
     const { rotateLeft } = useRotation(currentFile);
-    // The similar menu belongs to the file it was opened on.
-    useEffect(() => setSimilarMenu(false), [currentFile?.id]);
 
     // ── Edit mode ──
     // The file's edits as a draft (EditMode.tsx): the picture shows whole,
@@ -688,18 +683,9 @@ export default function ScrollView({
                         <div className="relative flex items-center gap-0.5">
                         {onSimilar && (
                             <button
-                                className={`rounded p-1.5 transition-colors hover:bg-neutral-800 hover:text-neutral-100 ${
-                                    similarMenu ? "bg-neutral-800 text-neutral-100" : "text-neutral-400"
-                                }`}
-                                title="Find similar in whole library (right-click for more)"
-                                onClick={() => {
-                                    setSimilarMenu(false);
-                                    onSimilar(currentFile, "library");
-                                }}
-                                onContextMenu={(e) => {
-                                    e.preventDefault();
-                                    setSimilarMenu((v) => !v);
-                                }}
+                                className="rounded p-1.5 text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-neutral-100"
+                                title="Find similar in the whole library"
+                                onClick={() => onSimilar(currentFile)}
                             >
                                 {/* ≈ (overlapping tiles are Compare's). */}
                                 <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round" className="h-4 w-4">
@@ -707,22 +693,6 @@ export default function ScrollView({
                                     <path d="M3.5 13c2-2.2 4.2-2.2 6.5 0s4.5 2.2 6.5 0" />
                                 </svg>
                             </button>
-                        )}
-                        {onSimilar && similarMenu && (
-                            <div className="absolute bottom-full right-0 z-10 mb-1 flex min-w-[12rem] flex-col rounded-md border border-neutral-700 bg-neutral-900 py-1 text-xs shadow-xl">
-                                {(["here", "library"] as const).map((scope) => (
-                                    <button
-                                        key={scope}
-                                        onClick={() => {
-                                            setSimilarMenu(false);
-                                            onSimilar(currentFile, scope);
-                                        }}
-                                        className="px-3 py-1.5 text-left text-neutral-200 hover:bg-neutral-800"
-                                    >
-                                        {scope === "here" ? similarHereLabel : "Similar in whole library"}
-                                    </button>
-                                ))}
-                            </div>
                         )}
                         {onPin && (
                             <button

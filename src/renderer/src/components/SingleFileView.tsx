@@ -120,14 +120,13 @@ export default function SingleFileView({
             inspect={inspect}
             onSimilar={
                 canSimilar
-                    ? (f, scope) => {
-                          requestSimilar(f, scope === "here" ? "collection" : "library");
+                    ? (f) => {
+                          requestSimilar(f);
                           onClose();
                           setView("browse");
                       }
                     : undefined
             }
-            similarHereLabel="Similar in its collection"
             onPin={(f) => {
                 pin(f);
                 onClose();
