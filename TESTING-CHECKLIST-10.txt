@@ -419,3 +419,20 @@ TOP BAR: CLEAR
     last row; click: all rows gone, collections and words stay
 [ ] Nothing applied: no Clear
 [ ] ⌘Z after Clear brings the rows back
+
+SEARCHES LEARN FROM PICKS
+[ ] Top bar: type "for", pick "forests" (not first) a few times; next
+    time "for" puts forests first
+[ ] Same in the tag pointer's search, the file view tag box, Pass setup's
+    tag box: they share one memory (tagging); picks there don't change the
+    top bar's order
+[ ] Tag Manager search and tag links share their own (managing)
+[ ] A tag named exactly what's typed is always first, however much
+    something else was picked
+[ ] A tag that only contains the typed letters, picked a few times,
+    climbs above ones that start with them
+[ ] After ~15 picks of other things, an old favourite slips back down;
+    after a long break with no picks, nothing has changed
+[ ] Picking from the file view box's Recent list (empty box) doesn't
+    count; picking from its search does
+[ ] Survives a restart; another library has its own
