@@ -196,7 +196,7 @@ export default function BrowseView({
     useEffect(() => {
         listScroll.current = 0;
     }, [activeFolder, showUnsorted]);
-    const { refreshTags, activeFilter, filter, loadedFeed, applyFilter, clearFilter, allTags, tagMap } = useTags();
+    const { refreshTags, activeFilter, filter, applyFilter, clearFilter, allTags, tagMap } = useTags();
     const {
         tileSize,
         browseSortMode: sortMode,
@@ -873,7 +873,7 @@ export default function BrowseView({
         file: DbFile;
         scope: "here" | "library";
         /** Whole library: where Browse was, to go back to on ✕. */
-        back: { folder: string | null; unsorted: boolean; filter: typeof filter; feed: typeof loadedFeed } | null;
+        back: { folder: string | null; unsorted: boolean; filter: typeof filter } | null;
     } | null>(null);
     const [similarResult, setSimilarResult] = useState<{
         order: number[];
@@ -914,7 +914,7 @@ export default function BrowseView({
         clearSearch();
         let back = null;
         if (scope === "library") {
-            back = { folder: activeFolder, unsorted: showUnsorted, filter, feed: loadedFeed };
+            back = { folder: activeFolder, unsorted: showUnsorted, filter };
             const moves = activeFolder !== null || showUnsorted || activeFilter !== null;
             if (moves) {
                 ownSwitch.current = true;
@@ -937,7 +937,7 @@ export default function BrowseView({
         }
         clearSearch();
         const folder = file.path.includes("/") ? file.path.split("/")[0] : null;
-        const back = { folder: activeFolder, unsorted: showUnsorted, filter, feed: loadedFeed };
+        const back = { folder: activeFolder, unsorted: showUnsorted, filter };
         const moves = activeFolder !== folder || showUnsorted !== (folder === null) || activeFilter !== null;
         if (moves) {
             ownSwitch.current = true;
@@ -955,7 +955,7 @@ export default function BrowseView({
         if (back) {
             setActiveFolder(back.folder);
             setShowUnsorted(back.unsorted);
-            if (back.filter) applyFilter(back.filter, back.feed);
+            if (back.filter) applyFilter(back.filter);
         }
     };
     // Right-click on a file: find similar.

@@ -214,18 +214,9 @@ export type FilterNode =
 
 export type FilterGroup = Extract<FilterNode, { kind: "group" }>;
 
-/** A saved filter. */
-export interface Feed {
+/** A recently applied filter. */
+export interface RecentFilter {
     id: number;
-    name: string;
-    tree: FilterNode;
-}
-
-/** A recently applied filter: a saved feed (feedId, name) or an unsaved tree. */
-export interface FeedHistoryEntry {
-    id: number;
-    feedId: number | null;
-    name: string | null;
     tree: FilterNode;
 }
 
@@ -337,10 +328,9 @@ export type HistoryMeta =
     | { kind: "filter"; before: FilterState; after: FilterState }
     | { kind: "selection"; before: string[]; after: string[] };
 
-/** The applied tag filter and the saved feed it came from. */
+/** The applied tag filter. */
 export interface FilterState {
     tree: FilterNode | null;
-    feed: Feed | null;
 }
 
 export interface HistoryApplied {

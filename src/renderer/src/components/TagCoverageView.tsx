@@ -148,7 +148,7 @@ export default function TagCoverageView({
     active: boolean;
     setView: (view: View) => void;
 }) {
-    const { allTags, activeFilter, loadedFeed, filter } = useTags();
+    const { allTags, activeFilter } = useTags();
     const { folderPrefixes } = useFolders();
     const { coverageScope, setCoverageScope } = useSettings();
     // Selection = the current folders + tag filter. With neither, it's the
@@ -160,8 +160,6 @@ export default function TagCoverageView({
         bySelection ? { folderPrefixes, filter: activeFilter } : null,
     );
     const coverage = bySelection ? selectionCoverage : libraryCoverage;
-    const feedName =
-        loadedFeed && filterKey(loadedFeed.tree) === filterKey(filter) ? loadedFeed.name : null;
     // Sorted by a column (% checked, lowest first, to begin with); clicking
     // it again flips it.
     const [sort, setSort] = useState<{ by: SortBy; lowestFirst: boolean }>({ by: "checked", lowestFirst: true });
@@ -320,7 +318,6 @@ export default function TagCoverageView({
                         <ScopeSummary
                             folderPrefixes={folderPrefixes}
                             filter={activeFilter}
-                            feedName={feedName}
                             files={files}
                         />
                     </div>

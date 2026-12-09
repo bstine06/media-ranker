@@ -178,21 +178,12 @@ export function initDb(rootPath: string): Database.Database {
             updated_at TEXT    NOT NULL DEFAULT (datetime('now'))
         );
 
-        -- Saved tag filters ("feeds"), as JSON trees (see tagFilter.ts).
-        CREATE TABLE IF NOT EXISTS feeds (
-            id          INTEGER PRIMARY KEY AUTOINCREMENT,
-            name        TEXT    NOT NULL UNIQUE,
-            tree        TEXT    NOT NULL,
-            order_index INTEGER NOT NULL DEFAULT 0,
-            created_at  TEXT    NOT NULL DEFAULT (datetime('now'))
-        );
-
-        -- Filters applied recently, newest first by used_at: either a saved
-        -- feed (feed_id) or an unsaved tree. See feeds.ts.
+        -- Filters applied recently, newest first by used_at, as JSON trees
+        -- (see tagFilter.ts, filters.ts). (The name is from when filters
+        -- could be saved as feeds.)
         CREATE TABLE IF NOT EXISTS feed_history (
             id      INTEGER PRIMARY KEY AUTOINCREMENT,
-            feed_id INTEGER REFERENCES feeds(id) ON DELETE CASCADE,
-            tree    TEXT,
+            tree    TEXT    NOT NULL,
             used_at TEXT    NOT NULL DEFAULT (datetime('now'))
         );
 
@@ -258,6 +249,10 @@ export function initDb(rootPath: string): Database.Database {
             }
             db.exec(`DELETE FROM tag_checks WHERE rejected = 0 AND passed = 0`);
         }
+        // Version 5: saved feeds are gone. A recent entry that was a feed
+        // keeps its filter as a plain one; then the feeds table goes, and
+        // the recent filters lose their link to it.
+        if (version < 5) dropFeeds(db);
         dropTagsCoveredByInheritance();
         if (version < SCHEMA_VERSION) db.pragma(`user_version = ${SCHEMA_VERSION}`);
     }
@@ -267,8 +262,8 @@ export function initDb(rootPath: string): Database.Database {
 
 // Data migrations done so far (PRAGMA user_version). 1: inherited folder
 // tags. 2: merged case-duplicate tags. 3: Sweep's tag seconds cleared.
-// 4: unused columns dropped (DROPPED_COLUMNS).
-const SCHEMA_VERSION = 4;
+// 4: unused columns dropped (DROPPED_COLUMNS). 5: saved feeds dropped.
+const SCHEMA_VERSION = 5;
 
 /** Columns version 4 drops (older libraries have them). */
 const DROPPED_COLUMNS: [string, string][] = [
@@ -278,6 +273,46 @@ const DROPPED_COLUMNS: [string, string][] = [
     ["comparisons", "winner_score_before"],
     ["comparisons", "loser_score_before"],
 ];
+
+/** Version 5: saved feeds dropped. A recent filter that was a feed keeps
+ *  the feed's filter; the feeds table goes, and feed_history is rebuilt
+ *  without its link to it. Safe to run again (and on a new library). */
+function dropFeeds(db: Database.Database): void {
+    const tables = new Set(
+        (db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all() as { name: string }[]).map(
+            (r) => r.name,
+        ),
+    );
+    const cols = (db.pragma(`table_info(feed_history)`) as { name: string }[]).map((c) => c.name);
+    if (!tables.has("feeds") && !cols.includes("feed_id")) return;
+    db.pragma("foreign_keys = OFF");
+    try {
+        db.transaction(() => {
+            if (tables.has("feeds") && cols.includes("feed_id")) {
+                db.exec(`
+                    UPDATE feed_history SET tree = (SELECT tree FROM feeds WHERE feeds.id = feed_history.feed_id)
+                    WHERE feed_id IS NOT NULL
+                `);
+            }
+            if (cols.includes("feed_id")) {
+                db.exec(`
+                    CREATE TABLE feed_history_new (
+                        id      INTEGER PRIMARY KEY AUTOINCREMENT,
+                        tree    TEXT    NOT NULL,
+                        used_at TEXT    NOT NULL DEFAULT (datetime('now'))
+                    );
+                    INSERT INTO feed_history_new (id, tree, used_at)
+                        SELECT id, tree, used_at FROM feed_history WHERE tree IS NOT NULL;
+                    DROP TABLE feed_history;
+                    ALTER TABLE feed_history_new RENAME TO feed_history;
+                `);
+            }
+            db.exec(`DROP TABLE IF EXISTS feeds`);
+        })();
+    } finally {
+        db.pragma("foreign_keys = ON");
+    }
+}
 
 // Copies the database next to it, before a migration that deletes data.
 // Never overwrites an earlier backup. Returns false if it couldn't be made.

@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 
 // Bumps each time an undo or redo is applied (from any view), so anything
 // that loaded library data refetches it: an undo can change data that no
-// event reports (tags, noes, folder rules, tag definitions, feeds…).
+// event reports (tags, noes, folder rules, tag definitions…).
 
 let version = 0;
 const subscribers = new Set<() => void>();

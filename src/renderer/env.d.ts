@@ -1,4 +1,4 @@
-import { DbFile, DbTag, DbFolder, DbTagCategory, PickOptions, PoolFilter, Tiers, FilterNode, Feed, FeedHistoryEntry, TagUsage, TagCoverageRaw, TagImplication, TagImplicationPreview, FileNo, FolderNoPreview, FolderTagPreview, BatchTagResult, FolderRuleResult, HistoryItem, HistoryApplied, DbExport, ExportJob, SubfolderReport, FlattenResult } from "./src/shared/types/types";
+import { DbFile, DbTag, DbFolder, DbTagCategory, PickOptions, PoolFilter, Tiers, FilterNode, RecentFilter, FilterState, TagUsage, TagCoverageRaw, TagImplication, TagImplicationPreview, FileNo, FolderNoPreview, FolderTagPreview, BatchTagResult, FolderRuleResult, HistoryItem, HistoryApplied, DbExport, ExportJob, SubfolderReport, FlattenResult } from "./src/shared/types/types";
 
 export {};
 
@@ -253,16 +253,8 @@ declare global {
             ) => Promise<void>;
             getMostUsedTags: (folderId?: number) => Promise<DbTag[]>;
             getFileIdsByFilter: (filter: FilterNode | null) => Promise<number[]>;
-            listFeeds: () => Promise<Feed[]>;
-            createFeed: (name: string, tree: FilterNode) => Promise<{ feed: Feed } | { error: string }>;
-            /** Overwrites a saved feed's filter. */
-            updateFeed: (id: number, tree: FilterNode) => Promise<void>;
-            renameFeed: (id: number, name: string) => Promise<{ ok: true } | { error: string }>;
-            deleteFeed: (id: number) => Promise<void>;
-            getFeedHistory: () => Promise<FeedHistoryEntry[]>;
-            pushFeedHistory: (entry: { feedId: number } | { tree: FilterNode }) => Promise<void>;
-            /** Names of saved feeds that use a tag or category. */
-            feedsUsing: (ref: { tagId: number } | { categoryId: number }) => Promise<string[]>;
+            getRecentFilters: () => Promise<RecentFilter[]>;
+            pushRecentFilter: (tree: FilterNode) => Promise<void>;
             /** Active files matching a filter: library-wide, and within the folders (null if none). */
             countFilter: (
                 filter: FilterNode | null,
@@ -499,8 +491,8 @@ declare global {
             /** View-state steps in the undo history (see main/undo.ts). */
             recordFilterStep: (
                 label: string,
-                before: { tree: FilterNode | null; feed: Feed | null },
-                after: { tree: FilterNode | null; feed: Feed | null },
+                before: FilterState,
+                after: FilterState,
             ) => Promise<void>;
             recordSelectionStep: (before: string[], after: string[]) => Promise<void>;
             onHistoryChanged: (callback: (items: HistoryItem[]) => void) => () => void;

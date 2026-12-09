@@ -34,7 +34,7 @@ function reopenAs(dir: string, oldVersion: number) {
 describe("migrations", () => {
     it("a new library is at the current version", () => {
         newLibrary();
-        expect(version()).toBe(4);
+        expect(version()).toBe(5);
     });
 
     it("an up-to-date library opens without a new backup, data intact", () => {
@@ -62,7 +62,7 @@ describe("migrations", () => {
         const before = backups(dir).length;
         reopenAs(dir, 2);
         expect(backups(dir).length).toBe(before + 1);
-        expect(version()).toBe(4);
+        expect(version()).toBe(5);
         const left = getDb().prepare(`SELECT tag_id, rejected, passed FROM tag_checks ORDER BY tag_id`).all();
         expect(left).toEqual([
             { tag_id: dog, rejected: 1, passed: 0 },
@@ -112,7 +112,7 @@ describe("migrations", () => {
         const files = db.prepare(`SELECT * FROM files ORDER BY id`).all();
         const before = backups(dir).length;
         reopenAs(dir, 3);
-        expect(version()).toBe(4);
+        expect(version()).toBe(5);
         expect(backups(dir).length).toBe(before + 1);
         expect(columns("tag_checks")).not.toContain("seconds");
         expect(columns("tag_categories")).not.toContain("quick_tags");
@@ -130,8 +130,46 @@ describe("migrations", () => {
     it("v4 on a library that never had those columns is fine", () => {
         const dir = newLibrary();
         reopenAs(dir, 3);
-        expect(version()).toBe(4);
+        expect(version()).toBe(5);
         recordPick([addFile("a.jpg").id, addFile("b.jpg").id]);
         expect(getDb().prepare(`SELECT COUNT(*) AS n FROM comparisons`).get()).toEqual({ n: 1 });
+    });
+
+    it("v5: saved feeds dropped; a recent filter that was a feed keeps its filter", () => {
+        const dir = newLibrary();
+        const db = getDb();
+        // As an older library has them.
+        db.exec(`
+            DROP TABLE feed_history;
+            CREATE TABLE feeds (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE, tree TEXT NOT NULL,
+                order_index INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            CREATE TABLE feed_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, feed_id INTEGER REFERENCES feeds(id) ON DELETE CASCADE,
+                tree TEXT, used_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+        `);
+        const saved = JSON.stringify({ kind: "tag", id: 1 });
+        const plain = JSON.stringify({ kind: "tag", id: 2 });
+        db.prepare(`INSERT INTO feeds (name, tree) VALUES ('Beach', ?)`).run(saved);
+        db.prepare(`INSERT INTO feed_history (feed_id, used_at) VALUES (1, '2026-01-02')`).run();
+        db.prepare(`INSERT INTO feed_history (tree, used_at) VALUES (?, '2026-01-01')`).run(plain);
+        const before = backups(dir).length;
+        reopenAs(dir, 4);
+        expect(version()).toBe(5);
+        expect(backups(dir).length).toBe(before + 1);
+        const tables = (getDb().prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all() as { name: string }[]).map((r) => r.name);
+        expect(tables).not.toContain("feeds");
+        expect(columns("feed_history")).not.toContain("feed_id");
+        const rows = getDb().prepare(`SELECT tree FROM feed_history ORDER BY used_at DESC`).all() as { tree: string }[];
+        expect(rows.map((r) => r.tree)).toEqual([saved, plain]);
+    });
+
+    it("v5 on a library that never had feeds is fine", () => {
+        const dir = newLibrary();
+        reopenAs(dir, 4);
+        expect(version()).toBe(5);
+        expect(columns("feed_history")).toEqual(["id", "tree", "used_at"]);
     });
 });

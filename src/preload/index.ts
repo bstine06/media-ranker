@@ -414,22 +414,11 @@ const api = {
     getFileIdsByFilter: (filter: FilterNode | null): Promise<number[]> =>
         ipcRenderer.invoke("get-file-ids-by-filter", filter),
 
-    // ── Feeds (saved tag filters) and recent filters ──────────────────
-    listFeeds: () => ipcRenderer.invoke("feeds:list"),
-    createFeed: (name: string, tree: FilterNode) =>
-        ipcRenderer.invoke("feeds:create", name, tree),
-    updateFeed: (id: number, tree: FilterNode) =>
-        ipcRenderer.invoke("feeds:update", id, tree),
-    renameFeed: (id: number, name: string) =>
-        ipcRenderer.invoke("feeds:rename", id, name),
-    deleteFeed: (id: number) => ipcRenderer.invoke("feeds:delete", id),
-    getFeedHistory: () => ipcRenderer.invoke("feeds:history"),
-    pushFeedHistory: (entry: { feedId: number } | { tree: FilterNode }) =>
-        ipcRenderer.invoke("feeds:push-history", entry),
-    feedsUsing: (ref: { tagId: number } | { categoryId: number }) =>
-        ipcRenderer.invoke("feeds:using", ref),
+    // ── Recent filters ────────────────────────────────────────────────
+    getRecentFilters: () => ipcRenderer.invoke("filters:recent"),
+    pushRecentFilter: (tree: FilterNode) => ipcRenderer.invoke("filters:push-recent", tree),
     countFilter: (filter: FilterNode | null, folderPrefixes: string[] | null) =>
-        ipcRenderer.invoke("feeds:count", filter, folderPrefixes),
+        ipcRenderer.invoke("filters:count", filter, folderPrefixes),
 
     addTagToFolder: (
         folderRelPath: string,

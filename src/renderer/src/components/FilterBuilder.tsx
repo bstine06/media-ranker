@@ -5,25 +5,22 @@
 //
 // The modal edits a draft. Nothing changes in the views until it closes,
 // and every close (Esc, clicking outside, Done) applies the draft. Applied
-// filters go into the recent list, so a filter that was never saved isn't
-// lost. A filter referring to a deleted tag or category won't apply until
+// filters go into the recent list, to come back to. A filter referring to a deleted tag or category won't apply until
 // it's fixed; the broken items are marked.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { describeMeasure, useMeasurers } from "@renderer/lib/measurers";
 import { createPortal } from "react-dom";
 import { useTags } from "@renderer/contexts/TagsContext";
 import { useFolders } from "@renderer/contexts/FolderContext";
-import ConfirmDialog from "./ConfirmDialog";
 import { setUndoOverride, type UndoResult } from "@renderer/lib/undoOverride";
 import type {
     CountFrom,
     DbTagCategory,
     DbTagWithCategory,
-    Feed,
-    FeedHistoryEntry,
     FilterGroup,
     FilterNode,
     MeasurersState,
+    RecentFilter,
 } from "@renderer/shared/types/types";
 import {
     emptyFilter,
@@ -81,38 +78,25 @@ const MeasurersContext = createContext<MeasurersState | null>(null);
 
 export default function FilterBuilder({ onClose }: { onClose: () => void }): JSX.Element {
     const measurers = useMeasurers();
-    const { filter, loadedFeed, applyFilter, setLoadedFeed, allTags, allCategories, tagMap } =
-        useTags();
+    const { filter, applyFilter, allTags, allCategories, tagMap } = useTags();
     const { folderPrefixes } = useFolders();
 
     const [draft, setDraft] = useState<FilterGroup>(() => asGroup(filter));
-    const [draftFeed, setDraftFeed] = useState<Feed | null>(loadedFeed);
-    const [feeds, setFeeds] = useState<Feed[]>([]);
-    const [history, setHistory] = useState<FeedHistoryEntry[]>([]);
+    const [recent, setRecent] = useState<RecentFilter[]>([]);
     const [count, setCount] = useState<{
         matches: number;
         total: number;
         inFolders: number | null;
         unmeasured: number;
     } | null>(null);
-    const [naming, setNaming] = useState<{ mode: "new" } | { mode: "rename"; feed: Feed } | null>(null);
-    const [nameInput, setNameInput] = useState("");
-    const [nameError, setNameError] = useState<string | null>(null);
-    const [confirmDelete, setConfirmDelete] = useState<Feed | null>(null);
 
     const pruned = useMemo(() => pruneFilter(draft), [draft]);
     const draftKey = filterKey(pruned);
     const broken = filterIsBroken(pruned, allTags, allCategories);
-    const edited = draftFeed != null && filterKey(draftFeed.tree) !== draftKey;
 
-    const refreshLists = useCallback(async () => {
-        const [f, h] = await Promise.all([window.api.listFeeds(), window.api.getFeedHistory()]);
-        setFeeds(f);
-        setHistory(h);
-    }, []);
     useEffect(() => {
-        void refreshLists();
-    }, [refreshLists]);
+        void window.api.getRecentFilters().then(setRecent);
+    }, []);
 
     // The live count, a moment after the last edit.
     useEffect(() => {
@@ -128,24 +112,18 @@ export default function FilterBuilder({ onClose }: { onClose: () => void }): JSX
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [draftKey, folderPrefixes]);
 
-    // Every close applies the draft. Unchanged, it only keeps the loaded
-    // feed current (it may have been saved or renamed meanwhile).
+    // Every close applies the draft (if it changed).
     const close = useCallback(() => {
-        if (draftKey === filterKey(filter) && draftFeed?.id === loadedFeed?.id) {
-            setLoadedFeed(draftFeed);
-        } else {
-            applyFilter(pruned, draftFeed);
-        }
+        if (draftKey !== filterKey(filter)) applyFilter(pruned);
         onClose();
-    }, [draftKey, filter, draftFeed, loadedFeed, pruned, applyFilter, setLoadedFeed, onClose]);
+    }, [draftKey, filter, pruned, applyFilter, onClose]);
 
-    // Escape closes, unless a confirm or the name box is handling it.
+    // Escape closes.
     const closeRef = useRef(close);
     closeRef.current = close;
-    const blockEscape = confirmDelete != null || naming != null;
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
-            if (e.key === "Escape" && !blockEscape) {
+            if (e.key === "Escape") {
                 e.preventDefault();
                 e.stopPropagation();
                 closeRef.current();
@@ -153,15 +131,15 @@ export default function FilterBuilder({ onClose }: { onClose: () => void }): JSX
         };
         window.addEventListener("keydown", onKey, true);
         return () => window.removeEventListener("keydown", onKey, true);
-    }, [blockEscape]);
+    }, []);
 
     // ── The draft's own undo ──
-    // Every edit, and loading a feed or recent filter, is a step. It lasts
+    // Every edit, and loading a recent filter, is a step. It lasts
     // while the builder is open. Typing a count is one step (`mergeKey`).
     // Meanwhile ⌘Z / ⇧⌘Z step through it, never the app's history.
-    type Snap = { draft: FilterGroup; feed: Feed | null };
-    const now = useRef<Snap>({ draft, feed: draftFeed });
-    now.current = { draft, feed: draftFeed };
+    type Snap = { draft: FilterGroup };
+    const now = useRef<Snap>({ draft });
+    now.current = { draft };
     const steps = useRef<{ past: Snap[]; future: Snap[]; mergeKey: string | null }>({
         past: [],
         future: [],
@@ -171,12 +149,11 @@ export default function FilterBuilder({ onClose }: { onClose: () => void }): JSX
     const show = (snap: Snap) => {
         now.current = snap;
         setDraft(snap.draft);
-        setDraftFeed(snap.feed);
         setStepsVersion((v) => v + 1);
     };
     const commit = (next: Snap, mergeKey: string | null = null) => {
         const cur = now.current;
-        if (JSON.stringify(next.draft) === JSON.stringify(cur.draft) && next.feed?.id === cur.feed?.id) return;
+        if (JSON.stringify(next.draft) === JSON.stringify(cur.draft)) return;
         const h = steps.current;
         if (!(mergeKey && mergeKey === h.mergeKey)) h.past.push(cur);
         h.future = [];
@@ -208,47 +185,11 @@ export default function FilterBuilder({ onClose }: { onClose: () => void }): JSX
     );
 
     const edit = (path: Path, fn: (n: FilterNode) => FilterNode | null, mergeKey?: string) =>
-        commit({ draft: updateAt(now.current.draft, path, fn), feed: now.current.feed }, mergeKey ?? null);
+        commit({ draft: updateAt(now.current.draft, path, fn) }, mergeKey ?? null);
     const addTo = (path: Path, item: FilterNode) =>
         edit(path, (g) => (g.kind === "group" ? { ...g, items: [...g.items, item] } : g));
 
-    const load = (tree: FilterNode, feed: Feed | null) => commit({ draft: asGroup(tree), feed });
-
-    const save = async () => {
-        if (!draftFeed || !pruned) return;
-        await window.api.updateFeed(draftFeed.id, pruned);
-        setDraftFeed({ ...draftFeed, tree: pruned });
-        await refreshLists();
-    };
-
-    const submitName = async () => {
-        if (!naming) return;
-        if (naming.mode === "new") {
-            if (!pruned) return;
-            const result = await window.api.createFeed(nameInput, pruned);
-            if ("error" in result) return setNameError(result.error);
-            setDraftFeed(result.feed);
-        } else {
-            const result = await window.api.renameFeed(naming.feed.id, nameInput);
-            if ("error" in result) return setNameError(result.error);
-            if (draftFeed?.id === naming.feed.id) setDraftFeed({ ...draftFeed, name: nameInput.trim() });
-        }
-        setNaming(null);
-        await refreshLists();
-    };
-
-    const startNaming = (n: { mode: "new" } | { mode: "rename"; feed: Feed }) => {
-        setNaming(n);
-        setNameInput(n.mode === "rename" ? n.feed.name : "");
-        setNameError(null);
-    };
-
-    const deleteFeed = async (feed: Feed) => {
-        await window.api.deleteFeed(feed.id);
-        if (draftFeed?.id === feed.id) setDraftFeed(null);
-        setConfirmDelete(null);
-        await refreshLists();
-    };
+    const load = (tree: FilterNode) => commit({ draft: asGroup(tree) });
 
     const pct = count && count.total > 0 ? (count.matches / count.total) * 100 : 0;
 
@@ -267,54 +208,18 @@ export default function FilterBuilder({ onClose }: { onClose: () => void }): JSX
                 onKeyDown={(e) => e.stopPropagation()}
                 className="flex h-[min(40rem,calc(100vh-4rem))] w-[52rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-neutral-700 bg-neutral-900 shadow-2xl outline-none"
             >
-                {/* Saved feeds and recent filters */}
+                {/* Recent filters */}
                 <div className="flex w-52 shrink-0 flex-col gap-4 overflow-y-auto border-r border-neutral-800 p-3">
-                    <ListSection title="Saved feeds">
-                        {feeds.length === 0 && <Empty>None yet.</Empty>}
-                        {feeds.map((f) => (
-                            <div key={f.id} className="group flex items-center gap-1">
-                                <button
-                                    onClick={() => load(f.tree, f)}
-                                    className={`min-w-0 flex-1 truncate rounded px-2 py-1 text-left text-xs transition-colors ${
-                                        draftFeed?.id === f.id
-                                            ? "bg-neutral-200 text-neutral-900"
-                                            : "text-neutral-300 hover:bg-neutral-800"
-                                    }`}
-                                >
-                                    {f.name}
-                                    {filterIsBroken(f.tree, allTags, allCategories) && (
-                                        <span className="ml-1 text-red-400">⚠</span>
-                                    )}
-                                </button>
-                                <button
-                                    title="Rename"
-                                    onClick={() => startNaming({ mode: "rename", feed: f })}
-                                    className="hidden px-1 text-[10px] text-neutral-500 hover:text-neutral-200 group-hover:block"
-                                >
-                                    ✎
-                                </button>
-                                <button
-                                    title="Delete"
-                                    onClick={() => setConfirmDelete(f)}
-                                    className="hidden px-1 text-[10px] text-neutral-500 hover:text-red-400 group-hover:block"
-                                >
-                                    ✕
-                                </button>
-                            </div>
-                        ))}
-                    </ListSection>
                     <ListSection title="Recent">
-                        {history.length === 0 && <Empty>Filters you apply show up here.</Empty>}
-                        {history.map((h) => {
-                            const label = h.name ?? describe(h.tree, tagMap, allCategories);
+                        {recent.length === 0 && <Empty>Filters you apply show up here.</Empty>}
+                        {recent.map((h) => {
+                            const label = describe(h.tree, tagMap, allCategories);
                             return (
                                 <button
                                     key={h.id}
-                                    title={describe(h.tree, tagMap, allCategories)}
-                                    onClick={() => load(h.tree, feeds.find((f) => f.id === h.feedId) ?? null)}
-                                    className={`truncate rounded px-2 py-1 text-left text-xs text-neutral-300 hover:bg-neutral-800 ${
-                                        h.name ? "" : "font-mono text-[11px]"
-                                    }`}
+                                    title={label}
+                                    onClick={() => load(h.tree)}
+                                    className="truncate rounded px-2 py-1 text-left font-mono text-[11px] text-neutral-300 hover:bg-neutral-800"
                                 >
                                     {label}
                                     {filterIsBroken(h.tree, allTags, allCategories) && (
@@ -330,12 +235,7 @@ export default function FilterBuilder({ onClose }: { onClose: () => void }): JSX
                 <div className="flex min-w-0 flex-1 flex-col">
                     <div className="flex items-start justify-between gap-3 border-b border-neutral-800 px-4 py-3">
                         <div className="min-w-0">
-                            <h2 className="truncate text-sm font-semibold text-neutral-200">
-                                {draftFeed ? draftFeed.name : "Filter"}
-                                {edited && (
-                                    <span className="ml-2 text-xs font-normal text-amber-400">edited</span>
-                                )}
-                            </h2>
+                            <h2 className="truncate text-sm font-semibold text-neutral-200">Filter</h2>
                             <p className="mt-0.5 text-xs text-neutral-400 tabular-nums">
                                 {count == null
                                     ? "…"
@@ -377,82 +277,28 @@ export default function FilterBuilder({ onClose }: { onClose: () => void }): JSX
                     </div>
 
                     <div className="flex items-center gap-2 border-t border-neutral-800 px-4 py-2.5">
-                        {naming ? (
-                            <form
-                                className="flex flex-1 items-center gap-2"
-                                onSubmit={(e) => {
-                                    e.preventDefault();
-                                    void submitName();
-                                }}
-                            >
-                                <input
-                                    autoFocus
-                                    value={nameInput}
-                                    onChange={(e) => {
-                                        setNameInput(e.target.value);
-                                        setNameError(null);
-                                    }}
-                                    onKeyDown={(e) => {
-                                        if (e.key === "Escape") {
-                                            e.preventDefault();
-                                            setNaming(null);
-                                        }
-                                    }}
-                                    placeholder={naming.mode === "new" ? "Feed name" : "New name"}
-                                    className="w-56 rounded-md bg-neutral-800 px-2 py-1 text-xs text-neutral-200 outline-none focus:ring-1 focus:ring-neutral-600"
-                                />
-                                <FooterButton type="submit">{naming.mode === "new" ? "Save" : "Rename"}</FooterButton>
-                                <FooterButton type="button" onClick={() => setNaming(null)}>
-                                    Cancel
-                                </FooterButton>
-                                {nameError && <span className="text-xs text-red-400">{nameError}</span>}
-                            </form>
-                        ) : (
-                            <>
-                                {draftFeed && (
-                                    <FooterButton onClick={save} disabled={!edited || !pruned}>
-                                        Save
-                                    </FooterButton>
-                                )}
-                                <FooterButton onClick={() => startNaming({ mode: "new" })} disabled={!pruned}>
-                                    {draftFeed ? "Save as new" : "Save as feed"}
-                                </FooterButton>
-                                <FooterButton
-                                    className="ml-auto"
-                                    onClick={() => stepDraft("undo")}
-                                    disabled={steps.current.past.length === 0}
-                                    title="Undo a change to this filter (⌘Z)"
-                                >
-                                    ↶
-                                </FooterButton>
-                                <FooterButton
-                                    onClick={() => stepDraft("redo")}
-                                    disabled={steps.current.future.length === 0}
-                                    title="Redo (⇧⌘Z)"
-                                >
-                                    ↷
-                                </FooterButton>
-                                <FooterButton
-                                    onClick={() => load(emptyFilter(), null)}
-                                    disabled={!pruned && !draftFeed}
-                                >
-                                    Clear
-                                </FooterButton>
-                            </>
-                        )}
+                        <FooterButton
+                            className="ml-auto"
+                            onClick={() => stepDraft("undo")}
+                            disabled={steps.current.past.length === 0}
+                            title="Undo a change to this filter (⌘Z)"
+                        >
+                            ↶
+                        </FooterButton>
+                        <FooterButton
+                            onClick={() => stepDraft("redo")}
+                            disabled={steps.current.future.length === 0}
+                            title="Redo (⇧⌘Z)"
+                        >
+                            ↷
+                        </FooterButton>
+                        <FooterButton onClick={() => load(emptyFilter())} disabled={!pruned}>
+                            Clear
+                        </FooterButton>
                     </div>
                 </div>
             </div>
 
-            {confirmDelete && (
-                <ConfirmDialog
-                    title="Delete feed?"
-                    message={`Delete the saved feed "${confirmDelete.name}"? The filter you're building isn't affected.`}
-                    confirmText="Delete"
-                    onConfirm={() => void deleteFeed(confirmDelete)}
-                    onCancel={() => setConfirmDelete(null)}
-                />
-            )}
         </div>
         </MeasurersContext.Provider>,
         document.body,

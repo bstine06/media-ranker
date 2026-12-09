@@ -268,8 +268,6 @@ export function registerFilesHandlers(): void {
         getFileIdsByFilter(validateFilter(filter)),
     );
 
-    // -- Feeds (saved tag filters) and recent filters, see feeds.ts
-
     ipcMain.handle("count-missing-files", () => countMissingFiles());
     ipcMain.handle("delete-missing-files", () =>
         record((n) => (n > 0 ? `Removed ${plural(n, "missing file")}` : null), () => {

@@ -4,7 +4,7 @@ import { tmpdir } from "os";
 import path from "path";
 import { app, handlers } from "./electron-stub";
 import { addFile, newLibrary } from "./helpers";
-import { countFilter } from "../src/main/feeds";
+import { countFilter } from "../src/main/filters";
 import { getDb } from "../src/main/db";
 import { library } from "../src/main/ipc/context";
 import {

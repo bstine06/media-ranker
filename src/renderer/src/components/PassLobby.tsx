@@ -56,15 +56,13 @@ export default function PassLobby({
 }): JSX.Element | null {
     const { lobby, updateOwn, startRun, run, resumeRun } = usePass();
     const unfinished = run && isUnfinished(run) ? run : null;
-    const { tagMap, activeFilter, loadedFeed, filter } = useTags();
+    const { tagMap, activeFilter } = useTags();
     const { folderPrefixes } = useFolders();
     const { passOrder, setPassOrder, passDirection, setPassDirection } = useSettings();
     const dataVersion = useDataVersion();
 
     const on = active && !!lobby;
     const scopeKey = JSON.stringify([folderPrefixes, filterKey(activeFilter)]);
-    const feedName =
-        loadedFeed && filterKey(loadedFeed.tree) === filterKey(filter) ? loadedFeed.name : null;
 
     // ── What's answered, here and in the library ──
     const [coverage, setCoverage] = useState<{ here: TagCoverageRaw; library: TagCoverageRaw } | null>(null);
@@ -147,7 +145,6 @@ export default function PassLobby({
                     <ScopeSummary
                         folderPrefixes={unfinished.scope.folderPrefixes}
                         filter={unfinished.scope.filter}
-                        feedName={unfinished.scope.feedName}
                     />
                 </div>
             )}
@@ -159,7 +156,6 @@ export default function PassLobby({
                         <ScopeSummary
                             folderPrefixes={folderPrefixes}
                             filter={activeFilter}
-                            feedName={feedName}
                             files={coverage?.here.files ?? null}
                         />
                     </div>

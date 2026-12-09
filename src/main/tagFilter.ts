@@ -195,20 +195,6 @@ export function filterSql(filter: FilterNode | null | undefined, fileCol = "f.id
     return filter ? nodeSql(filter, fileCol) : null;
 }
 
-/** Tag and category ids a filter refers to. */
-export function filterRefs(filter: FilterNode | null): { tagIds: Set<number>; categoryIds: Set<number> } {
-    const tagIds = new Set<number>();
-    const categoryIds = new Set<number>();
-    const walk = (n: FilterNode) => {
-        if (n.kind === "tag") tagIds.add(n.id);
-        else if (n.kind === "count") {
-            if (typeof n.from === "number") categoryIds.add(n.from);
-        } else if (n.kind === "group") n.items.forEach(walk);
-    };
-    if (filter) walk(filter);
-    return { tagIds, categoryIds };
-}
-
 /** The filter with tag `from` replaced by `to` (a tag merge). */
 export function replaceTagInFilter(filter: FilterNode, from: number, to: number): FilterNode {
     if (filter.kind === "tag") return filter.id === from ? { ...filter, id: to } : filter;

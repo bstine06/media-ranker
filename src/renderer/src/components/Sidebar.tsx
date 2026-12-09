@@ -21,7 +21,6 @@ import { TagIcon } from "./icons/TagIcon";
 import { StatsIcon } from "./icons/StatsIcon";
 import { ModelIcon } from "./icons/ModelIcon";
 import { useModelStatus } from "@renderer/hooks/useModelStatus";
-import { filterKey } from "@renderer/lib/tagFilters";
 import FilterBuilder from "./FilterBuilder";
 import { useGuardedMove } from "@renderer/hooks/useGuardedMove";
 import { useEdgeResize } from "@renderer/hooks/useEdgeResize";
@@ -437,11 +436,10 @@ function StatusRow({
 
 // The tag filter: a button opening the filter builder (FilterBuilder.tsx),
 // which is where the filter is made and changed. Here only whether one is
-// on (and the saved feed's name, if it came from one), and a way to clear it.
+// on, and a way to clear it.
 function TagFilterSection(): JSX.Element {
-    const { filter, filterBroken, loadedFeed, clearFilter } = useTags();
+    const { filter, filterBroken, clearFilter } = useTags();
     const [open, setOpen] = useState(false);
-    const edited = loadedFeed != null && filterKey(loadedFeed.tree) !== filterKey(filter);
 
     return (
         <div className="px-2 mb-3 mt-1">
@@ -465,9 +463,7 @@ function TagFilterSection(): JSX.Element {
                             ? "Filter…"
                             : filterBroken
                               ? "Filter needs fixing"
-                              : loadedFeed
-                                ? loadedFeed.name + (edited ? " (edited)" : "")
-                                : "Filter on"}
+                              : "Filter on"}
                     </span>
                 </button>
                 {filter && (

@@ -280,25 +280,19 @@ export function reorderTags(categoryId: number | null, tagIds: number[]): void {
     })();
 }
 
-// Tag `from` becomes `to` in every saved feed and recent filter (a merge).
+// Tag `from` becomes `to` in every recent filter (a merge).
 function rewriteFilterTag(db: Database.Database, from: number, to: number): void {
-    for (const table of ["feeds", "feed_history"]) {
-        const rows = db
-            .prepare(`SELECT id, tree FROM ${table} WHERE tree IS NOT NULL`)
-            .all() as { id: number; tree: string }[];
-        for (const r of rows) {
-            let tree: FilterNode | null;
-            try {
-                tree = validateFilter(JSON.parse(r.tree));
-            } catch {
-                continue;
-            }
-            if (!tree) continue;
-            const next = JSON.stringify(replaceTagInFilter(tree, from, to));
-            if (next !== r.tree) {
-                db.prepare(`UPDATE ${table} SET tree = ? WHERE id = ?`).run(next, r.id);
-            }
+    const rows = db.prepare(`SELECT id, tree FROM feed_history`).all() as { id: number; tree: string }[];
+    for (const r of rows) {
+        let tree: FilterNode | null;
+        try {
+            tree = validateFilter(JSON.parse(r.tree));
+        } catch {
+            continue;
         }
+        if (!tree) continue;
+        const next = JSON.stringify(replaceTagInFilter(tree, from, to));
+        if (next !== r.tree) db.prepare(`UPDATE feed_history SET tree = ? WHERE id = ?`).run(next, r.id);
     }
 }
 

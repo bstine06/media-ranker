@@ -53,7 +53,6 @@ const TRACKED_TABLES = [
     "hearts",
     "kept_comparisons",
     "tag_checks",
-    "feeds",
     "exports",
     "duplicate_ignores",
 ];
@@ -77,11 +76,9 @@ export type EntryMeta =
     | { kind: "filter"; before: FilterState; after: FilterState }
     | { kind: "selection"; before: string[]; after: string[] };
 
-/** The applied tag filter and the saved feed it came from (renderer types,
- *  passed through as they are). */
+/** The applied tag filter (a renderer type, passed through as it is). */
 export interface FilterState {
     tree: unknown;
-    feed: unknown;
 }
 
 /** A file or folder moved by the action. `from`/`to` are absolute. For a

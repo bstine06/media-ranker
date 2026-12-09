@@ -13,7 +13,7 @@ import { Liftable } from "@renderer/media/Liftable";
 import { INSPECT_MS, INSPECT_OUT_MS } from "@renderer/lib/inspect";
 import SingleFileView from "./SingleFileView";
 import { ScopeSummary } from "./ScopeSummary";
-import { filterKey, pruneFilter } from "@renderer/lib/tagFilters";
+import { pruneFilter } from "@renderer/lib/tagFilters";
 
 // Sweep: taste. Files stream past and a click (or S) hearts one: "place
 // this one properly" (it goes in Compare's queue, lib/heart). Time a file is
@@ -1644,10 +1644,8 @@ interface LaneEnding {
 
 /** The end of a lane that ran out: a square tile after its last file. */
 function LaneEndCard({ size }: { size: number }): JSX.Element {
-    const { activeFilter, loadedFeed, filter } = useTags();
+    const { activeFilter } = useTags();
     const { folderPrefixes } = useFolders();
-    const feedName =
-        loadedFeed && filterKey(loadedFeed.tree) === filterKey(filter) ? loadedFeed.name : null;
     // Say plainly what's narrowing the pool: collections and the tag
     // filter both count, and either can be why it ran out.
     const someCollections = !!folderPrefixes;
@@ -1667,7 +1665,7 @@ function LaneEndCard({ size }: { size: number }): JSX.Element {
                 <span className="text-[10px] uppercase tracking-wide text-neutral-500">
                     {limits.length > 0 ? "Limited to" : "Looking at"}
                 </span>
-                <ScopeSummary folderPrefixes={folderPrefixes} filter={activeFilter} feedName={feedName} />
+                <ScopeSummary folderPrefixes={folderPrefixes} filter={activeFilter} />
                 {!filtered && <span className="text-[11px] text-neutral-500">No tag filter</span>}
             </div>
         </div>

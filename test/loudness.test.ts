@@ -11,7 +11,7 @@ import { library } from "../src/main/ipc/context";
 import { ffmpegBin } from "../src/main/imageConvert";
 import { parseLoudness } from "../src/main/loudness";
 import { getMeasurerStatus, initMeasurers } from "../src/main/measurers";
-import { countFilter } from "../src/main/feeds";
+import { countFilter } from "../src/main/filters";
 import { dbPath } from "../src/main/libraryDir";
 
 // Each video's loudness: the built-in Loudness measurer, on the same pipe as

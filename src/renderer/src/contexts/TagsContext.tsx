@@ -2,7 +2,7 @@ import {
     DbTag,
     DbTagCategory,
     DbTagWithCategory,
-    Feed,
+    FilterState,
     FilterNode,
     TagImplication,
     TagUsage,
@@ -42,13 +42,8 @@ interface Tags {
     activeFilterKey: string;
     /** The applied filter refers to a deleted tag or category, so it's off. */
     filterBroken: boolean;
-    /** The saved feed the filter came from (its saved version), if any. */
-    loadedFeed: Feed | null;
-    /** Applies a filter (and records it in the recent filters). `feed` is the
-     *  saved feed it was loaded from, kept to tell when it's been edited. */
-    applyFilter: (tree: FilterNode | null, feed: Feed | null) => void;
-    /** Keeps the loaded feed's name and saved version current after a save or rename. */
-    setLoadedFeed: (feed: Feed | null) => void;
+    /** Applies a filter (and records it in the recent filters). */
+    applyFilter: (tree: FilterNode | null) => void;
     clearFilter: () => void;
     resetTags: () => void;
 
@@ -118,9 +113,7 @@ const TagsContext = createContext<Tags>({
     activeFilter: null,
     activeFilterKey: "",
     filterBroken: false,
-    loadedFeed: null,
     applyFilter: () => {},
-    setLoadedFeed: () => {},
     clearFilter: () => {},
     resetTags: () => {},
     refreshTags: async () => {},
@@ -147,7 +140,6 @@ export function TagsProvider({ children }: { children: React.ReactNode }) {
     const [allCategories, setAllCategories] = useState<DbTagCategory[]>([]);
     const [implications, setImplications] = useState<TagImplication[]>([]);
     const [filter, setFilter] = useState<FilterNode | null>(null);
-    const [loadedFeed, setLoadedFeed] = useState<Feed | null>(null);
 
     const refreshTags = useCallback(async () => {
         const [tags, categories, links] = await Promise.all([
@@ -205,17 +197,12 @@ export function TagsProvider({ children }: { children: React.ReactNode }) {
 
     // Applying or clearing the filter is a step in the app's undo history
     // (FilterBuilder applies on close; the sidebar's × clears).
-    const current = useRef<{ tree: FilterNode | null; feed: Feed | null }>({ tree: null, feed: null });
-    current.current = { tree: filter, feed: loadedFeed };
-    const recordFilter = (next: { tree: FilterNode | null; feed: Feed | null }) => {
+    const current = useRef<FilterState>({ tree: null });
+    current.current = { tree: filter };
+    const recordFilter = (next: FilterState) => {
         const before = current.current;
-        if (filterKey(before.tree) === filterKey(next.tree) && before.feed?.id === next.feed?.id) return;
-        const label = !next.tree
-            ? "Cleared the filter"
-            : next.feed
-              ? `Applied filter “${next.feed.name}”` +
-                (filterKey(next.feed.tree) === filterKey(next.tree) ? "" : " (edited)")
-              : "Applied a filter";
+        if (filterKey(before.tree) === filterKey(next.tree)) return;
+        const label = next.tree ? "Applied a filter" : "Cleared the filter";
         current.current = next;
         void window.api.recordFilterStep(label, before, next);
     };
@@ -226,30 +213,23 @@ export function TagsProvider({ children }: { children: React.ReactNode }) {
             window.api.onHistoryApplied((a) => {
                 if (a.error || a.meta?.kind !== "filter") return;
                 const state = a.direction === "undo" ? a.meta.before : a.meta.after;
-                current.current = state;
+                current.current = { tree: state.tree };
                 setFilter(state.tree);
-                setLoadedFeed(state.feed);
             }),
         [],
     );
 
-    const applyFilter = useCallback((tree: FilterNode | null, feed: Feed | null) => {
+    const applyFilter = useCallback((tree: FilterNode | null) => {
         const pruned = pruneFilter(tree);
         const next = pruned ? canonical(pruned) : null;
-        recordFilter({ tree: next, feed: next ? feed : null });
+        recordFilter({ tree: next });
         setFilter(next);
-        setLoadedFeed(feed);
-        if (!next) return;
-        // An unedited saved feed goes in the history as itself; anything
-        // else as the filter it is.
-        const unedited = feed && filterKey(feed.tree) === filterKey(next);
-        void window.api.pushFeedHistory(unedited ? { feedId: feed.id } : { tree: next });
+        if (next) void window.api.pushRecentFilter(next);
     }, []);
 
     const clearFilter = useCallback(() => {
-        recordFilter({ tree: null, feed: null });
+        recordFilter({ tree: null });
         setFilter(null);
-        setLoadedFeed(null);
     }, []);
 
     const filterBroken = useMemo(
@@ -264,7 +244,6 @@ export function TagsProvider({ children }: { children: React.ReactNode }) {
         setAllCategories([]);
         setImplications([]);
         setFilter(null);
-        setLoadedFeed(null);
     }, []);
 
     // --- Tag CRUD ---
@@ -295,11 +274,8 @@ export function TagsProvider({ children }: { children: React.ReactNode }) {
             const result = await window.api.mergeTags(sourceId, targetId);
             if (!result.ok) return result;
             await refreshTags();
-            // The filter follows the merge (main rewrites saved feeds).
+            // The filter follows the merge (main rewrites the recent ones).
             setFilter((prev) => (prev ? replaceTag(prev, sourceId, targetId) : prev));
-            setLoadedFeed((prev) =>
-                prev ? { ...prev, tree: replaceTag(prev.tree, sourceId, targetId) } : prev,
-            );
             return result;
         },
         [refreshTags],
@@ -422,9 +398,7 @@ export function TagsProvider({ children }: { children: React.ReactNode }) {
                 activeFilter,
                 activeFilterKey,
                 filterBroken,
-                loadedFeed,
                 applyFilter,
-                setLoadedFeed,
                 clearFilter,
                 resetTags,
                 refreshTags,

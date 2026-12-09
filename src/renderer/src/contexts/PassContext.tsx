@@ -3,7 +3,6 @@ import type { DbFile, FilterNode, TagCoverageRaw } from "@renderer/shared/types/
 import { useTags } from "./TagsContext";
 import { useFolders } from "./FolderContext";
 import { useSettings, type SortDirection } from "./SettingsContext";
-import { filterKey } from "@renderer/lib/tagFilters";
 import { orderFiles, type PassOrder } from "@renderer/lib/sorts";
 import { findPartner, suggest, tagLefts, type PassKind, type TagLeft } from "@renderer/lib/passSuggest";
 import ConfirmDialog from "@renderer/components/ConfirmDialog";
@@ -41,8 +40,6 @@ export interface OwnPass {
 export interface PassScope {
     folderPrefixes: string[] | null;
     filter: FilterNode | null;
-    /** The saved feed the filter came from, if unedited. */
-    feedName: string | null;
 }
 
 /** Answers for a tag, over some files. */
@@ -310,7 +307,7 @@ const slotIds = (x: PassSlot) => (x.upperId != null ? [x.tagId, x.upperId] : [x.
 export const roundTagIds = slotIds;
 
 export function PassProvider({ children }: { children: React.ReactNode }): JSX.Element {
-    const { activeFilter, loadedFeed, filter, tagMap } = useTags();
+    const { activeFilter, tagMap } = useTags();
     const { folderPrefixes, rootPath } = useFolders();
     const { passOrder, passDirection } = useSettings();
     const tagMapRef = useRef(tagMap);
@@ -607,8 +604,6 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
                     scope: {
                         folderPrefixes,
                         filter: activeFilter,
-                        feedName:
-                            loadedFeed && filterKey(loadedFeed.tree) === filterKey(filter) ? loadedFeed.name : null,
                     },
                     order: passOrder,
                     direction: passDirection,
@@ -626,7 +621,7 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
                 busy.current = false;
             }
         },
-        [tagMap, folderPrefixes, activeFilter, loadedFeed, filter, passOrder, passDirection, makeRound, offerPartner, setRun],
+        [tagMap, folderPrefixes, activeFilter, passOrder, passDirection, makeRound, offerPartner, setRun],
     );
     const startRun = useCallback(
         async (start: PassStart) => {

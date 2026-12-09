@@ -22,7 +22,7 @@ import { registerExportsHandlers } from "./ipc/exports";
 import { registerTagsHandlers } from "./ipc/tags";
 import { registerNoesHandlers } from "./ipc/noes";
 import { registerPassHandlers } from "./ipc/pass";
-import { registerFeedsHandlers } from "./ipc/feeds";
+import { registerFiltersHandlers } from "./ipc/filters";
 import { registerSweepHandlers } from "./ipc/sweep";
 import { registerCompareHandlers } from "./ipc/compare";
 import { registerSubfoldersHandlers } from "./ipc/subfolders";
@@ -38,7 +38,7 @@ function registerIpcHandlers(): void {
     registerTagsHandlers();
     registerNoesHandlers();
     registerPassHandlers();
-    registerFeedsHandlers();
+    registerFiltersHandlers();
     registerSweepHandlers();
     registerCompareHandlers();
     registerSubfoldersHandlers();

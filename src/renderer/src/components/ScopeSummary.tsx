@@ -14,14 +14,11 @@ import { FolderIcon } from "./icons/FolderIcon";
 export function ScopeSummary({
     folderPrefixes,
     filter,
-    feedName = null,
     files = null,
 }: {
     /** Collections (relative paths); null = all of them. */
     folderPrefixes: string[] | null;
     filter: FilterNode | null;
-    /** The saved feed the filter came from, if it's unedited. */
-    feedName?: string | null;
     /** Files in the scope, if known. */
     files?: number | null;
 }): JSX.Element {
@@ -64,9 +61,6 @@ export function ScopeSummary({
             </div>
             {tree && (
                 <div className="flex flex-wrap items-center gap-1.5">
-                    {feedName && (
-                        <span className="text-[11px] font-medium text-neutral-400">{feedName}:</span>
-                    )}
                     <FilterView node={tree} top />
                 </div>
             )}
