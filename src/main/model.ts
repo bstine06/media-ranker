@@ -938,39 +938,6 @@ function searchFiles(text: string, candidates: number[]): Promise<SearchRanking>
     });
 }
 
-/** Guesses for tag pills in Browse search: these files, best first, for
- *  several texts at once (the pills' descriptions and any words), each
- *  embedded on its own and averaged, so no text crowds out another and
- *  there's no length limit. No marks. `sure`: how many at the top are
- *  likely matches (the only ones shown). */
-function guessFiles(texts: string[], candidates: number[]): Promise<SearchRanking> {
-    const parts = texts.map((t) => t.trim().replace(/\s+/g, " ").slice(0, 300)).filter(Boolean);
-    const none = { order: candidates, moments: {}, sure: 0, hidden: [] as number[] };
-    if (!installed || !root || !index) return Promise.resolve({ ...none, error: "The model isn't ready" });
-    if (parts.length === 0 || candidates.length === 0) return Promise.resolve(none);
-    const id = ++searchSeq;
-    const p = searchProcess();
-    return new Promise((resolve) => {
-        searchWaiting.set(id, (r) => {
-            r.partVecs?.forEach((v, i) => v && keepTextVec(parts[i], v, false));
-            resolve({ order: r.order, moments: r.moments, sure: r.sure, hidden: [], error: r.error });
-        });
-        p.postMessage({
-            type: "search",
-            id,
-            indexPath: modelDbPath(root!),
-            model: MODEL_ID,
-            text: parts.join(" · "),
-            parts: parts.map((text) => ({ text, vec: textVecFor(text) })),
-            textModel: path.join(modelDir(), "text_model.onnx"),
-            tokenizer: path.join(modelDir(), "tokenizer.json"),
-            yes: [],
-            no: [],
-            candidates,
-        });
-    });
-}
-
 /** A search's ranking: `sure` = how many at the top are likely matches;
  *  `hidden` = files marked "not this" (left out). */
 export interface SearchRanking extends ModelRanking {
@@ -991,8 +958,6 @@ type Searched = {
     moments: Record<number, number>;
     sure: number;
     textVec?: number[];
-    /** With `parts`: each part's embedding, if it had to be made. */
-    partVecs?: (number[] | null)[];
     error?: string;
 };
 const searchWaiting = new Map<number, (r: Searched) => void>();
@@ -1191,7 +1156,6 @@ export function initModel(): void {
     ipcMain.handle("model:status", () => getModelStatus());
     ipcMain.handle("model:learn", (_e, force?: boolean) => learnTags(!!force));
     ipcMain.handle("model:search", (_e, text: string, candidates: number[]) => searchFiles(text, candidates));
-    ipcMain.handle("model:guess", (_e, texts: string[], candidates: number[]) => guessFiles(texts, candidates));
     ipcMain.handle("model:search-marks", (_e, text: string) => getSearchMarks(text));
     ipcMain.handle("model:search-mark", (_e, text: string, fileId: number, kind: "yes" | "no" | null) =>
         setSearchMark(text, fileId, kind),

@@ -5,10 +5,8 @@ import type {
     FilterNode,
     DbFolderMetadata,
     DbTag,
-    DbTagWithCategory,
     View,
 } from "../../shared/types/types";
-import { TagPill } from "@renderer/components/TagPill";
 import MediaTile from "./MediaTile";
 import { useStatus } from "../../contexts/StatusContext";
 import { SortMode } from "../types/browserTypes";
@@ -24,8 +22,6 @@ import ScrollView from "@renderer/components/ScrollView";
 import type { TileShape } from "@renderer/media/MediaLayer";
 import { turnedAspect } from "@renderer/lib/turn";
 import { INSPECT_MS, INSPECT_OUT_MS } from "@renderer/lib/inspect";
-import { searchTags } from "@renderer/lib/tagSearch";
-import { tagDescription } from "@renderer/lib/tagDescription";
 import { showInFolder } from "@renderer/lib/filesystem";
 import { TagIcon } from "@renderer/components/icons/TagIcon";
 import { usePreloadNext } from "@renderer/hooks/usePreloadNext";
@@ -196,7 +192,7 @@ export default function BrowseView({
     useEffect(() => {
         listScroll.current = 0;
     }, [activeFolder, showUnsorted]);
-    const { refreshTags, activeFilter, filter, applyFilter, clearFilter, allTags, tagMap } = useTags();
+    const { refreshTags, activeFilter, filter, applyFilter, clearFilter } = useTags();
     const {
         tileSize,
         browseSortMode: sortMode,
@@ -701,87 +697,7 @@ export default function BrowseView({
         hidden: number[];
     } | null>(null);
     const [searching, setSearching] = useState(false);
-    // Tags in the search: typing a tag's name suggests it under the box
-    // (keep typing to ignore it); picked (click, or Space Space), it's a
-    // pill and the results are files with every pill's tag, ranked by any
-    // words. They belong to the search: clearing it clears them, and the
-    // sidebar's filter is never touched.
-    const [pills, setPills] = useState<DbTagWithCategory[]>([]);
-    const [pillFileIds, setPillFileIds] = useState<Set<number> | null>(null);
-    const [suggestAt, setSuggestAt] = useState(0);
-    // (Tags need no Model: without it the box takes tags only.)
-    const suggestions = useMemo(() => {
-        const taken = new Set(pills.map((p) => p.id));
-        return searchTags(
-            searchText.trim().toLowerCase(),
-            allTags.filter((t) => !taken.has(t.id)),
-            3,
-        );
-    }, [searchText, allTags, pills]);
-    useEffect(() => setSuggestAt(0), [searchText]);
-    // The list shows only while the box has focus; Esc closes it, typing
-    // or clicking the box opens it again.
-    const [suggestOpen, setSuggestOpen] = useState(false);
-    const showSuggest = suggestOpen && suggestions.length > 0;
-    const pickSuggestion = (tag: DbTagWithCategory) => {
-        setPills((p) => [...p, tag]);
-        setSearchText("");
-    };
-    const clearSearch = () => {
-        setSearchText("");
-        setPills([]);
-    };
-    const pillKey = pills.map((p) => p.id).join(",");
-    useEffect(() => {
-        if (pills.length === 0) {
-            setPillFileIds(null);
-            return;
-        }
-        let stale = false;
-        void window.api
-            .getFileIdsByFilter({ kind: "group", op: "and", items: pills.map((p) => ({ kind: "tag", id: p.id })) })
-            .then((ids) => {
-                if (!stale) setPillFileIds(new Set(ids));
-            });
-        return () => {
-            stale = true;
-        };
-        // (files: a tag added or taken off changes who has it.)
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [pillKey, files]);
-    // Guesses under the pills: shown files without the pills' tags that the
-    // Model clearly matches to the pills' descriptions (each its name unless
-    // written; switched off: adds nothing) and any words, averaged. Listed
-    // after the tagged files, below a line. None without the Model.
-    const [guesses, setGuesses] = useState<number[]>([]);
-    const pillTexts = pills
-        .map((p) => tagDescription(tagMap.get(p.id) ?? p))
-        .filter((t): t is string => !!t);
-    const pillTextKey = pillTexts.join("\u0000");
-    useEffect(() => {
-        const words = searchText.trim();
-        if (pills.length === 0 || !canSearch || !pillFileIds || pillTexts.length === 0) {
-            setGuesses([]);
-            return;
-        }
-        const candidates = files.filter((f) => !pillFileIds.has(f.id)).map((f) => f.id);
-        let stale = false;
-        const timer = setTimeout(() => {
-            void window.api.modelGuess(words ? [...pillTexts, words] : pillTexts, candidates).then((r) => {
-                if (!stale) setGuesses(r.error ? [] : r.order.slice(0, r.sure));
-            });
-        }, 350);
-        return () => {
-            stale = true;
-            clearTimeout(timer);
-        };
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [pillTextKey, pillFileIds, searchText, canSearch, files]);
-    // The files the search works on: the shown ones, narrowed by the pills.
-    const searchPool = useMemo(
-        () => (pills.length === 0 ? files : files.filter((f) => pillFileIds?.has(f.id))),
-        [files, pills.length, pillFileIds],
-    );
+    const clearSearch = () => setSearchText("");
     // Refinements: "not this" / "more like this" marks on results, kept per
     // search words (main/db.ts). A change searches again.
     const [marksVersion, setMarksVersion] = useState(0);
@@ -856,7 +772,7 @@ export default function BrowseView({
         let stale = false;
         setSearching(true);
         const timer = setTimeout(() => {
-            void window.api.modelSearch(text, searchPool.map((f) => f.id)).then((r) => {
+            void window.api.modelSearch(text, files.map((f) => f.id)).then((r) => {
                 if (stale) return;
                 setSearching(false);
                 setSearch({ text, ...r });
@@ -866,7 +782,7 @@ export default function BrowseView({
             stale = true;
             clearTimeout(timer);
         };
-    }, [searchText, searchPool, canSearch, marksVersion]);
+    }, [searchText, files, canSearch, marksVersion]);
 
     // ── Find similar: a file's lookalikes in the whole library, best first ──
     const [similar, setSimilar] = useState<{
@@ -959,8 +875,8 @@ export default function BrowseView({
     };
 
     const ranking = similar ? similarResult : search;
-    const rankedFiles = useMemo(() => {
-        const plain = sortFiles(similar ? files : searchPool, sortMode, sortDirection);
+    const sortedFiles = useMemo(() => {
+        const plain = sortFiles(files, sortMode, sortDirection);
         if (!ranking || ranking.error) return plain;
         // Best match first; files it hasn't read yet after, in the usual order.
         // A search leaves out the files marked "not this".
@@ -969,27 +885,12 @@ export default function BrowseView({
         return plain
             .filter((f) => !hidden.has(f.id))
             .sort((a, b) => (at.get(a.id) ?? Infinity) - (at.get(b.id) ?? Infinity));
-    }, [files, searchPool, sortMode, sortDirection, ranking, similar, search]);
-    // Tag pills: the tagged files, then the guesses (best first).
-    const pillMode = !similar && pills.length > 0;
-    const guessFiles = useMemo(() => {
-        if (!pillMode || guesses.length === 0) return [];
-        const byId = new Map(files.map((f) => [f.id, f]));
-        return guesses.map((id) => byId.get(id)).filter((f): f is DbFile => !!f);
-    }, [pillMode, guesses, files]);
-    const sortedFiles = useMemo(
-        () => (guessFiles.length ? [...rankedFiles, ...guessFiles] : rankedFiles),
-        [rankedFiles, guessFiles],
-    );
+    }, [files, sortMode, sortDirection, ranking, similar, search]);
     // A search: where the likely matches end (a line there); null: no line.
-    // With pills: where the tagged files end and the guesses begin.
-    const sureEnd = pillMode
-        ? guessFiles.length
-            ? rankedFiles.length
-            : null
-        : !similar && search && !search.error && sortedFiles.length > 0 && search.sure < sortedFiles.length
-          ? search.sure
-          : null;
+    const sureEnd =
+        !similar && search && !search.error && sortedFiles.length > 0 && search.sure < sortedFiles.length
+            ? search.sure
+            : null;
     const sortedFilesRef = useRef(sortedFiles);
     sortedFilesRef.current = sortedFiles;
 
@@ -1300,7 +1201,7 @@ export default function BrowseView({
                     index: browseScrollIndex + 1,
                     total: sortedFiles.length,
                     sure:
-                        !similar && !pillMode && search && !search.error
+                        !similar && search && !search.error
                             ? Math.min(search.sure, sortedFiles.length)
                             : undefined,
                 }}
@@ -1532,48 +1433,22 @@ export default function BrowseView({
                     <span className="shrink-0 text-neutral-500">· in the whole library</span>
                 </span>
             )}
-            {!similar &&
-                pills.map((tag) => (
-                    <TagPill
-                        key={tag.id}
-                        tag={tag}
-                        applied
-                        title="Only files with this tag (✕ or Backspace takes it off)"
-                        onRemove={() => setPills((p) => p.filter((x) => x.id !== tag.id))}
-                    />
-                ))}
             <input
                 value={searchText}
                 hidden={!!similar}
-                onChange={(e) => {
-                    setSearchText(e.target.value);
-                    setSuggestOpen(true);
-                }}
+                disabled={!canSearch}
+                onChange={(e) => setSearchText(e.target.value)}
                 onFocus={() => {
-                    setSuggestOpen(true);
                     if (!searchText) setHistoryOpen(true);
                 }}
-                onBlur={() => setSuggestOpen(false)}
                 onClick={() => {
-                    setSuggestOpen(true);
                     if (!searchText) setHistoryOpen(true);
                 }}
                 onKeyDown={(e) => {
                     e.stopPropagation();
                     if (e.key === "Escape") {
-                        if (showSuggest) setSuggestOpen(false);
-                        else if (searchText || pills.length > 0) clearSearch();
+                        if (searchText) clearSearch();
                         else (e.target as HTMLInputElement).blur();
-                    } else if (e.key === " " && showSuggest && searchText.endsWith(" ")) {
-                        // Space Space: the suggested tag (one space just types).
-                        e.preventDefault();
-                        pickSuggestion(suggestions[Math.min(suggestAt, suggestions.length - 1)]);
-                    } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && showSuggest) {
-                        e.preventDefault();
-                        const n = suggestions.length;
-                        setSuggestAt((i) => (i + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
-                    } else if (e.key === "Backspace" && !searchText && pills.length > 0) {
-                        setPills((p) => p.slice(0, -1));
                     } else if (e.key === "Enter") {
                         recordSearch();
                         (e.target as HTMLInputElement).blur();
@@ -1584,18 +1459,13 @@ export default function BrowseView({
                     canSearch
                         ? "Search by what's in it, e.g. a dog on the beach at sunset"
                         : modelStatus?.installed
-                          ? "Tags (word search needs the Model working: Model view)"
-                          : "Tags (word search needs the Model: Model view)"
+                          ? "Search needs the Model working (Model view)"
+                          : "Search needs the Model (Model view)"
                 }
                 className="min-w-0 flex-1 bg-transparent py-0.5 text-xs text-neutral-200 placeholder-neutral-600 outline-none disabled:cursor-not-allowed"
             />
             {(similar ? similarBusy : searching) && (
                 <span className="shrink-0 text-[11px] text-neutral-600">Searching…</span>
-            )}
-            {!similar && pills.length > 0 && pillFileIds && searchPool.length === 0 && guessFiles.length === 0 && (
-                <span className="shrink-0 text-[11px] text-neutral-500">
-                    No files here with {pills.length === 1 ? "this tag" : "all these tags"}
-                </span>
             )}
             {!(similar ? similarBusy : searching) && ranking?.error && (
                 <span className="shrink-0 text-[11px] text-red-400" title={ranking.error}>
@@ -1604,7 +1474,7 @@ export default function BrowseView({
             )}
             {!(similar ? similarBusy : searching) && ranking && !ranking.error && (() => {
                 const read = new Set(ranking.order);
-                const unread = (similar ? files : searchPool).filter((f) => !read.has(f.id)).length;
+                const unread = files.filter((f) => !read.has(f.id)).length;
                 return unread > 0 ? (
                     <span className="shrink-0 text-[11px] text-neutral-600">{unread} not read yet (at the end)</span>
                 ) : null;
@@ -1678,30 +1548,7 @@ export default function BrowseView({
                     onChanged={() => setMarksVersion((v) => v + 1)}
                 />
             )}
-            {!similar && showSuggest && (
-                <div className="absolute left-10 top-full z-40 mt-1 flex min-w-[14rem] flex-col rounded-md border border-neutral-700 bg-neutral-900 py-1 text-xs shadow-xl">
-                    {suggestions.map((tag, i) => (
-                        <button
-                            key={tag.id}
-                            // Keeps the box focused (and typing) while clicking.
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => pickSuggestion(tag)}
-                            onMouseEnter={() => setSuggestAt(i)}
-                            className={`flex items-center gap-2 px-3 py-1 text-left ${
-                                i === Math.min(suggestAt, suggestions.length - 1) ? "bg-neutral-800" : ""
-                            }`}
-                        >
-                            <span style={{ color: tag.category?.color ?? "#888" }}>{tag.category?.icon ?? "●"}</span>
-                            <span className="text-neutral-200">{tag.name}</span>
-                            <span className="ml-auto text-neutral-500">tag</span>
-                        </button>
-                    ))}
-                    <span className="px-3 pt-1 text-[10px] text-neutral-500">
-                        Space Space or click: only files with it · keep typing to search the words
-                    </span>
-                </div>
-            )}
-            {(searchText || pills.length > 0 || similar) && (
+            {(searchText || similar) && (
                 <button
                     onClick={() => (similar ? endSimilar() : clearSearch())}
                     title={similar ? "Back to the usual order" : "Clear the search (Esc)"}
@@ -1776,7 +1623,7 @@ export default function BrowseView({
                               ]
                         ).map(([from, to], part) => (
                             <Fragment key={part}>
-                            {sureEnd != null && part === 1 && <SureLine sure={sureEnd} guesses={pillMode ? guessFiles.length : null} />}
+                            {sureEnd != null && part === 1 && <SureLine sure={sureEnd} />}
                             {to > from && (
                         <div
                             className="grid-media p-4"
@@ -1851,7 +1698,7 @@ export default function BrowseView({
                         {sortedFiles.map((file, index) => (
                             <Fragment key={file.id}>
                             {sureEnd != null && index === sureEnd && (
-                                <SureLine sure={sureEnd} guesses={pillMode ? guessFiles.length : null} />
+                                <SureLine sure={sureEnd} />
                             )}
                             <div data-browse-index={index} onContextMenu={(e) => openFileMenu(e, file)}>
                             <BrowseRow
@@ -2048,19 +1895,15 @@ function FolderDeleteEffects({
 }
 
 /** In a search's results: where the likely matches end and the guesses
- *  begin (at the top: no clear matches, all guesses). With tag pills
- *  (`guesses`): where the tagged files end and the Model's likely matches
- *  begin. */
-function SureLine({ sure, guesses = null }: { sure: number; guesses?: number | null }): JSX.Element {
+ *  begin (at the top: no clear matches, all guesses). */
+function SureLine({ sure }: { sure: number }): JSX.Element {
     return (
         <div className="flex items-center gap-3 px-5 py-2 text-[11px] text-neutral-500">
             <span className="h-px flex-1 bg-neutral-700" />
             <span className="shrink-0">
-                {guesses != null
-                    ? `Not tagged · ${guesses} likely match${guesses === 1 ? "" : "es"} below`
-                    : sure === 0
-                      ? "No clear matches · these are guesses, best first"
-                      : `${sure} likely match${sure === 1 ? "" : "es"} above · guesses below`}
+                {sure === 0
+                    ? "No clear matches · these are guesses, best first"
+                    : `${sure} likely match${sure === 1 ? "" : "es"} above · guesses below`}
             </span>
             <span className="h-px flex-1 bg-neutral-700" />
         </div>

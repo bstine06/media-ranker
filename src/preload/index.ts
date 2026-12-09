@@ -583,8 +583,6 @@ const api = {
     },
     modelSearch: (text: string, candidates: number[]): Promise<SearchRanking> =>
         ipcRenderer.invoke("model:search", text, candidates),
-    modelGuess: (texts: string[], candidates: number[]): Promise<SearchRanking> =>
-        ipcRenderer.invoke("model:guess", texts, candidates),
     modelSearchMarks: (text: string): Promise<{ fileId: number; kind: "yes" | "no" }[]> =>
         ipcRenderer.invoke("model:search-marks", text),
     modelSearchMark: (text: string, fileId: number, kind: "yes" | "no" | null): Promise<void> =>

@@ -6,7 +6,7 @@ import { TagPill } from "./TagPill";
 // the Model view. Saved on Enter or leaving the box; Esc puts it back.
 // Empty, the tag's name stands in (shown greyed in the box). The switch
 // turns it off: the text is kept, but the Model gets nothing for the tag
-// (no hint when learning, no guesses under its pill in Browse search).
+// (no hint when learning).
 //
 // It reads as the end of a sentence ("Files tagged [beach] show: …"), the
 // way the Model reads it ("this is a photo of …"). Capped well inside the
@@ -20,9 +20,8 @@ const HELP =
     'no lists, no "not" or "without", only what can be seen.';
 
 const OFF_HELP =
-    "On: the Model uses this to guess which files fit the tag, and Browse search shows those guesses " +
-    "under a tag pill. Off: for tags that can't be seen in a picture (like 'favourite' or 'to print'), " +
-    "where guesses would be noise. The text is kept.";
+    "On: the Model uses this as a hint while it learns the tag. Off: for tags that can't be seen in a " +
+    "picture (like 'favourite' or 'to print'), where the hint would be noise. The text is kept.";
 
 const NEGATION = /\b(?:no|not|without|except|excluding|never)\b|\b\w+n['’]t\b/i;
 

@@ -416,7 +416,7 @@ export function setTagDescriptionOff(tagId: number, off: boolean): void {
 }
 
 /** What the Model reads for a tag: its description, else its name; null
- *  with the description switched off. (Same rule: lib/tagDescription.ts.) */
+ *  with the description switched off. */
 export function tagDescription(t: { name: string; description?: string | null; description_off?: number }): string | null {
     if (t.description_off) return null;
     return t.description?.trim() || t.name;
