@@ -401,3 +401,21 @@ TAG MANAGER SEARCH
 [ ] Multi-word tag names: one Space types a space, two quick ones take
 [ ] Esc clears the box, Esc again leaves it
 [ ] Typing in the box doesn't fire app keys (F etc.)
+
+FORGIVING SEARCH EVERYWHERE
+[ ] Top bar: "forst" suggests forest; "walsk" finds "Forest Walks";
+    capitals don't matter
+[ ] Sidebar collection search: a typo still finds the collection; best
+    match first (not alphabetical)
+[ ] Sidebar filing list (file a file into a folder): typos work; "unsrt"
+    still offers Unsorted; empty box lists every folder A–Z
+[ ] Pass setup tag box and the folder tags panel: typos find tags
+[ ] Tag Manager → a tag's links box: typos find tags
+[ ] Plain words in the top bar ("a dog running on the beach") don't throw
+    up junk suggestions
+
+TOP BAR: CLEAR
+[ ] With any tag / measurement / count applied: "Clear" at the end of the
+    last row; click: all rows gone, collections and words stay
+[ ] Nothing applied: no Clear
+[ ] ⌘Z after Clear brings the rows back
