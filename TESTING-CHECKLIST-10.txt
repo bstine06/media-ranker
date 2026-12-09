@@ -309,3 +309,64 @@ TOP BAR: ALL EXCEPT
 [ ] ⇧ on a collection that's already out: nothing changes
 [ ] Fewer than half selected: the piece lists the selected ones as before
 [ ] Suggestion hint line mentions "collections: ⇧ all except"
+
+(Rows below replace Advanced: the TOP BAR items about "Advanced opens the
+filter builder" and "FILTER: TAG STATES → Advanced picker" are gone.)
+
+SEARCH FAILED
+[ ] After restarting npm run dev: typing words gives "N matches", not
+    "Search failed"; if it still fails, hover it and note the reason
+
+TOP BAR: SUGGESTIONS
+[ ] The first suggestion is highlighted from the start: Space Space adds
+    it with no Tab
+[ ] Tags show as white pills with their category icon; collections with
+    their picture (folder icon if none); measurers with a blue gauge
+[ ] No "Tag / Collection / Measurement" words anywhere
+[ ] A tag already in the row isn't suggested; a collection already
+    selected isn't; a measurer already in the row isn't
+[ ] Typing a sentence with a double space can add the first suggestion
+    (expected now); note if that bites
+[ ] Recent searches only show with an empty box AND nothing applied (no
+    tags, all collections, no look); after adding a tag they don't cover
+    the pieces
+
+TOP BAR: PIECES
+[ ] Tag pills: has = white; ⌥ = red with ⊘; ⇧⌥ = amber with ?; ⇧ =
+    hollow with –
+[ ] Click a tag pill: four choices shown as pills, current one ringed;
+    picking one changes it in place
+[ ] Click a measurement: range box with its numbers; change, Space Space
+    or Enter; empty both: it comes off
+[ ] Collection piece shows the first collection's picture; "All except"
+    shows the first left-out one's
+[ ] More than 6 pieces in a row: 5 then "+N more"; click shows all
+
+TOP BAR: ROWS (OR)
+[ ] "+ or" after the last row's pieces: a new "OR" row, highlighted, says
+    "add pieces from the box"; the next tag goes there
+[ ] Files matching row 1 OR row 2 show (check with two tags no file has
+    both of)
+[ ] Click an empty spot of a row: new pieces go there (left edge marker)
+[ ] × the last piece of a row: the row goes
+[ ] Collections / look / words apply to every row (an OR row can't
+    bring in files from unselected collections)
+[ ] ⌘Z steps back through piece changes
+
+TOP BAR: + AND RECENT
+[ ] "+" menu: one "# Tag count" entry with a description
+[ ] It opens: category / any tags / tags not in a category, fewer than /
+    exactly / more than, number focused; Space Space or Enter adds
+    "# 🎭 Mood tags fewer than 3"; click it to edit
+[ ] Tag count matches files right (try "fewer than 1" on a category)
+[ ] Deleted category: the count pill turns red
+[ ] Recent: old recent filters are gone after first launch (db v6)
+[ ] A filter left alone ~8 s shows up in Recent as its pills (OR rows
+    labelled); building one piece by piece doesn't fill Recent with
+    every step
+[ ] Clicking a recent filter replaces the rows
+[ ] No Advanced button; no filter builder window anywhere
+
+FILE VIEW TAG BOX
+[ ] Hide the pointer (H), type in the tag box: tags listed as white pills
+    with category icons; ones on the file dimmed with ✓
