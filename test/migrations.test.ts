@@ -34,7 +34,7 @@ function reopenAs(dir: string, oldVersion: number) {
 describe("migrations", () => {
     it("a new library is at the current version", () => {
         newLibrary();
-        expect(version()).toBe(5);
+        expect(version()).toBe(6);
     });
 
     it("an up-to-date library opens without a new backup, data intact", () => {
@@ -62,7 +62,7 @@ describe("migrations", () => {
         const before = backups(dir).length;
         reopenAs(dir, 2);
         expect(backups(dir).length).toBe(before + 1);
-        expect(version()).toBe(5);
+        expect(version()).toBe(6);
         const left = getDb().prepare(`SELECT tag_id, rejected, passed FROM tag_checks ORDER BY tag_id`).all();
         expect(left).toEqual([
             { tag_id: dog, rejected: 1, passed: 0 },
@@ -112,7 +112,7 @@ describe("migrations", () => {
         const files = db.prepare(`SELECT * FROM files ORDER BY id`).all();
         const before = backups(dir).length;
         reopenAs(dir, 3);
-        expect(version()).toBe(5);
+        expect(version()).toBe(6);
         expect(backups(dir).length).toBe(before + 1);
         expect(columns("tag_checks")).not.toContain("seconds");
         expect(columns("tag_categories")).not.toContain("quick_tags");
@@ -130,12 +130,12 @@ describe("migrations", () => {
     it("v4 on a library that never had those columns is fine", () => {
         const dir = newLibrary();
         reopenAs(dir, 3);
-        expect(version()).toBe(5);
+        expect(version()).toBe(6);
         recordPick([addFile("a.jpg").id, addFile("b.jpg").id]);
         expect(getDb().prepare(`SELECT COUNT(*) AS n FROM comparisons`).get()).toEqual({ n: 1 });
     });
 
-    it("v5: saved feeds dropped; a recent filter that was a feed keeps its filter", () => {
+    it("v5: saved feeds dropped (and v6 then clears the recent filters)", () => {
         const dir = newLibrary();
         const db = getDb();
         // As an older library has them.
@@ -157,13 +157,24 @@ describe("migrations", () => {
         db.prepare(`INSERT INTO feed_history (tree, used_at) VALUES (?, '2026-01-01')`).run(plain);
         const before = backups(dir).length;
         reopenAs(dir, 4);
-        expect(version()).toBe(5);
+        expect(version()).toBe(6);
         expect(backups(dir).length).toBe(before + 1);
         const tables = (getDb().prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all() as { name: string }[]).map((r) => r.name);
         expect(tables).not.toContain("feeds");
         expect(columns("feed_history")).not.toContain("feed_id");
-        const rows = getDb().prepare(`SELECT tree FROM feed_history ORDER BY used_at DESC`).all() as { tree: string }[];
-        expect(rows.map((r) => r.tree)).toEqual([saved, plain]);
+        expect(getDb().prepare(`SELECT tree FROM feed_history`).all()).toEqual([]);
+    });
+
+    it("v6: recent filters cleared (the filter builder is gone)", () => {
+        const dir = newLibrary();
+        getDb().prepare(`INSERT INTO feed_history (tree) VALUES (?)`).run(JSON.stringify({ kind: "tag", id: 1 }));
+        reopenAs(dir, 5);
+        expect(version()).toBe(6);
+        expect(getDb().prepare(`SELECT tree FROM feed_history`).all()).toEqual([]);
+        // Filters used after that are kept.
+        getDb().prepare(`INSERT INTO feed_history (tree) VALUES (?)`).run(JSON.stringify({ kind: "tag", id: 2 }));
+        reopenAs(dir, 6);
+        expect(getDb().prepare(`SELECT tree FROM feed_history`).all()).toHaveLength(1);
     });
 
     it("v5: \"more like this\" search marks go, \"not this\" stays", () => {
@@ -180,7 +191,7 @@ describe("migrations", () => {
     it("v5 on a library that never had feeds is fine", () => {
         const dir = newLibrary();
         reopenAs(dir, 4);
-        expect(version()).toBe(5);
+        expect(version()).toBe(6);
         expect(columns("feed_history")).toEqual(["id", "tree", "used_at"]);
     });
 });

@@ -1,42 +1,49 @@
 import { describe, expect, it } from "vitest";
 import type { FilterNode } from "@renderer/shared/types/types";
-import {
-    addPiece,
-    dropLastWords,
-    filterPieces,
-    fromPieces,
-    removePiece,
-    suggest,
-    summarize,
-    tagPiece,
-} from "@renderer/lib/bar";
+import { dropLastWords, filterRows, fromRows, setRow, suggest, summarize, tagPiece, withPiece } from "@renderer/lib/bar";
 
-// The top bar: the filter as pieces, and what the box suggests.
+// The top bar: the filter as rows (AND inside, OR between), and what the
+// box suggests.
 
 const tag = (id: number): FilterNode => ({ kind: "tag", id });
+const and = (...items: FilterNode[]): FilterNode => ({ kind: "group", op: "and", items });
+const or = (...items: FilterNode[]): FilterNode => ({ kind: "group", op: "or", items });
 
-describe("pieces", () => {
-    it("an AND's items are its pieces; an OR is one Advanced piece", () => {
-        expect(filterPieces(null)).toEqual([]);
-        expect(filterPieces(tag(1))).toEqual([tag(1)]);
-        expect(filterPieces({ kind: "group", op: "and", items: [tag(1), tag(2)] })).toEqual([tag(1), tag(2)]);
-        expect(filterPieces({ kind: "group", op: "or", items: [tag(1), tag(2)] })).toBeNull();
-        expect(filterPieces({ kind: "group", op: "and", items: [tag(1)], without: true })).toBeNull();
+describe("rows", () => {
+    it("reads AND as one row and OR as rows", () => {
+        expect(filterRows(null)).toEqual([[]]);
+        expect(filterRows(tag(1))).toEqual([[tag(1)]]);
+        expect(filterRows(and(tag(1), tag(2)))).toEqual([[tag(1), tag(2)]]);
+        expect(filterRows(or(and(tag(1), tag(2)), tag(3)))).toEqual([[tag(1), tag(2)], [tag(3)]]);
     });
-    it("adds, replaces the same tag, and removes", () => {
-        let f = addPiece(null, tag(1));
-        expect(f).toEqual(tag(1));
-        f = addPiece(f, tag(2));
-        expect(f).toEqual({ kind: "group", op: "and", items: [tag(1), tag(2)] });
-        f = addPiece(f, { kind: "tag", id: 1, state: "no" });
-        expect(filterPieces(f)).toEqual([tag(2), { kind: "tag", id: 1, state: "no" }]);
-        expect(removePiece(f, 0)).toEqual({ kind: "tag", id: 1, state: "no" });
-        expect(removePiece(removePiece(f, 0), 0)).toBeNull();
+    it("can't show groups inside groups or a WITHOUT group", () => {
+        expect(filterRows(and(tag(1), or(tag(2), tag(3))))).toBeNull();
+        expect(filterRows({ kind: "group", op: "and", items: [tag(1)], without: true })).toBeNull();
+        expect(filterRows(or(and(tag(1), and(tag(2)))))).toBeNull();
     });
-    it("an OR filter joins as one item", () => {
-        const or: FilterNode = { kind: "group", op: "or", items: [tag(1), tag(2)] };
-        expect(addPiece(or, tag(3))).toEqual({ kind: "group", op: "and", items: [or, tag(3)] });
-        expect(fromPieces([or])).toEqual({ kind: "group", op: "and", items: [or] });
+    it("writes rows back, dropping empty ones", () => {
+        expect(fromRows([[]])).toBeNull();
+        expect(fromRows([[tag(1)], []])).toEqual(tag(1));
+        expect(fromRows([[tag(1), tag(2)]])).toEqual(and(tag(1), tag(2)));
+        expect(fromRows([[tag(1), tag(2)], [tag(3)]])).toEqual(or(and(tag(1), tag(2)), tag(3)));
+        const rows = [[tag(1), tag(2)], [tag(3)]];
+        expect(filterRows(fromRows(rows))).toEqual(rows);
+    });
+    it("a row holds a tag, measurer or count once", () => {
+        expect(withPiece([tag(1), tag(2)], { kind: "tag", id: 1, state: "no" })).toEqual([
+            { kind: "tag", id: 1, state: "no" },
+            tag(2),
+        ]);
+        expect(withPiece([tag(1)], tag(2))).toEqual([tag(1), tag(2)]);
+        const m = (min: number): FilterNode => ({ kind: "measure", measurer: "bpm", min, max: null });
+        expect(withPiece([m(1), tag(1)], m(2))).toEqual([m(2), tag(1)]);
+        const c = (n: number): FilterNode => ({ kind: "count", op: "<", n, from: 4 });
+        expect(withPiece([c(1)], c(3))).toEqual([c(3)]);
+    });
+    it("edits the piece at a place, and adds rows", () => {
+        expect(withPiece([tag(1), tag(2)], tag(3), 0)).toEqual([tag(3), tag(2)]);
+        expect(setRow([[tag(1)]], 1, [tag(2)])).toEqual([[tag(1)], [tag(2)]]);
+        expect(setRow([[tag(1)], [tag(2)]], 0, [])).toEqual([[], [tag(2)]]);
     });
     it("keys on the second Space pick the tag's state", () => {
         expect(tagPiece(1, { shift: false, alt: false })).toEqual(tag(1));
@@ -59,8 +66,7 @@ describe("suggestions", () => {
         expect(s.every((x) => x.words === 1)).toBe(true);
     });
     it("a longer run of words wins and counts its words", () => {
-        const s = suggest("sunny forest wal", cands);
-        expect(s[0]).toMatchObject({ name: "Forest Walks", words: 2 });
+        expect(suggest("sunny forest wal", cands)[0]).toMatchObject({ name: "Forest Walks", words: 2 });
     });
     it("nothing typed, nothing suggested", () => {
         expect(suggest("  ", cands)).toEqual([]);

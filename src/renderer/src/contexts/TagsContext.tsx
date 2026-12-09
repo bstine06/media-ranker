@@ -26,6 +26,9 @@ import {
 import { useHistoryVersion } from "@renderer/hooks/useHistoryVersion";
 import { useModelStatus } from "@renderer/hooks/useModelStatus";
 
+/** How long a filter stays unchanged before it counts as used (Recent). */
+const RECENT_AFTER_MS = 8000;
+
 export interface TextSearch {
     words: string;
     busy: boolean;
@@ -242,7 +245,7 @@ export function TagsProvider({ children }: { children: React.ReactNode }) {
     // --- Filtering ---
 
     // Applying or clearing the filter is a step in the app's undo history
-    // (FilterBuilder applies on close; the sidebar's × clears).
+    // (each change in the top bar).
     const current = useRef<FilterState>({ tree: null });
     current.current = { tree: filter };
     const recordFilter = (next: FilterState) => {
@@ -270,8 +273,14 @@ export function TagsProvider({ children }: { children: React.ReactNode }) {
         const next = pruned ? canonical(pruned) : null;
         recordFilter({ tree: next });
         setFilter(next);
-        if (next) void window.api.pushRecentFilter(next);
     }, []);
+    // A filter goes in the recent ones once it has stayed a while (the bar
+    // builds one a piece at a time: the steps on the way aren't kept).
+    useEffect(() => {
+        if (!filter) return;
+        const t = setTimeout(() => void window.api.pushRecentFilter(filter), RECENT_AFTER_MS);
+        return () => clearTimeout(t);
+    }, [filter]);
 
     const clearFilter = useCallback(() => {
         recordFilter({ tree: null });

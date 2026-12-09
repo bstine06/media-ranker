@@ -4,37 +4,54 @@ import type { FilterNode } from "@renderer/shared/types/types";
 // row of pieces (its top-level AND items), and what the words in the box
 // suggest.
 
-/** The filter's pieces: the items it ANDs together. null: it isn't an AND
- *  of items (an OR, a WITHOUT group), so it shows as one Advanced piece. */
-export function filterPieces(filter: FilterNode | null): FilterNode[] | null {
-    if (!filter) return [];
-    if (filter.kind === "group") return filter.op === "and" && !filter.without ? filter.items : null;
-    return [filter];
+/** The filter as rows: each row's pieces AND together, and the rows OR
+ *  together. null: it has a shape rows can't show (groups inside groups,
+ *  WITHOUT on a group: only older filters, from the undo list). No filter
+ *  is one empty row. */
+export function filterRows(filter: FilterNode | null): FilterNode[][] | null {
+    if (!filter) return [[]];
+    const rowOf = (n: FilterNode): FilterNode[] | null => {
+        if (n.kind !== "group") return [n];
+        if (n.op !== "and" || n.without) return null;
+        return n.items.every((i) => i.kind !== "group") ? n.items : null;
+    };
+    if (filter.kind === "group" && filter.op === "or" && !filter.without) {
+        const rows = filter.items.map(rowOf);
+        return rows.every((r) => r !== null) ? (rows as FilterNode[][]) : null;
+    }
+    const row = rowOf(filter);
+    return row ? [row] : null;
 }
 
-/** A filter from pieces (null: none). */
-export function fromPieces(items: FilterNode[]): FilterNode | null {
-    if (items.length === 0) return null;
-    if (items.length === 1 && items[0].kind !== "group") return items[0];
-    return { kind: "group", op: "and", items };
+/** A filter from rows (empty rows dropped; null: nothing left). */
+export function fromRows(rows: FilterNode[][]): FilterNode | null {
+    const kept = rows.filter((r) => r.length > 0);
+    const and = (r: FilterNode[]): FilterNode => (r.length === 1 ? r[0] : { kind: "group", op: "and", items: r });
+    if (kept.length === 0) return null;
+    if (kept.length === 1) return and(kept[0]);
+    return { kind: "group", op: "or", items: kept.map(and) };
 }
 
-/** The filter with one more piece. A tag already there (in any state) or
- *  a measurer already there is replaced, not added twice. A filter that
- *  isn't an AND of items joins as one item. */
-export function addPiece(filter: FilterNode | null, piece: FilterNode): FilterNode | null {
-    const items = filterPieces(filter) ?? (filter ? [filter] : []);
-    const same = (n: FilterNode) =>
-        (piece.kind === "tag" && n.kind === "tag" && n.id === piece.id) ||
-        (piece.kind === "measure" && n.kind === "measure" && n.measurer === piece.measurer);
-    return fromPieces([...items.filter((n) => !same(n)), piece]);
+/** Whether two pieces are about the same thing (one tag, one measurer,
+ *  one count's tags), so a row holds it once. */
+export function samePiece(a: FilterNode, b: FilterNode): boolean {
+    if (a.kind === "tag" && b.kind === "tag") return a.id === b.id;
+    if (a.kind === "measure" && b.kind === "measure") return a.measurer === b.measurer;
+    if (a.kind === "count" && b.kind === "count") return a.from === b.from;
+    return false;
 }
 
-/** The filter without the piece at `index` (of filterPieces). */
-export function removePiece(filter: FilterNode | null, index: number): FilterNode | null {
-    const items = filterPieces(filter);
-    if (!items) return null;
-    return fromPieces(items.filter((_, i) => i !== index));
+/** A row with a piece put in: in place of one about the same thing (or
+ *  of the one at `at`), else at the end. */
+export function withPiece(row: FilterNode[], piece: FilterNode, at: number | null = null): FilterNode[] {
+    const i = at ?? row.findIndex((n) => samePiece(n, piece));
+    if (i < 0 || i >= row.length) return [...row.filter((n) => !samePiece(n, piece)), piece];
+    return row.map((n, k) => (k === i ? piece : n)).filter((n, k) => k === i || !samePiece(n, piece));
+}
+
+/** Rows with row `i` set (`i` = rows.length: a new row at the end). */
+export function setRow(rows: FilterNode[][], i: number, row: FilterNode[]): FilterNode[][] {
+    return i >= rows.length ? [...rows, row] : rows.map((r, k) => (k === i ? row : r));
 }
 
 /** Which state a tag gets from the keys held on the second Space: plain =

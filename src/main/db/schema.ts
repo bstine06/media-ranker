@@ -257,6 +257,9 @@ export function initDb(rootPath: string): Database.Database {
             dropFeeds(db);
             db.exec(`DELETE FROM search_marks WHERE kind = 'yes'`);
         }
+        // Version 6: the filter builder is gone (the top bar's rows
+        // replace it); recent filters made with it go.
+        if (version < 6) db.exec(`DELETE FROM feed_history`);
         dropTagsCoveredByInheritance();
         if (version < SCHEMA_VERSION) db.pragma(`user_version = ${SCHEMA_VERSION}`);
     }
@@ -267,8 +270,8 @@ export function initDb(rootPath: string): Database.Database {
 // Data migrations done so far (PRAGMA user_version). 1: inherited folder
 // tags. 2: merged case-duplicate tags. 3: Sweep's tag seconds cleared.
 // 4: unused columns dropped (DROPPED_COLUMNS). 5: saved feeds and "more
-// like this" search marks dropped.
-const SCHEMA_VERSION = 5;
+// like this" search marks dropped. 6: recent filters cleared.
+const SCHEMA_VERSION = 6;
 
 /** Columns version 4 drops (older libraries have them). */
 const DROPPED_COLUMNS: [string, string][] = [
