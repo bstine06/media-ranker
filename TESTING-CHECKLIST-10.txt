@@ -370,3 +370,14 @@ TOP BAR: + AND RECENT
 FILE VIEW TAG BOX
 [ ] Hide the pointer (H), type in the tag box: tags listed as white pills
     with category icons; ones on the file dimmed with ✓
+
+RECENT FILTERS: WHEN THEY'RE KEPT
+(Replaces "A filter left alone ~8 s shows up in Recent".)
+[ ] Build a filter piece by piece in the bar: Recent doesn't fill with
+    each step
+[ ] Click a file / the grid / the sidebar after building: it's in Recent
+[ ] Tab out of the bar, switch view, or press F (Focus): it's in Recent
+[ ] Build one, quit the app (⌘Q) without clicking away: after restart
+    it's in Recent
+[ ] Build one, switch library: it's in the old library's Recent
+[ ] Using a filter already in Recent moves it to the top, no repeat
