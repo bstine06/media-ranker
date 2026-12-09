@@ -420,9 +420,10 @@ declare global {
             modelSetPaused: (paused: boolean) => Promise<void>;
             modelSetFast: (fast: boolean) => Promise<void>;
             modelSweepOpen: (open: boolean) => Promise<void>;
+            /** `candidates` null: the whole library. */
             modelSearch: (
                 text: string,
-                candidates: number[],
+                candidates: number[] | null,
             ) => Promise<{
                 order: number[];
                 moments: Record<number, number>;
@@ -431,6 +432,8 @@ declare global {
                 sure: number;
                 /** Files marked "not this": left out. */
                 hidden: number[];
+                /** Files the Model hasn't read yet (at the end of order). */
+                unread: number;
             }>;
             /** Files marked "not this" for the words. */
             modelSearchNoes: (text: string) => Promise<number[]>;

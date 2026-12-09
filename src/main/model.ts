@@ -902,11 +902,14 @@ function keepTextVec(text: string, vec: number[], onDisk: boolean): void {
     }
 }
 
-/** Search: these files, best match for the words first, each video's
- *  best-matching moment. */
-function searchFiles(text: string, candidates: number[]): Promise<SearchRanking> {
+/** Search: these files (null: the whole library), best match for the
+ *  words first, each video's best-matching moment. */
+function searchFiles(text: string, given: number[] | null): Promise<SearchRanking> {
     const words = text.trim().replace(/\s+/g, " ").slice(0, 300);
-    const none = { order: candidates, moments: {}, sure: 0, hidden: [] as number[] };
+    const candidates =
+        given ??
+        (getDb().prepare(`SELECT id FROM files WHERE status = 'active'`).all() as { id: number }[]).map((r) => r.id);
+    const none = { order: candidates, moments: {}, sure: 0, hidden: [] as number[], unread: 0 };
     if (!installed || !root || !index) return Promise.resolve({ ...none, error: "The model isn't ready" });
     if (!words) return Promise.resolve(none);
     const no = getSearchNoes(words);
@@ -915,7 +918,7 @@ function searchFiles(text: string, candidates: number[]): Promise<SearchRanking>
     return new Promise((resolve) => {
         searchWaiting.set(id, (r) => {
             if (r.textVec) keepTextVec(words, r.textVec, false);
-            resolve({ order: r.order, moments: r.moments, sure: r.sure, hidden: no, error: r.error });
+            resolve({ order: r.order, moments: r.moments, sure: r.sure, hidden: no, unread: r.unread ?? 0, error: r.error });
         });
         p.postMessage({
             type: "search",
@@ -933,10 +936,12 @@ function searchFiles(text: string, candidates: number[]): Promise<SearchRanking>
 }
 
 /** A search's ranking: `sure` = how many at the top are likely matches;
- *  `hidden` = files marked "not this" (left out). */
+ *  `hidden` = files marked "not this" (left out); `unread` = files the
+ *  Model hasn't read yet (at the end of `order`). */
 export interface SearchRanking extends ModelRanking {
     sure: number;
     hidden: number[];
+    unread: number;
 }
 
 // One search process, kept open while searching (embeddings and the text
@@ -951,6 +956,7 @@ type Searched = {
     order: number[];
     moments: Record<number, number>;
     sure: number;
+    unread?: number;
     textVec?: number[];
     error?: string;
 };
@@ -1149,7 +1155,7 @@ export function initModel(): void {
 
     ipcMain.handle("model:status", () => getModelStatus());
     ipcMain.handle("model:learn", (_e, force?: boolean) => learnTags(!!force));
-    ipcMain.handle("model:search", (_e, text: string, candidates: number[]) => searchFiles(text, candidates));
+    ipcMain.handle("model:search", (_e, text: string, candidates: number[] | null) => searchFiles(text, candidates));
     ipcMain.handle("model:search-noes", (_e, text: string) => getSearchNoes(text));
     ipcMain.handle("model:search-no", (_e, text: string, fileId: number, on: boolean) =>
         setSearchNo(text, fileId, on),

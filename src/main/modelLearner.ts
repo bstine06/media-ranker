@@ -660,7 +660,7 @@ async function fingerprints(f: DupFile): Promise<bigint[]> {
 // loaded between searches and marks) ──
 // In:  { type: "search", id, indexPath, model, text, textVec?,
 //        textModel, tokenizer, no, candidates }
-// Out: { type: "searched", id, order, moments, sure, textVec?, error? }:
+// Out: { type: "searched", id, order, moments, sure, unread, textVec?, error? }:
 //      read candidates best first (files marked "not this" left out), each
 //      video's best-matching moment; `sure`: how many at the top stand
 //      clearly apart from the rest (likely matches; the rest are guesses).
@@ -774,6 +774,7 @@ async function search(msg: SearchMsg): Promise<void> {
             order: [...scored.map((x) => x.id), ...unread],
             moments,
             sure,
+            unread: unread.length,
             textVec: msg.textVec ? undefined : Array.from(text),
         });
     } catch (err) {

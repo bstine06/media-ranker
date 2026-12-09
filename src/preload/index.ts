@@ -581,7 +581,7 @@ const api = {
         const handler = (_: unknown, s: DuplicateState) => callback(s);
         return listen("model:duplicates", handler);
     },
-    modelSearch: (text: string, candidates: number[]): Promise<SearchRanking> =>
+    modelSearch: (text: string, candidates: number[] | null): Promise<SearchRanking> =>
         ipcRenderer.invoke("model:search", text, candidates),
     modelSearchNoes: (text: string): Promise<number[]> => ipcRenderer.invoke("model:search-noes", text),
     modelSearchNo: (text: string, fileId: number, on: boolean): Promise<void> =>

@@ -24,6 +24,20 @@ import {
     useRef,
 } from "react";
 import { useHistoryVersion } from "@renderer/hooks/useHistoryVersion";
+import { useModelStatus } from "@renderer/hooks/useModelStatus";
+
+export interface TextSearch {
+    words: string;
+    busy: boolean;
+    error?: string;
+    /** The likely matches, best first (plus the "not this" ones at the end
+     *  while they're shown). */
+    matches: number[];
+    /** Each video's best-matching moment (seconds). */
+    moments: Record<number, number>;
+    /** Files the Model hasn't read yet (they can't match). */
+    unread: number;
+}
 
 interface Tags {
     // Data
@@ -36,7 +50,8 @@ interface Tags {
     // builder and applied when it closes.
     /** The applied filter as built: empty groups dropped, may be broken. */
     filter: FilterNode | null;
-    /** What views filter by: `filter`, or null when it's broken. */
+    /** What views filter by: `filter` (null when it's broken) AND the text
+     *  search's likely matches, if there are words. */
     activeFilter: FilterNode | null;
     /** filterKey(activeFilter), for effect dependencies. */
     activeFilterKey: string;
@@ -46,6 +61,23 @@ interface Tags {
     applyFilter: (tree: FilterNode | null) => void;
     clearFilter: () => void;
     resetTags: () => void;
+
+    // The bar's words: a text search (the Model) over the whole library.
+    // Only its likely matches count, and they join activeFilter as a files
+    // item, so every view narrows the same way (the rest ANDs with it).
+    /** The words as applied (the bar applies them after a pause). */
+    textQuery: string;
+    setTextQuery: (text: string) => void;
+    /** The search for textQuery: null with no words, or no Model. */
+    textSearch: TextSearch | null;
+    /** Files marked "not this" for the words (left out of the matches). */
+    textNoes: number[];
+    setTextNo: (fileId: number, on: boolean) => void;
+    /** The "not this" files put back in (at the end, marked). */
+    showLeftOut: boolean;
+    setShowLeftOut: (on: boolean) => void;
+    /** The Model is there to search with. */
+    canSearch: boolean;
 
     // Refresh
     refreshTags: () => Promise<void>;
@@ -116,6 +148,14 @@ const TagsContext = createContext<Tags>({
     applyFilter: () => {},
     clearFilter: () => {},
     resetTags: () => {},
+    textQuery: "",
+    setTextQuery: () => {},
+    textSearch: null,
+    textNoes: [],
+    setTextNo: () => {},
+    showLeftOut: false,
+    setShowLeftOut: () => {},
+    canSearch: false,
     refreshTags: async () => {},
     createTag: async () => {},
     updateTag: async () => ({ ok: true }),
@@ -236,7 +276,71 @@ export function TagsProvider({ children }: { children: React.ReactNode }) {
         () => filterIsBroken(filter, allTags, allCategories),
         [filter, allTags, allCategories],
     );
-    const activeFilter = filterBroken ? null : filter;
+    const tagFilter = filterBroken ? null : filter;
+
+    // --- The text search ---
+    const modelStatus = useModelStatus();
+    const canSearch = !!modelStatus?.installed && !modelStatus.indexError;
+    const [textQuery, setTextQueryState] = useState("");
+    const setTextQuery = useCallback((text: string) => setTextQueryState(text.trim().replace(/\s+/g, " ")), []);
+    const [found, setFound] = useState<(TextSearch & { order: number[]; sure: number }) | null>(null);
+    const [noesVersion, setNoesVersion] = useState(0);
+    const [textNoes, setTextNoes] = useState<number[]>([]);
+    const [showLeftOut, setShowLeftOut] = useState(false);
+    useEffect(() => setShowLeftOut(false), [textQuery]);
+    useEffect(() => {
+        if (!textQuery || !canSearch) {
+            setFound(null);
+            setTextNoes([]);
+            return;
+        }
+        let stale = false;
+        // The last result stays meanwhile (no flash of everything).
+        setFound((f) => (f ? { ...f, busy: true } : f));
+        void Promise.all([window.api.modelSearch(textQuery, null), window.api.modelSearchNoes(textQuery)]).then(
+            ([r, noes]) => {
+                if (stale) return;
+                setTextNoes(noes);
+                setFound({
+                    words: textQuery,
+                    busy: false,
+                    error: r.error,
+                    order: r.order,
+                    sure: r.sure,
+                    matches: r.error ? [] : r.order.slice(0, r.sure),
+                    moments: r.moments,
+                    unread: r.unread,
+                });
+            },
+        );
+        return () => {
+            stale = true;
+        };
+    }, [textQuery, canSearch, noesVersion]);
+    const setTextNo = useCallback(
+        (fileId: number, on: boolean) => {
+            if (!textQuery) return;
+            // At once here; the new matches follow.
+            setTextNoes((n) => (on ? [fileId, ...n.filter((id) => id !== fileId)] : n.filter((id) => id !== fileId)));
+            void window.api.modelSearchNo(textQuery, fileId, on).then(() => {
+                setNoesVersion((v) => v + 1);
+                void window.api.modelSearchRecord(textQuery);
+            });
+        },
+        [textQuery],
+    );
+    const textSearch = useMemo<TextSearch | null>(() => {
+        if (!found) return null;
+        const noes = new Set(textNoes);
+        const kept = found.matches.filter((id) => !noes.has(id));
+        return { ...found, matches: showLeftOut ? [...kept, ...textNoes] : kept };
+    }, [found, textNoes, showLeftOut]);
+
+    const activeFilter = useMemo<FilterNode | null>(() => {
+        if (!textSearch) return tagFilter;
+        const files: FilterNode = { kind: "files", ids: textSearch.matches, label: textSearch.words };
+        return tagFilter ? { kind: "group", op: "and", items: [tagFilter, files] } : files;
+    }, [tagFilter, textSearch]);
     const activeFilterKey = useMemo(() => filterKey(activeFilter), [activeFilter]);
 
     const resetTags = useCallback(() => {
@@ -244,6 +348,7 @@ export function TagsProvider({ children }: { children: React.ReactNode }) {
         setAllCategories([]);
         setImplications([]);
         setFilter(null);
+        setTextQueryState("");
     }, []);
 
     // --- Tag CRUD ---
@@ -401,6 +506,14 @@ export function TagsProvider({ children }: { children: React.ReactNode }) {
                 applyFilter,
                 clearFilter,
                 resetTags,
+                textQuery,
+                setTextQuery,
+                textSearch,
+                textNoes,
+                setTextNo,
+                showLeftOut,
+                setShowLeftOut,
+                canSearch,
                 refreshTags,
                 createTag,
                 updateTag,

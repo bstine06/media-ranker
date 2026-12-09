@@ -670,7 +670,7 @@ export default function BrowseView({
         } else if (selectMode || e?.metaKey || e?.ctrlKey) {
             toggleSelected(file);
         } else {
-            if (search && !similar) recordSearch(search.text);
+            if (search && !similar) recordSearch(search.words);
             openFileView(index);
         }
     };
@@ -681,61 +681,40 @@ export default function BrowseView({
         refreshTags();
     };
 
-    // ── Search (the Model): words re-sort the shown files, best match first ──
+    // ── Search (the Model) ──
+    // The words are the app's (TagsContext): their likely matches, from the
+    // whole library, narrow every view; here they also come best first.
+    // The box applies them after a pause.
+    const {
+        textQuery,
+        setTextQuery,
+        textSearch: search,
+        textNoes,
+        setTextNo,
+        showLeftOut,
+        setShowLeftOut,
+        canSearch,
+    } = useTags();
     const modelStatus = useModelStatus();
-    const canSearch = !!modelStatus?.installed && !modelStatus.indexError;
-    const [searchText, setSearchText] = useState("");
-    const [search, setSearch] = useState<{
-        text: string;
-        order: number[];
-        moments: Record<number, number>;
-        error?: string;
-        /** How many at the top are likely matches (the rest: guesses). */
-        sure: number;
-        /** Marked "not this": left out of the results. */
-        hidden: number[];
-    } | null>(null);
-    const [searching, setSearching] = useState(false);
-    const clearSearch = () => setSearchText("");
-    // "Not this" marks on results, kept per search words (main: modelData).
-    // Marked files are left out; a line says how many, and Show puts them
-    // back in (at the end, marked) so a mark can come off. A change
-    // searches again.
-    const [noesVersion, setNoesVersion] = useState(0);
-    const [noes, setNoes] = useState<number[]>([]);
-    const noeSet = useMemo(() => new Set(noes), [noes]);
-    const [showLeftOut, setShowLeftOut] = useState(false);
+    const [searchText, setSearchText] = useState(textQuery);
+    useEffect(() => setSearchText((t) => (t.trim().replace(/\s+/g, " ") === textQuery ? t : textQuery)), [textQuery]);
     useEffect(() => {
-        const text = searchText.trim();
-        if (!text || !canSearch) {
-            setNoes([]);
-            return;
-        }
-        let stale = false;
-        void window.api.modelSearchNoes(text).then((ids) => {
-            if (!stale) setNoes(ids);
-        });
-        return () => {
-            stale = true;
-        };
-    }, [searchText, canSearch, noesVersion]);
-    useEffect(() => setShowLeftOut(false), [searchText]);
-    const setSearchNo = (file: DbFile, on: boolean) => {
-        const text = searchText.trim();
-        if (!text) return;
-        // At once here; the new order follows.
-        setNoes((n) => (on ? [file.id, ...n.filter((id) => id !== file.id)] : n.filter((id) => id !== file.id)));
-        void window.api.modelSearchNo(text, file.id, on).then(() => {
-            setNoesVersion((v) => v + 1);
-            recordSearch(text);
-        });
+        const t = setTimeout(() => setTextQuery(searchText), 500);
+        return () => clearTimeout(t);
+    }, [searchText, setTextQuery]);
+    const searching = !!search?.busy || searchText.trim().replace(/\s+/g, " ") !== textQuery;
+    const clearSearch = () => {
+        setSearchText("");
+        setTextQuery("");
     };
+    const noeSet = useMemo(() => new Set(textNoes), [textNoes]);
+    const setSearchNo = (file: DbFile, on: boolean) => setTextNo(file.id, on);
     // Search history: a search counts once it's used (Enter, a result opened
     // or marked). The menu shows under the empty box while it has focus.
     const [historyOpen, setHistoryOpen] = useState(false);
     const [searchHistoryVersion, setSearchHistoryVersion] = useState(0);
     const searchRowRef = useRef<HTMLDivElement>(null);
-    const recordSearch = (text = searchText) => {
+    const recordSearch = (text = textQuery) => {
         if (!text.trim() || !canSearch) return;
         void window.api.modelSearchRecord(text).then(() => setSearchHistoryVersion((v) => v + 1));
     };
@@ -752,27 +731,6 @@ export default function BrowseView({
         window.addEventListener("mousedown", onDown);
         return () => window.removeEventListener("mousedown", onDown);
     }, [historyOpen]);
-    useEffect(() => {
-        const text = searchText.trim();
-        if (!text || !canSearch) {
-            setSearch(null);
-            setSearching(false);
-            return;
-        }
-        let stale = false;
-        setSearching(true);
-        const timer = setTimeout(() => {
-            void window.api.modelSearch(text, files.map((f) => f.id)).then((r) => {
-                if (stale) return;
-                setSearching(false);
-                setSearch({ text, ...r });
-            });
-        }, 350);
-        return () => {
-            stale = true;
-            clearTimeout(timer);
-        };
-    }, [searchText, files, canSearch, noesVersion]);
 
     // ── Find similar: a file's lookalikes in the whole library, best first ──
     const [similar, setSimilar] = useState<{
@@ -794,7 +752,7 @@ export default function BrowseView({
             return;
         }
         setSimilar(null);
-    }, [rootPath, activeFolder, activeFilter, showUnsorted]);
+    }, [rootPath, activeFolder, filter, showUnsorted]);
     useEffect(() => {
         setSimilarResult(null);
         if (!similar) {
@@ -864,24 +822,18 @@ export default function BrowseView({
         setFileMenu({ x: e.clientX, y: e.clientY, file });
     };
 
-    const ranking = similar ? similarResult : search;
+    // The files come narrowed already (the text's matches are in the
+    // filter); this is only the order: Similar's, else the search's (best
+    // first), else the sort.
+    const order = similar ? (similarResult && !similarResult.error ? similarResult.order : null) : search && !search.error ? search.matches : null;
+    const moments = similar ? similarResult?.moments : search?.moments;
     const sortedFiles = useMemo(() => {
         const plain = sortFiles(files, sortMode, sortDirection);
-        if (!ranking || ranking.error) return plain;
-        // Best match first; files it hasn't read yet after, in the usual order.
-        // A search leaves out the files marked "not this" (shown: at the end).
-        const leaveOut = !similar && search && !showLeftOut;
-        const at = new Map(ranking.order.map((id, i) => [id, i]));
-        return plain
-            .filter((f) => !(leaveOut && noeSet.has(f.id)))
-            .sort((a, b) => (at.get(a.id) ?? Infinity) - (at.get(b.id) ?? Infinity));
-    }, [files, sortMode, sortDirection, ranking, similar, search, showLeftOut, noeSet]);
-    const leftOut = !similar && search && !search.error ? files.filter((f) => noeSet.has(f.id)).length : 0;
-    // A search: where the likely matches end (a line there); null: no line.
-    const sureEnd =
-        !similar && search && !search.error && sortedFiles.length > 0 && search.sure < sortedFiles.length
-            ? search.sure
-            : null;
+        if (!order) return plain;
+        const at = new Map(order.map((id, i) => [id, i]));
+        return plain.sort((a, b) => (at.get(a.id) ?? Infinity) - (at.get(b.id) ?? Infinity));
+    }, [files, sortMode, sortDirection, order]);
+    const leftOut = !similar && search && !search.error ? textNoes.length : 0;
     const sortedFilesRef = useRef(sortedFiles);
     sortedFilesRef.current = sortedFiles;
 
@@ -1173,7 +1125,7 @@ export default function BrowseView({
                         : undefined
                 }
                 jumpTo={jumpTo}
-                moments={ranking && !ranking.error ? ranking.moments : undefined}
+                moments={moments}
                 onSimilar={
                     canSearch
                         ? (file) => {
@@ -1185,17 +1137,10 @@ export default function BrowseView({
                 onPin={pinAndCompare}
                 searchRefine={
                     !similar && search && !search.error
-                        ? { words: search.text, isNo: (id: number) => noeSet.has(id), setNo: setSearchNo }
+                        ? { words: search.words, isNo: (id: number) => noeSet.has(id), setNo: setSearchNo }
                         : undefined
                 }
-                progress={{
-                    index: browseScrollIndex + 1,
-                    total: sortedFiles.length,
-                    sure:
-                        !similar && search && !search.error
-                            ? Math.min(search.sure, sortedFiles.length)
-                            : undefined,
-                }}
+                progress={{ index: browseScrollIndex + 1, total: sortedFiles.length }}
             />
         );
     }
@@ -1441,7 +1386,8 @@ export default function BrowseView({
                         if (searchText) clearSearch();
                         else (e.target as HTMLInputElement).blur();
                     } else if (e.key === "Enter") {
-                        recordSearch();
+                        setTextQuery(searchText);
+                        recordSearch(searchText);
                         (e.target as HTMLInputElement).blur();
                     }
                 }}
@@ -1458,23 +1404,27 @@ export default function BrowseView({
             {(similar ? similarBusy : searching) && (
                 <span className="shrink-0 text-[11px] text-neutral-600">Searching…</span>
             )}
-            {!(similar ? similarBusy : searching) && ranking?.error && (
-                <span className="shrink-0 text-[11px] text-red-400" title={ranking.error}>
-                    {similar ? ranking.error : "Search failed"}
+            {similar && !similarBusy && similarResult?.error && (
+                <span className="shrink-0 text-[11px] text-red-400" title={similarResult.error}>
+                    {similarResult.error}
                 </span>
             )}
-            {!(similar ? similarBusy : searching) && ranking && !ranking.error && (() => {
-                const read = new Set(ranking.order);
-                const unread = files.filter((f) => !read.has(f.id)).length;
-                return unread > 0 ? (
-                    <span className="shrink-0 text-[11px] text-neutral-600">{unread} not read yet (at the end)</span>
-                ) : null;
-            })()}
+            {!similar && !searching && search?.error && (
+                <span className="shrink-0 text-[11px] text-red-400" title={search.error}>
+                    Search failed
+                </span>
+            )}
+            {!similar && !searching && search && !search.error && (
+                <span className="shrink-0 text-[11px] text-neutral-600">
+                    {search.matches.length === 0 ? "No clear matches" : `${search.matches.length} match${search.matches.length === 1 ? "" : "es"}`}
+                    {search.unread > 0 && ` · ${search.unread} not read yet`}
+                </span>
+            )}
             {leftOut > 0 && (
                 <span className="shrink-0 text-[11px] text-neutral-500">
                     {leftOut} left out as "not this" ·{" "}
                     <button
-                        onClick={() => setShowLeftOut((v) => !v)}
+                        onClick={() => setShowLeftOut(!showLeftOut)}
                         title={showLeftOut ? "Leave them out again" : "Put them back in, at the end, marked (N takes a mark off)"}
                         className="text-neutral-300 hover:text-neutral-100"
                     >
@@ -1560,16 +1510,7 @@ export default function BrowseView({
                         className="flex-1 overflow-y-auto overflow-x-hidden select-none"
                         style={{ scrollbarGutter: "stable" }}
                     >
-                        {(sureEnd == null
-                            ? [[0, sortedFiles.length]]
-                            : [
-                                  [0, sureEnd],
-                                  [sureEnd, sortedFiles.length],
-                              ]
-                        ).map(([from, to], part) => (
-                            <Fragment key={part}>
-                            {sureEnd != null && part === 1 && <SureLine sure={sureEnd} />}
-                            {to > from && (
+                        {sortedFiles.length > 0 && (
                         <div
                             className="grid-media p-4"
                             style={
@@ -1578,8 +1519,7 @@ export default function BrowseView({
                                 } as React.CSSProperties
                             }
                         >
-                            {sortedFiles.slice(from, to).map((file, k) => {
-                                const i = from + k;
+                            {sortedFiles.map((file, i) => {
                                 return (
                                 <div
                                     key={file.id}
@@ -1621,7 +1561,7 @@ export default function BrowseView({
                                     {!similar && search && noeSet.has(file.id) && (
                                         <div
                                             className="pointer-events-none absolute bottom-1.5 left-1.5 rounded-full bg-red-900/90 px-1.5 text-[10px] text-red-100"
-                                            title={`Marked "not this" for "${search.text}"`}
+                                            title={`Marked "not this" for "${search.words}"`}
                                         >
                                             not this
                                         </div>
@@ -1630,9 +1570,7 @@ export default function BrowseView({
                                 );
                             })}
                         </div>
-                            )}
-                            </Fragment>
-                        ))}
+                        )}
                     </div>
                 ) : (
                     <div
@@ -1642,9 +1580,6 @@ export default function BrowseView({
                     >
                         {sortedFiles.map((file, index) => (
                             <Fragment key={file.id}>
-                            {sureEnd != null && index === sureEnd && (
-                                <SureLine sure={sureEnd} />
-                            )}
                             <div data-browse-index={index} onContextMenu={(e) => openFileMenu(e, file)}>
                             <BrowseRow
                                 file={file}
@@ -1744,7 +1679,7 @@ export default function BrowseView({
                                 className="px-3 py-1.5 text-left text-neutral-200 hover:bg-neutral-800"
                             >
                                 {noeSet.has(fileMenu.file.id) ? "✓ " : ""}
-                                {`Not this, for "${search.text}"`}
+                                {`Not this, for "${search.words}"`}
                             </button>
                         </>
                     )}
@@ -1833,18 +1768,3 @@ function FolderDeleteEffects({
     );
 }
 
-/** In a search's results: where the likely matches end and the guesses
- *  begin (at the top: no clear matches, all guesses). */
-function SureLine({ sure }: { sure: number }): JSX.Element {
-    return (
-        <div className="flex items-center gap-3 px-5 py-2 text-[11px] text-neutral-500">
-            <span className="h-px flex-1 bg-neutral-700" />
-            <span className="shrink-0">
-                {sure === 0
-                    ? "No clear matches · these are guesses, best first"
-                    : `${sure} likely match${sure === 1 ? "" : "es"} above · guesses below`}
-            </span>
-            <span className="h-px flex-1 bg-neutral-700" />
-        </div>
-    );
-}
