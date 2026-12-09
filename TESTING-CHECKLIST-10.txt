@@ -159,3 +159,40 @@ COMPARE: FILE VIEW HOLDS ALL SIDES
     folder, not the one you opened)
 [ ] With videos: the file you step to plays; Compare underneath stays
     silent until you close
+
+CUTS: FEEDS
+[ ] First launch of this version: a backup is made (pre-migration), the
+    library opens, recent filters still there
+[ ] Filter builder: no Saved feeds section, no Save / Save as feed;
+    Recent on the left; clicking one loads it; Done applies
+[ ] Sidebar filter button says "Filter on" (never a feed name)
+[ ] Applying, clearing, ⌘Z / ⇧⌘Z of the filter still work ("Applied a
+    filter" / "Cleared the filter" in the undo list)
+[ ] Merging two tags: a recent filter with the old tag now shows the new
+[ ] Deleting a tag or category: no feed warning in the confirm
+[ ] Pass lobby / Coverage / Sweep lane end: the filter shows, no name
+
+CUTS: SIMILAR
+[ ] File view ≈ button: one click = similar in the whole library; no
+    right-click menu
+[ ] From Compare / Pass / Sweep file views: same, lands in Browse
+[ ] Browse right-click a tile: one "Find similar" item
+[ ] With a collection + filter on: they step aside, ✕ brings both back
+
+CUTS: SEARCH PILLS
+[ ] Typing a tag's name in the search box: no tag suggestions, just words
+[ ] Space Space / Backspace do nothing special in the box
+[ ] No Model: the box is greyed with "Search needs the Model…"
+[ ] Tag Manager description help no longer mentions pills
+
+CUTS: REFINE MARKS
+[ ] Search, open a result, N: box "Not a result for …?"; N again: it
+    leaves the results; Esc cancels
+[ ] Y in a search result's file view does nothing
+[ ] Search row: '1 left out as "not this" · Show'; Show: it's back at the
+    end with a red "not this" badge; Hide: gone again
+[ ] With Show on, open it, N, N: mark comes off, badge gone, line gone
+[ ] Right-click a result: "Not this, for …" toggles (✓ when marked)
+[ ] Search the same words later (or restart): still left out, line shows
+[ ] Empty search box menu: just Recent (no tabs, no refined counts);
+    ✕ and Clear history work
