@@ -644,6 +644,18 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
                                     + or
                                 </button>
                             )}
+                            {i === shownRows.length - 1 && filter && (
+                                <button
+                                    onClick={() => {
+                                        setActiveRow(0);
+                                        applyFilter(null);
+                                    }}
+                                    title="Take off every tag, measurement and tag count (collections and words stay)"
+                                    className="rounded-full px-2 py-0.5 text-[11px] text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200"
+                                >
+                                    Clear
+                                </button>
+                            )}
                         </div>
                     ))}
                 </div>

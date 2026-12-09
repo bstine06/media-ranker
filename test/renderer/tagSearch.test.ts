@@ -43,3 +43,12 @@ describe("tag search", () => {
         expect(names("a dog running on the beach at sunset")).toEqual([]);
     });
 });
+
+describe("case", () => {
+    it("ignores case on both sides (collection names have capitals)", () => {
+        const cols = [{ name: "Forest Walks" }, { name: "Beach" }, { name: "beachside" }];
+        expect(searchTags("forest", cols).map((c) => c.name)).toEqual(["Forest Walks"]);
+        expect(searchTags("BEACH", cols).map((c) => c.name)).toEqual(["Beach", "beachside"]);
+        expect(searchTags("Walsk", cols).map((c) => c.name)).toEqual(["Forest Walks"]);
+    });
+});

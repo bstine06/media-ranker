@@ -22,6 +22,7 @@ import { TagIcon } from "./icons/TagIcon";
 import { Effect, FolderRef, RichText, TagRef } from "./InlineRefs";
 import { TagPill } from "./TagPill";
 import { byTagOrder } from "@renderer/lib/tagGroups";
+import { searchTags } from "@renderer/lib/tagSearch";
 
 type FocusTarget =
     | { kind: "tag"; item: DbTagWithCategory }
@@ -769,20 +770,10 @@ function TagLinksEditor({ tag }: { tag: DbTagWithCategory }) {
     const query = input.trim().toLowerCase();
     const candidates = useMemo(() => {
         if (!query) return [];
-        return allTags
-            .filter(
-                (t) =>
-                    t.id !== tag.id &&
-                    !implies.some((i) => i.id === t.id) &&
-                    t.name.includes(query),
-            )
-            .sort((a, b) => {
-                const aStart = a.name.startsWith(query);
-                const bStart = b.name.startsWith(query);
-                if (aStart !== bStart) return aStart ? -1 : 1;
-                return a.name.localeCompare(b.name);
-            })
-            .slice(0, 8);
+        return searchTags(
+            query,
+            allTags.filter((t) => t.id !== tag.id && !implies.some((i) => i.id === t.id)),
+        );
     }, [query, allTags, implies, tag.id]);
 
     useEffect(() => setHighlighted(0), [query]);

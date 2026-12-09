@@ -25,6 +25,7 @@ import { useEdgeResize } from "@renderer/hooks/useEdgeResize";
 import { usePendingChange } from "@renderer/contexts/PendingChangeContext";
 import { useLoudnessStatus } from "@renderer/lib/loudness";
 import { useMeasurers } from "@renderer/lib/measurers";
+import { searchTags } from "@renderer/lib/tagSearch";
 
 /** The sidebar's widest (px), dragging its right edge. */
 const SIDEBAR_MAX = 400;
@@ -1227,10 +1228,10 @@ export default function Sidebar({
     };
 
     const filingQ = filingQuery.trim();
-    const filingFolders = folders
-        .filter((n) => n.name.toLowerCase().includes(filingQ.toLowerCase()))
-        .sort((a, b) => a.name.localeCompare(b.name));
-    const filingOfferUnsorted = !filingQ || "unsorted".includes(filingQ.toLowerCase());
+    const filingFolders = filingQ
+        ? searchTags(filingQ, folders, folders.length)
+        : [...folders].sort((a, b) => a.name.localeCompare(b.name));
+    const filingOfferUnsorted = !filingQ || searchTags(filingQ, [{ name: "Unsorted" }]).length > 0;
     const filingOfferCreate =
         filingQ !== "" && !folders.some((n) => n.name.toLowerCase() === filingQ.toLowerCase());
     // Picking a different name (typing on after choosing "Create folder")
@@ -1333,7 +1334,7 @@ export default function Sidebar({
         folders.every((n) => checkedFolders.has(n.relativePath)) && (unsortedChecked || !unsortedShown);
 
     const visibleFolders = isSearching
-        ? byName.filter((n) => n.name.toLowerCase().includes(search.trim().toLowerCase()))
+        ? searchTags(search.trim(), byName, byName.length)
         : byName;
 
     // Searching for a name no folder has exactly (ignoring case): offer to

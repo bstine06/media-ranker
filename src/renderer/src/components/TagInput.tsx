@@ -2,6 +2,7 @@ import { useTags } from "@renderer/contexts/TagsContext";
 import { typedTagName } from "@renderer/lib/tagName";
 import { DbTag } from "@renderer/shared/types/types";
 import { useEffect, useMemo, useState } from "react";
+import { searchTags } from "@renderer/lib/tagSearch";
 
 // The "Add tag…" box with its suggestion dropdown, shared by the tag panels.
 // Picking a suggestion calls onPick; Enter with nothing highlighted calls
@@ -33,23 +34,10 @@ export function TagInput({
     const filtered = useMemo(() => {
         if (!input.trim()) return [];
 
-        const q = input.toLowerCase();
-
-        return allTags
-            .filter(
-                (t) =>
-                    t.name.toLowerCase().includes(q) &&
-                    !exclude.some((e) => e.id === t.id),
-            )
-            .sort((a, b) => {
-                const aStart = a.name.toLowerCase().startsWith(q);
-                const bStart = b.name.toLowerCase().startsWith(q);
-
-                if (aStart && !bStart) return -1;
-                if (!aStart && bStart) return 1;
-                return a.name.localeCompare(b.name);
-            })
-            .slice(0, 8);
+        return searchTags(
+            input.trim(),
+            allTags.filter((t) => !exclude.some((e) => e.id === t.id)),
+        );
     }, [input, allTags, exclude]);
 
     useEffect(() => setHighlightedIndex(0), [input]);

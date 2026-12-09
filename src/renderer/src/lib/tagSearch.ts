@@ -1,19 +1,20 @@
 /**
- * Tag search (the tag pointer's picker, Browse search's tag suggestions):
- * tags matching `q` (lower case), best first, at most `max`. Forgiving,
- * since only tags that exist can be picked:
+ * Name search, app-wide (tags everywhere, collections, measurers): items
+ * whose name matches `q`, case ignored, best first, at most `max`.
+ * Forgiving, since only things that exist can be picked:
  *   0  the name starts with it       1  a word in it starts with it
  *   2  it's somewhere in the name    3+ a typo or two away from the start
  *   of the name or a word (from 3 letters typed; 2 typos from 6)
  *   6  its letters appear in order (from 2 letters typed)
  * Ties: shorter names first, then alphabetical.
  */
-export function searchTags<T extends { name: string }>(q: string, tags: T[], max = 8): T[] {
+export function searchTags<T extends { name: string }>(query: string, tags: T[], max = 8): T[] {
+    const q = query.toLowerCase();
     if (!q) return [];
     const maxTypos = q.length >= 6 ? 2 : q.length >= 3 ? 1 : 0;
     const scored: { tag: T; score: number }[] = [];
     for (const tag of tags) {
-        const name = tag.name;
+        const name = tag.name.toLowerCase();
         const words = name.split(/[\s\-_]+/).filter(Boolean);
         let score = Infinity;
         if (name.startsWith(q)) score = 0;

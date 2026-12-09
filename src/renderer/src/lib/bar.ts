@@ -1,4 +1,5 @@
 import type { FilterNode } from "@renderer/shared/types/types";
+import { searchTags } from "./tagSearch";
 
 // The top bar's rules, kept apart so they can be tested: the filter as a
 // row of pieces (its top-level AND items), and what the words in the box
@@ -75,21 +76,20 @@ export interface Suggestion<K extends string = string> extends Candidate<K> {
 }
 
 /** What the box's last words suggest: for the longest run of last words
- *  that something's name holds, those names (starting with it first), then
- *  shorter runs. Each name once, at its longest match. */
+ *  that matches names (the app's forgiving search: typos, word starts),
+ *  those, best first, then shorter runs. Each name once, at its longest
+ *  match. */
 export function suggest<K extends string>(text: string, candidates: Candidate<K>[], limit = 8): Suggestion<K>[] {
     const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const out: Suggestion<K>[] = [];
     const seen = new Set<string>();
     for (let n = Math.min(words.length, 4); n >= 1 && out.length < limit; n--) {
         const tail = words.slice(-n).join(" ");
-        const hits = candidates
-            .filter((c) => !seen.has(c.kind + c.key) && c.name.toLowerCase().includes(tail))
-            .sort((a, b) => {
-                const as = a.name.toLowerCase().startsWith(tail) ? 0 : 1;
-                const bs = b.name.toLowerCase().startsWith(tail) ? 0 : 1;
-                return as - bs || a.name.length - b.name.length || a.name.localeCompare(b.name);
-            });
+        const hits = searchTags(
+            tail,
+            candidates.filter((c) => !seen.has(c.kind + c.key)),
+            limit,
+        );
         for (const c of hits) {
             if (out.length >= limit) break;
             seen.add(c.kind + c.key);
