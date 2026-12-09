@@ -17,6 +17,7 @@ import ConfirmDialog from "./ConfirmDialog";
 import { PendingState, usePendingChange } from "@renderer/contexts/PendingChangeContext";
 import { affectedItems, plural, removesCount } from "@renderer/lib/pending";
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import TagManagerSearch from "./TagManagerSearch";
 import { TagIcon } from "./icons/TagIcon";
 import { Effect, FolderRef, RichText, TagRef } from "./InlineRefs";
 import { TagPill } from "./TagPill";
@@ -1168,8 +1169,8 @@ export default function TagManagerView({
 
     const handleDone = () => setFocus(null);
 
-    // From the Coverage tab: open a tag in the editor, its category opened
-    // in the list so it shows there too.
+    // Open a tag in the editor (from the Coverage tab, or the search), its
+    // category opened in the list so it shows there too, scrolled to.
     const editTag = (tagId: number) => {
         const t = tagMap.get(tagId);
         if (!t) return;
@@ -1185,6 +1186,9 @@ export default function TagManagerView({
                 return next;
             });
         }
+        requestAnimationFrame(() =>
+            document.querySelector(`[data-tag-row="${tagId}"]`)?.scrollIntoView({ block: "nearest" }),
+        );
     };
 
     // From the Coverage tab: sweep for this tag (random off, or it'd be
@@ -1255,6 +1259,7 @@ export default function TagManagerView({
                     className="w-64 flex-shrink-0 border-r border-neutral-800 overflow-y-auto flex flex-col"
                     onClick={(e) => e.stopPropagation()}
                 >
+                    <TagManagerSearch onOpen={editTag} />
                     <div className="p-2 flex items-center justify-between">
                         <button
                             onClick={() => setFocus({ kind: "newCategory" })}
@@ -1352,6 +1357,7 @@ export default function TagManagerView({
                                             catTags.map((tag) => (
                                                 <button
                                                     key={tag.id}
+                                                    data-tag-row={tag.id}
                                                     draggable={!isQuickAdding}
                                                     onDragStart={(e) => {
                                                         setDraggedTag(tag);
@@ -1444,6 +1450,7 @@ export default function TagManagerView({
                                             }}
                                             {...tagDropProps(tag, uncategorized)}
                                             key={tag.id}
+                                            data-tag-row={tag.id}
                                             onClick={() => {
                                                 if (
                                                     focus &&
