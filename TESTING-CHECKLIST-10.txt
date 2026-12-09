@@ -297,3 +297,15 @@ TOP BAR: SIMILAR
 [ ] From Compare / Pass / Sweep file views: lands in Browse either way
 [ ] Changing the selection or filter meanwhile ends Similar
 [ ] Similar piece shows only in Browse's bar
+
+TOP BAR: ALL EXCEPT
+[ ] All collections, type "fore", Tab to Forest, Space ⇧Space: piece
+    reads "Collection: all except Forest"; every other row in the
+    sidebar has the accent line
+[ ] Again with Beach: "all except Forest, Beach"; 3+ reads "Forest +2
+    more", the list's × puts one back in
+[ ] × on the piece: all collections again
+[ ] Compare / Sweep / Pass leave Forest's files out
+[ ] ⇧ on a collection that's already out: nothing changes
+[ ] Fewer than half selected: the piece lists the selected ones as before
+[ ] Suggestion hint line mentions "collections: ⇧ all except"

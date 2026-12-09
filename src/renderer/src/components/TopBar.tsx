@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { FilterNode, View } from "@renderer/shared/types/types";
+import type { FilterNode, FolderNode, View } from "@renderer/shared/types/types";
 import { useTags } from "@renderer/contexts/TagsContext";
 import { UNSORTED, useFolders } from "@renderer/contexts/FolderContext";
 import { useSimilarRequest } from "@renderer/contexts/SimilarRequestContext";
@@ -92,14 +92,24 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
     useEffect(() => setAt(-1), [suggestionsKey]);
     const lastSpace = useRef(0);
 
+    const allPaths = useMemo(() => [UNSORTED, ...pathsOf(folders)], [folders]);
+    // Most selected: the piece names the ones left out instead.
+    const leftOutPaths = folderPrefixes === null ? [] : allPaths.filter((p) => !checkedFolders.has(p));
+    const allExcept = folderPrefixes !== null && folderPrefixes.length > 0 && leftOutPaths.length < folderPrefixes.length;
     const isSelected = (path: string) => folderPrefixes === null || checkedFolders.has(path);
     const pick = (s: Suggestion<Kind>, keys: { shift: boolean; alt: boolean }) => {
         setText(dropLastWords(text, s.words));
         setAt(-1);
         if (s.kind === "tag") applyFilter(addPiece(filter, tagPiece(Number(s.key), keys)));
         else if (s.kind === "collection") {
+            if (keys.shift) {
+                // ⇧: all except it (from all collections, or out of the
+                // selection as it is).
+                if (folderPrefixes === null) setAllChecked(allPaths.filter((p) => p !== s.key));
+                else if (checkedFolders.has(s.key)) toggleFolder(s.key, [s.key]);
+            }
             // From "all collections", the first one picked is the selection.
-            if (folderPrefixes === null) setAllChecked([s.key]);
+            else if (folderPrefixes === null) setAllChecked([s.key]);
             else if (!checkedFolders.has(s.key)) toggleFolder(s.key, [s.key]);
         } else setRange({ measurer: s.key, min: "", max: "" });
     };
@@ -299,7 +309,7 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
                                 </div>
                             ))}
                             <p className="mt-1 border-t border-neutral-800 px-3 pt-1 text-[11px] text-neutral-500">
-                                Tab picks one · Space Space adds it · tags: ⇧ without · ⌥ marked no · ⇧⌥ unanswered
+                                Tab picks one · Space Space adds it · tags: ⇧ without · ⌥ marked no · ⇧⌥ unanswered · collections: ⇧ all except
                             </p>
                         </div>
                     )}
@@ -384,6 +394,14 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
                             <Piece dim={lookShown} onRemove={selectAll}>
                                 <span className="text-amber-300/80">No collections selected</span>
                             </Piece>
+                        ) : allExcept ? (
+                            group(
+                                "Collection: all except",
+                                leftOutPaths.map(collectionName),
+                                selectAll,
+                                leftOutPaths.map((p) => () => toggleFolder(p, [p])),
+                                { dim: lookShown, title: lookShown ? "The selection (the look shows instead, here)" : undefined },
+                            )
                         ) : (
                             group(
                                 "Collection",
@@ -459,6 +477,11 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
             {builderOpen && <FilterBuilder onClose={() => setBuilderOpen(false)} />}
         </div>
     );
+}
+
+/** Every collection's path, subfolders included (as the selection keeps them). */
+function pathsOf(nodes: FolderNode[]): string[] {
+    return nodes.flatMap((n) => [n.relativePath, ...pathsOf(n.children)]);
 }
 
 /** One applied piece (or group of them): a click opens it, × takes it off. */
