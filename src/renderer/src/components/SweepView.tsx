@@ -7,7 +7,7 @@ import { usePin } from "@renderer/contexts/PinContext";
 import { KEYS, claimSpaceAndTab, isTyping } from "@renderer/lib/keys";
 import { CompareMark, HeartStamp, heartFile, stampSize } from "@renderer/lib/heart";
 import { turnedAspect } from "@renderer/lib/turn";
-import { measureAspect, useLaneFullscreen } from "./lane";
+import { measureAspect, useInspectKeys } from "./lane";
 import { MediaSpot } from "@renderer/media/MediaLayer";
 import { Liftable } from "@renderer/media/Liftable";
 import { INSPECT_MS, INSPECT_OUT_MS } from "@renderer/lib/inspect";
@@ -37,21 +37,19 @@ import { filterKey, pruneFilter } from "@renderer/lib/tagFilters";
 //          pointer's lane is the one the keys act on)
 //   G  open in file view    R  rotate left    K  pin in Compare
 //   X  hear every video on screen (mixed, no clipping) / just the pointer's
-//   F  full screen (Esc leaves it)
+//   F  focus (app-wide): no sidebar, and here no toolbar either
 //   H  hide the overlay: a plain slideshow. Any file at random (top ones as
 //      often as the rest), no skips counted, no hearts.
 
 export default function SweepView({
     active,
     setView,
-    immersive,
-    setImmersive,
+    focus,
 }: {
     active: boolean;
     setView: (view: View) => void;
-    /** Full screen: just Sweep, no sidebar (the app hides it). */
-    immersive: boolean;
-    setImmersive: (on: boolean) => void;
+    /** Focus (F, app-wide): the app hides the sidebar, Sweep its toolbar. */
+    focus: boolean;
 }): JSX.Element {
     const { rootPath, folderPrefixes } = useFolders();
     const { activeFilter, activeFilterKey } = useTags();
@@ -61,7 +59,7 @@ export default function SweepView({
     const [overlayHidden, setOverlayHidden] = useState(false);
     const plainRef = useRef(overlayHidden);
     plainRef.current = overlayHidden;
-    // (Sweep has no picker; the full screen hook asks.)
+    // (Sweep has no picker; the file view keys ask.)
     const pickingRef = useRef(false);
     // G: a file open in the file view over the sweep, as an inspection (as
     // over Compare and Pass): every lane stops at once, the sweep stays on
@@ -138,10 +136,8 @@ export default function SweepView({
         [pin, setView],
     );
 
-    // F: full screen (just the strip: no sidebar, no toolbar). It's the
-    // window's own full screen, so Esc reaches us: Esc leaves it. H: content
-    // only, no pointer, toolbar or hints. Esc also leaves the single file
-    // view.
+    // H: content only, no pointer, toolbar or hints. Esc leaves the single
+    // file view.
     const contentOnly = overlayHidden;
     const closeInspected = useCallback(() => setInspect((i) => (i && !i.closing ? { ...i, closing: true } : i)), []);
     const onInspectShown = useCallback(() => setInspect((i) => (i && !i.shown ? { ...i, shown: true } : i)), []);
@@ -151,10 +147,8 @@ export default function SweepView({
     // The strip's pieces on the media (the pointer) go above the flight
     // meanwhile, fading with the dim (see Liftable).
     const liftFade = inspect ? { opacity: dimmed ? 0 : 1, ms: fadeMs } : null;
-    const { fullscreen } = useLaneFullscreen({
+    useInspectKeys({
         active,
-        immersive,
-        setImmersive,
         pickingRef,
         inspected: !!inspect,
         closeInspected,
@@ -194,8 +188,8 @@ export default function SweepView({
                 className="relative flex flex-1 flex-col overflow-hidden"
                 style={{ opacity: dimmed ? 0.06 : 1, transition: `opacity ${fadeMs}ms ease-out` }}
             >
-                {/* No toolbar in full screen: just the strip. */}
-                {!contentOnly && !fullscreen && (
+                {/* No toolbar in Focus: just the strip. */}
+                {!contentOnly && !focus && (
                     <SweepToolbar speed={sweepSpeed} onSpeed={setSweepSpeed} />
                 )}
                 {rootPath && (
@@ -1419,7 +1413,7 @@ function StripLane({
         }
     }, [items]);
 
-    // The lane changed size (full screen, the window, lanes added or
+    // The lane changed size (Focus, the window, lanes added or
     // removed): tiles are as wide as the lane is tall, so they all scale.
     // Scale the row around the pointer's resting spot, so what was on
     // screen stays there (instead of stretching away from the row's far-off

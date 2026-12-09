@@ -45,7 +45,6 @@ declare global {
                 mode: "trash" | "unsort",
             ) => Promise<{ ok: true } | { error: string }>;
             /** The window's own full screen (Sweep's F). */
-            setFullscreen: (on: boolean) => Promise<void>;
             onFullscreenChange: (
                 callback: (isFullscreen: boolean) => void,
             ) => () => void;

@@ -27,7 +27,6 @@ import { CollectionChip } from "./ScopeSummary";
 import { useLibraryRank } from "@renderer/contexts/RankContext";
 import { usePin } from "@renderer/contexts/PinContext";
 import { tapeStop } from "@renderer/lib/tapeStop";
-import { useLaneFullscreen } from "./lane";
 import SingleFileView from "./SingleFileView";
 import { useSettings } from "@renderer/contexts/SettingsContext";
 import { useStatus } from "@renderer/contexts/StatusContext";
@@ -77,13 +76,9 @@ interface UndoEntry {
 export default function CompareView({
     active,
     setView,
-    immersive,
-    setImmersive,
 }: {
     active: boolean;
     setView: (view: View) => void;
-    immersive: boolean;
-    setImmersive: (on: boolean) => void;
 }): JSX.Element {
     const [pair, setPair] = useState<DbFile[] | null>(null);
     const [loading, setLoading] = useState(true);
@@ -105,7 +100,9 @@ export default function CompareView({
     }, [setIds, focus]);
     // A side open in the file view, as an inspection: its very player flies
     // from that side to the file view and back on closing (Compare stays
-    // underneath, dimmed).
+    // underneath, dimmed). Q / E there step through the other sides, left to
+    // right; `file` is the one on screen, and the lens follows it, so the
+    // player flies back to that side and Space picks it.
     const [inspect, setInspect] = useState<{
         file: DbFile;
         closing: boolean;
@@ -155,17 +152,6 @@ export default function CompareView({
     // G again, or Esc, closes the file view (back to its side, like ← Back).
     // An open tag picker keeps Esc for itself.
     const inspecting = !!inspect && !inspect.closing;
-    // F / Esc: full screen, as in Sweep and Pass.
-    const noPicking = useRef(false);
-    useLaneFullscreen({
-        active,
-        immersive,
-        setImmersive,
-        pickingRef: noPicking,
-        inspected: inspecting,
-        closeInspected: closeInspect,
-        ownKeys: true,
-    });
     useEffect(() => {
         if (!active || !inspecting) return;
         const onKey = (e: KeyboardEvent) => {
@@ -194,6 +180,21 @@ export default function CompareView({
         // twice) would find the other side paused and forget it was playing.
         inspectRef.current = { ...i, shown: true };
         setInspect((s) => (s && !s.shown ? { ...s, shown: true } : s));
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    // The file view's Q / E: the sides as they are now, left to right.
+    const inspectSiblings = useCallback(() => pairRef.current ?? [], []);
+    // Stepped to another side there: the lens goes to it too.
+    const onInspectStep = useCallback((file: DbFile) => {
+        const i = inspectRef.current;
+        if (!i || i.closing || i.file.id === file.id) return;
+        const at = (pairRef.current ?? []).findIndex((f) => f.id === file.id);
+        if (at < 0) return;
+        inspectRef.current = { ...i, file };
+        setInspect((s) => (s && !s.closing ? { ...s, file } : s));
+        lastInput.current = "keys";
+        focusRef.current = at;
+        setFocusAt(at);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
     // Landed back (or faded out): the file view goes.
@@ -1317,7 +1318,7 @@ export default function CompareView({
                 <span className="ml-auto truncate">
                     Q / E move · Space pick · S mark
                     · K pin · G file view · R rotate · X audio{pair?.[focus]?.live_ext ? " · L live" : ""} · H hide
-                    info · F full screen
+                    info · F focus
                 </span>
             </div>
         </div>
@@ -1327,6 +1328,8 @@ export default function CompareView({
                     <SingleFileView
                         onClose={closeInspect}
                         file={inspect.file}
+                        siblings={inspectSiblings}
+                        onFileChange={onInspectStep}
                         active={active}
                         setView={setView}
                         inspect={{

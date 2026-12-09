@@ -4,7 +4,7 @@ import { useFolders } from "@renderer/contexts/FolderContext";
 import { isRunning, usePass } from "@renderer/contexts/PassContext";
 import { useTagPointer } from "@renderer/contexts/TagPointerContext";
 import { usePin } from "@renderer/contexts/PinContext";
-import { useLaneFullscreen } from "./lane";
+import { useInspectKeys } from "./lane";
 import PassLobby from "./PassLobby";
 import PassRun from "./PassRun";
 import CullRun from "./CullRun";
@@ -21,14 +21,9 @@ import { INSPECT_MS, INSPECT_OUT_MS } from "@renderer/lib/inspect";
 export default function PassView({
     active,
     setView,
-    immersive,
-    setImmersive,
 }: {
     active: boolean;
     setView: (view: View) => void;
-    /** Full screen: just the lane, no sidebar (the app hides it). */
-    immersive: boolean;
-    setImmersive: (on: boolean) => void;
 }): JSX.Element {
     const { rootPath } = useFolders();
     const { lobby, run, runActive, enterPass, leaveRun, loaded } = usePass();
@@ -111,10 +106,8 @@ export default function PassView({
     // The run's pieces on the media go above the flight meanwhile, fading
     // with the dim (see Liftable).
     const liftFade = inspect ? { opacity: dimmed ? 0 : 1, ms: fadeMs } : null;
-    useLaneFullscreen({
+    useInspectKeys({
         active: active && ((!!run && runActive) || !!cull),
-        immersive,
-        setImmersive,
         pickingRef,
         inspected: !!inspect || !!peekFile,
         closeInspected: peekFile?.close ?? closeInspected,

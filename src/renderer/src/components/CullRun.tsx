@@ -32,7 +32,7 @@ import ConfirmDialog from "./ConfirmDialog";
 //
 //   E  next (the file left behind will be deleted, unless kept)
 //   Q  back       Space  keep / not      S  keep, and rank it in Compare
-//   G  file view  R  rotate  F  full screen  1–4  video
+//   G  file view  R  rotate  F  focus  1–4  video
 //
 // The end card: the counts and Review & delete, which opens the files
 // going (a click keeps one) and one Delete for all of them (one undo step).

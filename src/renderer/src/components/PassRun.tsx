@@ -60,7 +60,7 @@ import { plural } from "@renderer/lib/pending";
 //      and files added to the collection later don't get it
 //   Y  the same, giving the whole collection the tag (⇧Y: the upper tag)
 //   1 / 3  scrub   2  play / pause   hold 4  fast-forward (2–10×, a setting)
-//   R  rotate left   G  file view   K  pin in Compare   F  full screen
+//   R  rotate left   G  file view   K  pin in Compare   F  focus
 
 /** Space on the end card waits this long after it comes up. */
 const END_GUARD_MS = 500;

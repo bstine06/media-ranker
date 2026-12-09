@@ -7,6 +7,7 @@ import { SlotResolver, useScrollSlots } from "@renderer/hooks/useScrollSlots";
 import { TagPanel } from "./TagPanel";
 import { heartFile } from "@renderer/lib/heart";
 import { KEYS, isTyping } from "@renderer/lib/keys";
+import { folderOf } from "@renderer/lib/fileView";
 import { FolderIcon } from "./icons/FolderIcon";
 import ThumbnailImage from "@renderer/shared/components/ThumbnailImage";
 import { formatFileSize } from "@renderer/lib/media";
@@ -354,8 +355,8 @@ export default function ScrollView({
         f?.live_ext && front && active ? `${f.id}:${liveAgain}` : null;
 
     // R: rotate the file on screen left. K: pin it in Compare. S: heart it
-    // (a stamp on it). L: a Live Photo's clip again. (The rest of the keys:
-    // lib/keys.ts.)
+    // (a stamp on it). L: a Live Photo's clip again. C: to its folder (as
+    // clicking it). (The rest of the keys: lib/keys.ts.)
     useEffect(() => {
         if (!active || !currentFile || editing) return;
         const onKey = (e: KeyboardEvent) => {
@@ -373,11 +374,15 @@ export default function ScrollView({
             } else if (e.code === KEYS.live && currentFile.live_ext) {
                 e.preventDefault();
                 setLiveAgain((n) => n + 1);
+            } else if (e.code === KEYS.folder) {
+                if (document.querySelector("[data-modal]")) return;
+                e.preventDefault();
+                onFolderClick(folderOf(currentFile.path));
             }
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [active, onPin, currentFile, rotateLeft, editing, mediaScope]);
+    }, [active, onPin, currentFile, rotateLeft, editing, mediaScope, onFolderClick]);
 
     const handleDelete = async () => {
         if (!currentFile) return;

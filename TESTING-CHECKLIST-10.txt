@@ -123,3 +123,39 @@ FILE VIEW: MEASUREMENTS
 [ ] A file being measured while its view is open: its line appears
 [ ] Measure again: the line goes, then comes back
 [ ] Photos (no measurers for them): nothing extra
+
+FOCUS (F) AND FULL SCREEN
+[ ] F in Browse: the sidebar and the undo history go; F again: back
+[ ] F works in every view: Browse, Compare, Sweep, Pass lobby, a Pass
+    round, a cull, Tag Manager, Exports, Stats, Model, a file view
+[ ] F doesn't touch the window: windowed stays windowed, full screen
+    stays full screen
+[ ] Focus stays on when you change views (sidebar buttons can't be
+    clicked, so use G, C, Pin, etc.); only F turns it off
+[ ] Esc never turns Focus off (closes the file view / dialogs as before)
+[ ] F while typing in a search box or with the tag picker open: types,
+    no Focus
+[ ] Green button full screen, then F, then G → C to the folder: still
+    full screen, still in Focus
+[ ] ⌃⌘F (View → Toggle Full Screen) toggles the window's full screen
+[ ] In Focus, Manage… on a pending change: the docked list shows
+[ ] In Focus with nothing docked: no undo history panel; ⌘Z still works
+[ ] Sweep in Focus: no toolbar either (as F did before)
+[ ] Hint rows say "F focus" (Compare's bottom row)
+
+FILE VIEW: C TO THE FOLDER
+[ ] C in a file view (Browse, Compare, Pass, Sweep): Browse opens on the
+    file's collection, same as clicking it
+[ ] A file in no collection: Unsorted opens
+[ ] C while typing in the tag box: types a c
+
+COMPARE: FILE VIEW HOLDS ALL SIDES
+[ ] G on the left card, E: the next card's file; E again (3 files): the
+    third; E at the right end: nothing
+[ ] Q steps back the same way and stops at the left end
+[ ] Step to the right card, close (G or Esc): the player flies back to
+    the right card, the lens is on it, Space picks it
+[ ] The folder link and picture follow the file shown (C goes to its
+    folder, not the one you opened)
+[ ] With videos: the file you step to plays; Compare underneath stays
+    silent until you close

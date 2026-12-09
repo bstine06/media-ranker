@@ -20,7 +20,8 @@ import { HistoryDrawer, UndoToast } from "./components/History";
 import { PendingDock } from "./components/PendingDock";
 import SingleFileView from "./components/SingleFileView";
 import { usePendingChange } from "./contexts/PendingChangeContext";
-import { isTyping } from "./lib/keys";
+import { KEYS, isTyping } from "./lib/keys";
+import { useTagPointer } from "./contexts/TagPointerContext";
 import { MediaScope } from "./media/MediaLayer";
 import ExportsView from "./components/ExportsView";
 import StatsView from "./components/StatsView";
@@ -38,12 +39,21 @@ export default function App(): JSX.Element {
 
     const [welcomeMessage, setWelcomeMessage] = useState<string | null>(null);
     const [isFullscreen, setIsFullscreen] = useState(false);
-    // Sweep's full screen: just Sweep, no sidebar (the window goes full
-    // screen too). Ends with the window's full screen.
-    const [immersive, setImmersive] = useState(false);
+    // Focus (F, in every view): the sidebar and the undo history away, till
+    // F again. A docked pending change stays (it waits on an answer). The
+    // window's own full screen is separate: the green button's alone.
+    const [focus, setFocus] = useState(false);
+    const { pickingRef } = useTagPointer();
     useEffect(() => {
-        if (!isFullscreen) setImmersive(false);
-    }, [isFullscreen]);
+        const onKey = (e: KeyboardEvent) => {
+            if (e.code !== KEYS.focus || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+            if (isTyping() || pickingRef.current || document.querySelector("[data-modal]")) return;
+            e.preventDefault();
+            setFocus((f) => !f);
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [pickingRef]);
 
     const { setStatus, resetStatus } = useStatus();
     // Export on a file already exported that way: to the Exports view.
@@ -209,7 +219,7 @@ export default function App(): JSX.Element {
             )}
 
             <div className="flex flex-1 overflow-hidden">
-                {!immersive && (
+                {!focus && (
                     <Sidebar
                         view={view}
                         setView={setView}
@@ -245,8 +255,6 @@ export default function App(): JSX.Element {
                         <CompareView
                             active={shown === "compare"}
                             setView={setView}
-                            immersive={immersive}
-                            setImmersive={setImmersive}
                         />
                         </MediaScope>
                     </div>
@@ -261,8 +269,7 @@ export default function App(): JSX.Element {
                         <SweepView
                             active={shown === "sweep"}
                             setView={setView}
-                            immersive={immersive}
-                            setImmersive={setImmersive}
+                            focus={focus}
                         />
                         </MediaScope>
                     </div>
@@ -277,8 +284,6 @@ export default function App(): JSX.Element {
                         <PassView
                             active={shown === "pass"}
                             setView={setView}
-                            immersive={immersive}
-                            setImmersive={setImmersive}
                         />
                         </MediaScope>
                     </div>
@@ -342,21 +347,20 @@ export default function App(): JSX.Element {
                         </div>
                     )}
                 </main>
-                {!immersive &&
-                    (docked ? (
-                        <MediaScope name="dock">
-                        <PendingDock
-                            onOpenFolder={(path) => {
-                                setOpenFile(null);
-                                setActiveFolder(path);
-                                setShowUnsorted(false);
-                                setView("browse");
-                            }}
-                        />
-                        </MediaScope>
-                    ) : (
-                        <HistoryDrawer />
-                    ))}
+                {docked ? (
+                    <MediaScope name="dock">
+                    <PendingDock
+                        onOpenFolder={(path) => {
+                            setOpenFile(null);
+                            setActiveFolder(path);
+                            setShowUnsorted(false);
+                            setView("browse");
+                        }}
+                    />
+                    </MediaScope>
+                ) : (
+                    !focus && <HistoryDrawer />
+                )}
             </div>
             <CursorPointer />
             <HeartStamps />

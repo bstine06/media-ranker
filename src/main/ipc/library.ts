@@ -8,7 +8,7 @@ import { measurersLibraryChanged } from "../measurers";
 import { forgetUndoRoot, library, openLibraryDb, scanLibrary } from "./context";
 
 // Choosing and opening a library, app-level bits (settings, links,
-// Finder, full screen), and flushing held files on quit.
+// Finder), and flushing held files on quit.
 
 export function registerLibraryHandlers(): void {
     ipcMain.handle("select-root-folder", async () => {
@@ -114,11 +114,5 @@ export function registerLibraryHandlers(): void {
     });
     ipcMain.handle("settings:save", (_event, settings: Record<string, unknown>) => {
         saveSettings(settings);
-    });
-
-    // Sweep's full screen: the window's own, so Esc reaches the page
-    // (the browser's full screen always takes Esc for itself).
-    ipcMain.handle("set-fullscreen", (event, on: boolean) => {
-        BrowserWindow.fromWebContents(event.sender)?.setFullScreen(on);
     });
 }

@@ -7,7 +7,8 @@
 //               Tab next lane
 //   1 / 2 / 3   the focused video: back, play / pause, forward (also ← P →);
 //               hold 4: fast-forward (lib/fastForward)
-//   R rotate    F full screen    G file view    K pin in Compare
+//   R rotate    F focus (the sidebar away, every view)    G file view
+//   C the file view's folder    K pin in Compare
 //   X audio     H hide (the tag pointer; Compare's info; Sweep's overlay)
 //   S heart: "place this one properly" (lib/heart; a click in Sweep too)
 // Space, Tab / Shift+Tab, T, ` and H belong to the tag pointer everywhere it is
@@ -27,7 +28,11 @@ export const KEYS = {
     scrubForward: "Digit3",
     fastForward: "Digit4",
     rotate: "KeyR",
-    fullscreen: "KeyF",
+    /** Focus: the sidebar (and the undo history) away, in every view
+     *  (App). The window's own full screen is the green button's. */
+    focus: "KeyF",
+    /** The file view: to the file's folder (as clicking it). */
+    folder: "KeyC",
     lensLeft: "KeyQ",
     lensRight: "KeyE",
     /** A search result in the file view: "not this" / "more like this"

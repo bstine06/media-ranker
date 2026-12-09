@@ -51,7 +51,6 @@ const api = {
         return listen("process:message-sent", handler);
     },
 
-    setFullscreen: (on: boolean): Promise<void> => ipcRenderer.invoke("set-fullscreen", on),
     onFullscreenChange: (callback: (isFullscreen: boolean) => void) => {
         const listener = (_: any, isFullscreen: boolean) => callback(isFullscreen);
         return listen("fullscreen-status", listener);

@@ -12,6 +12,7 @@ import { SlotResolver } from "@renderer/hooks/useScrollSlots";
 import { useModelStatus } from "@renderer/hooks/useModelStatus";
 import { usePin } from "@renderer/contexts/PinContext";
 import { useSimilarRequest } from "@renderer/contexts/SimilarRequestContext";
+import { siblingOf } from "@renderer/lib/fileView";
 
 
 export default function SingleFileView({
@@ -20,6 +21,8 @@ export default function SingleFileView({
     active,
     setView,
     inspect,
+    siblings,
+    onFileChange,
 }: {
     onClose: () => void;
     file: DbFile;
@@ -27,6 +30,11 @@ export default function SingleFileView({
     setView: (view: View) => void;
     /** Opened as an inspection (grows from its spot; see ScrollView). */
     inspect?: InspectProps;
+    /** The files Q / E step through, in order (Compare: its sides, left to
+     *  right), read at each step. Unset: just this one. */
+    siblings?: () => DbFile[];
+    /** A step brought another file on screen. */
+    onFileChange?: (file: DbFile) => void;
 }): JSX.Element {
     const [folderProfileHash, setFolderProfileHash] = useState<string | null>(
         null,
@@ -60,9 +68,20 @@ export default function SingleFileView({
         };
     }, [file.id, file.path]);
 
-    //resolver to appease ScrollView
-    const resolver: SlotResolver = useCallback(async () => {
-        return null;
+    // Q / E: the file next to the one on screen in `siblings` (none at
+    // either end).
+    const shownId = useRef(file.id);
+    const siblingsRef = useRef(siblings);
+    siblingsRef.current = siblings;
+    const resolver: SlotResolver = useCallback(
+        async (dir) => siblingOf(siblingsRef.current?.() ?? [], shownId.current, dir),
+        [],
+    );
+    const onFileChangeRef = useRef(onFileChange);
+    onFileChangeRef.current = onFileChange;
+    const onShown = useCallback((f: DbFile) => {
+        shownId.current = f.id;
+        onFileChangeRef.current?.(f);
     }, []);
 
     // Folder profile image
@@ -97,6 +116,7 @@ export default function SingleFileView({
                 setView("browse");
             }}
             onFileClick={(file) => showInFolder(rootPath!, file.path)}
+            onFileChange={onShown}
             inspect={inspect}
             onSimilar={
                 canSimilar
