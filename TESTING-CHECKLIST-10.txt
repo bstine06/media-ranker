@@ -196,3 +196,104 @@ CUTS: REFINE MARKS
 [ ] Search the same words later (or restart): still left out, line shows
 [ ] Empty search box menu: just Recent (no tabs, no refined counts);
     ✕ and Clear history work
+
+(The top bar below replaces Browse's search row: the SEARCH PILLS and
+REFINE MARKS items about "the box" / "search row" now mean the bar. The
+SIMILAR items "no right-click menu" / "one Find similar item" are
+replaced by TOP BAR: SIMILAR.)
+
+FILTER: TAG STATES
+[ ] Advanced → a tag item has a has / marked no / unanswered picker
+[ ] marked no: files with a no of their own, from a pass, or from their
+    folder's no; a file tagged with it never shows
+[ ] unanswered: files with neither the tag nor a no
+[ ] WITHOUT + marked no: the tagged files and the unanswered ones
+[ ] Pass lobby / Coverage summaries show "marked no" / "unanswered"
+    before the tag
+
+TEXT ACROSS VIEWS
+[ ] Words in the bar narrow Compare's pairs, Sweep's files and Pass
+    rounds, not just Browse
+[ ] Only clear matches show (no divider line, no guesses below it)
+[ ] Words + a tag: only files matching both
+[ ] A file outside the selected collections can't come in through words
+    (the selection still applies)
+[ ] "N matches · M not read yet" after the box; M = files the Model
+    hasn't read
+[ ] Browse with words: best match first; videos open at their moment
+[ ] Typing: applies about half a second after stopping; Enter at once
+
+LOOKS
+[ ] Click a collection name: Browse shows it, the bar says "Looking at
+    Forest ×", the sidebar row is highlighted; the selection is unchanged
+[ ] × on "Looking at": back to the selection (not All files)
+[ ] Compare / Sweep / Pass while looking: they use the selection, not
+    the look
+[ ] All files row and Unsorted row are looks too
+[ ] C in a file view (any view): a look at that file's folder
+[ ] Tags and words still narrow a look
+[ ] Browse header: "Looking at …" while looking, else the selection
+    ("All files", one name, or "3 collections")
+[ ] Last Unsorted file filed away while looking at Unsorted: back to the
+    selection
+[ ] Folder metadata / folder tags panel only shows while looking at a
+    collection
+
+SIDEBAR
+[ ] No checkboxes; names line up
+[ ] ⌘-click a name: in or out of the selection; thin accent line on the
+    left edge of selected rows
+[ ] Everything selected: no lines; ⌘-click one = only that one selected
+[ ] ⌘-click Unsorted works the same
+[ ] "N selected · show only · reset" row still works; "clear" then
+    ⌘-click builds a selection
+[ ] Dropping files on a row still moves them
+[ ] No Tags filter button at the bottom any more
+[ ] ⌘Z undoes a ⌘-click selection change
+
+TOP BAR
+[ ] Shows in Browse, Compare, Sweep, Pass; not in Tag Manager, Stats,
+    Model, Exports; F (Focus) hides it
+[ ] Spans only the media area: sidebar on the left, undo / pending panel
+    on the right
+[ ] Typing "fore": suggestions list tags, collections, measurers by name
+    (Tag / Collection / Measurement on the left)
+[ ] Tab moves down the list (⇧Tab up); Tab never adds
+[ ] Space Space on a picked tag: added as a Tag piece; "fore" leaves the
+    box; other words stay
+[ ] ⇧ on the second Space: "WITHOUT forest"; ⌥: "marked no: forest";
+    ⇧⌥: "unanswered: forest"
+[ ] Adding the same tag in another state replaces the first
+[ ] Collection from "all collections": it becomes the only one selected;
+    another one then joins it
+[ ] Measurer: a range box opens, min focused, Tab to max; Space Space or
+    Enter adds it ("BPM 108–112"); empty range: nothing added
+[ ] Click away from the range box with a range typed: added
+[ ] Empty box focused: Recent searches menu; pick one runs it
+[ ] Esc: first unpicks the suggestion, then clears the words, then
+    leaves the box
+[ ] App keys (F, Q/E…) don't fire while typing in the box
+[ ] No Model: placeholder says words need the Model; tags / collections
+    / measurers still suggested
+[ ] Pieces row: Collection, Tag, Measurement groups; 3+ in a group reads
+    "Beach +3 more"; click lists them, × in the list removes one
+[ ] × on a group: all of that kind off (Collection: all collections)
+[ ] None selected: amber "No collections selected" piece, × = all
+[ ] Looking in Browse: the selection's Collection piece is dimmed
+[ ] Advanced opens the filter builder; an OR filter shows as one
+    "Advanced filter" piece (click opens builder, × clears)
+[ ] Broken filter (deleted tag): Advanced red, "Filter needs fixing"
+[ ] '2 left out as "not this" · Show' sits in the bar now; Show / Hide
+    work; the match count doesn't count the shown ones
+
+TOP BAR: SIMILAR
+[ ] Browse right-click a tile: "Find similar" and "Find similar, with
+    current filters"
+[ ] Find similar: look, selection, filter and words all step aside;
+    "Similar to file ×" piece in the bar; × brings every one back
+[ ] With current filters: nothing steps aside, only the order changes;
+    × ends it
+[ ] File view ≈ click: whole library; right-click: small menu with both
+[ ] From Compare / Pass / Sweep file views: lands in Browse either way
+[ ] Changing the selection or filter meanwhile ends Similar
+[ ] Similar piece shows only in Browse's bar
