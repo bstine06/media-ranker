@@ -381,3 +381,23 @@ RECENT FILTERS: WHEN THEY'RE KEPT
     it's in Recent
 [ ] Build one, switch library: it's in the old library's Recent
 [ ] Using a filter already in Recent moves it to the top, no repeat
+
+SIDEBAR: SELECTION LINE CUT
+[ ] No "All collections · clear" / "N selected · show only · reset" line
+    under Unsorted / Exports
+[ ] Making a new folder still opens it and scrolls the list to it
+
+TAG MANAGER SEARCH
+[ ] "Find a tag…" box at the top of Tag Manager's list
+[ ] Typing shows tags as pills (with category icons); typos and word
+    starts match like the tag pointer
+[ ] First suggestion highlighted from the start; Tab next, ⇧Tab back
+[ ] Space Space or Enter: the tag opens in the editor, its category
+    expands, the list scrolls to it; the box clears
+[ ] A tag in a collapsed category: opens and shows too
+[ ] Uncategorized tag: Uncategorized expands, scrolls to it
+[ ] A name no tag has: last row "Make tag "x""; taking it makes it
+    (uncategorized) and opens it
+[ ] Multi-word tag names: one Space types a space, two quick ones take
+[ ] Esc clears the box, Esc again leaves it
+[ ] Typing in the box doesn't fire app keys (F etc.)
