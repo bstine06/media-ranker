@@ -64,27 +64,6 @@ function useFileDropTarget(onDropFiles: (absPaths: string[]) => void) {
     };
 }
 
-/** A word-link in the selection row (select all, show only, clear). */
-function SelectionLink({
-    onClick,
-    title,
-    children,
-}: {
-    onClick: () => void;
-    title: string;
-    children: React.ReactNode;
-}): JSX.Element {
-    return (
-        <button
-            onClick={onClick}
-            title={title}
-            className="shrink-0 rounded px-0.5 text-neutral-400 underline-offset-2 transition-colors hover:text-neutral-100 hover:underline"
-        >
-            {children}
-        </button>
-    );
-}
-
 /** A row's left edge: a thin accent line while its collection is in the
  *  selection (not while everything is: that's no limit). */
 const selectionEdge = (on: boolean) => `border-l-2 pl-3 ${on ? "border-sky-400" : "border-transparent"}`;
@@ -1200,12 +1179,11 @@ export default function Sidebar({
     };
 
     // A folder just made in the app: open it in Browse and scroll the list
-    // to it, with nothing (a search, "show only") hiding it.
+    // to it, with no search hiding it.
     const [scrollTo, setScrollTo] = useState<string | null>(null);
     const listRef = useRef<HTMLDivElement>(null);
     const revealNewFolder = (path: string) => {
         setSearch("");
-        setShowOnly(null);
         openInBrowse(path);
         setScrollTo(path);
     };
@@ -1350,29 +1328,13 @@ export default function Sidebar({
     // Unsorted is selected like a collection; it counts while its row shows.
     const unsortedShown = unsortedCount > 0 || alwaysShowUnsorted;
     const unsortedChecked = checkedFolders.has(UNSORTED);
-    const selectedCount =
-        folders.filter((n) => checkedFolders.has(n.relativePath)).length +
-        (unsortedShown && unsortedChecked ? 1 : 0);
     // Everything selected = all collections (Unsorted too); none = no files.
     const allSelected =
         folders.every((n) => checkedFolders.has(n.relativePath)) && (unsortedChecked || !unsortedShown);
-    const selectAll = () => setAllChecked([UNSORTED, ...folders.map((n) => n.relativePath)]);
 
-    // "show only": the list cut down to the selected collections. Ones
-    // unselected meanwhile stay until "show all", so a slip is easy to undo.
-    const [showOnly, setShowOnly] = useState<Set<string> | null>(null);
-    // It's for a few: selecting all or none ends it.
-    useEffect(() => {
-        if (showOnly && (selectedCount === 0 || allSelected)) setShowOnly(null);
-    }, [showOnly, selectedCount, allSelected]);
-    useEffect(() => setShowOnly(null), [rootPath]);
-
-    // Searching looks through every collection, shown only or not.
     const visibleFolders = isSearching
         ? byName.filter((n) => n.name.toLowerCase().includes(search.trim().toLowerCase()))
-        : showOnly
-          ? byName.filter((n) => showOnly.has(n.relativePath) || checkedFolders.has(n.relativePath))
-          : byName;
+        : byName;
 
     // Searching for a name no folder has exactly (ignoring case): offer to
     // make it, at the end of the results.
@@ -1638,49 +1600,6 @@ export default function Sidebar({
 
                     {!isSearching && (
                         <ExportsItem active={view === "exports"} onSelect={() => setView("exports")} />
-                    )}
-
-                    {/* The selection (Sweep, Pass, Compare, Coverage use it).
-                        Nothing to select yet: no line. */}
-                    {(folders.length > 0 || unsortedShown) && (
-                    <div className="mt-1 flex items-center gap-1 border-y border-neutral-800 px-3 py-1 text-[11px] text-neutral-500">
-                        {allSelected ? (
-                            <>
-                                <span className="truncate">All collections</span>
-                                <span>·</span>
-                                <SelectionLink onClick={() => setAllChecked([])} title="Select nothing, then ⌘-click the collections wanted">
-                                    clear
-                                </SelectionLink>
-                            </>
-                        ) : selectedCount === 0 ? (
-                            <>
-                                <span className="truncate text-amber-300/80">None selected</span>
-                                <span>·</span>
-                                <SelectionLink onClick={selectAll} title="Select every collection">
-                                    select all
-                                </SelectionLink>
-                            </>
-                        ) : (
-                            <>
-                                <span className="truncate tabular-nums text-neutral-400">
-                                    {selectedCount.toLocaleString()} selected
-                                </span>
-                                <span>·</span>
-                                <SelectionLink
-                                    onClick={() =>
-                                        setShowOnly((cur) => (cur ? null : new Set(checkedFolders)))
-                                    }
-                                    title={showOnly ? "Show every collection" : "List only the selected collections"}
-                                >
-                                    {showOnly ? "show all" : "show only"}
-                                </SelectionLink>
-                                <span>·</span>
-                                <SelectionLink onClick={selectAll} title="Select every collection again">
-                                    reset
-                                </SelectionLink>
-                            </>
-                        )}
-                    </div>
                     )}
 
                     <div ref={listRef} className="overflow-y-auto flex-1 min-h-0">
