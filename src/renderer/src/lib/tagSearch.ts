@@ -7,8 +7,18 @@
  *   of the name or a word (from 3 letters typed; 2 typos from 6)
  *   6  its letters appear in order (from 2 letters typed)
  * Ties: shorter names first, then alphabetical.
+ *
+ * `weight`: how much each has been picked from this search lately
+ * (lib/pickWeights). A pick lifts an item PICK_LIFT places in the order
+ * above, across the kinds of match; a name exactly what's typed still
+ * comes first.
  */
-export function searchTags<T extends { name: string }>(query: string, tags: T[], max = 8): T[] {
+export function searchTags<T extends { name: string }>(
+    query: string,
+    tags: T[],
+    max = 8,
+    weight?: (item: T) => number,
+): T[] {
     const q = query.toLowerCase();
     if (!q) return [];
     const maxTypos = q.length >= 6 ? 2 : q.length >= 3 ? 1 : 0;
@@ -35,7 +45,10 @@ export function searchTags<T extends { name: string }>(query: string, tags: T[],
             }
             if (score === Infinity && q.length >= 2 && inOrder(q, name)) score = 6;
         }
-        if (score !== Infinity) scored.push({ tag, score });
+        if (score !== Infinity) {
+            const exact = name === q;
+            scored.push({ tag, score: exact ? -Infinity : score - PICK_LIFT * (weight?.(tag) ?? 0) });
+        }
     }
     return scored
         .sort(
@@ -47,6 +60,10 @@ export function searchTags<T extends { name: string }>(query: string, tags: T[],
         .slice(0, max)
         .map((s) => s.tag);
 }
+
+/** How far one fresh pick lifts an item: past this many kinds of match
+ *  (starts with → word starts → somewhere → typos → letters in order). */
+const PICK_LIFT = 3;
 
 /** Edits (insert, delete, change, swap two neighbours) to turn a into b. */
 function typos(a: string, b: string): number {

@@ -79,7 +79,12 @@ export interface Suggestion<K extends string = string> extends Candidate<K> {
  *  that matches names (the app's forgiving search: typos, word starts),
  *  those, best first, then shorter runs. Each name once, at its longest
  *  match. */
-export function suggest<K extends string>(text: string, candidates: Candidate<K>[], limit = 8): Suggestion<K>[] {
+export function suggest<K extends string>(
+    text: string,
+    candidates: Candidate<K>[],
+    limit = 8,
+    weight?: (c: Candidate<K>) => number,
+): Suggestion<K>[] {
     const words = text.trim().toLowerCase().split(/\s+/).filter(Boolean);
     const out: Suggestion<K>[] = [];
     const seen = new Set<string>();
@@ -89,6 +94,7 @@ export function suggest<K extends string>(text: string, candidates: Candidate<K>
             tail,
             candidates.filter((c) => !seen.has(c.kind + c.key)),
             limit,
+            weight,
         );
         for (const c of hits) {
             if (out.length >= limit) break;

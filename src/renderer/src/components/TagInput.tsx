@@ -3,6 +3,8 @@ import { typedTagName } from "@renderer/lib/tagName";
 import { DbTag } from "@renderer/shared/types/types";
 import { useEffect, useMemo, useState } from "react";
 import { searchTags } from "@renderer/lib/tagSearch";
+import { notePick, pickWeights } from "@renderer/lib/pickWeights";
+import { useFolders } from "@renderer/contexts/FolderContext";
 
 // The "Add tag…" box with its suggestion dropdown, shared by the tag panels.
 // Picking a suggestion calls onPick; Enter with nothing highlighted calls
@@ -27,6 +29,7 @@ export function TagInput({
     autoFocus?: boolean;
 }): JSX.Element {
     const { allTags } = useTags();
+    const { rootPath } = useFolders();
     const [input, setInput] = useState("");
     const [focused, setFocused] = useState(false);
     const [highlightedIndex, setHighlightedIndex] = useState(0);
@@ -34,15 +37,21 @@ export function TagInput({
     const filtered = useMemo(() => {
         if (!input.trim()) return [];
 
+        // What's picked in tag boxes more often comes higher (lib/pickWeights).
+        const w = pickWeights("tagging", rootPath);
         return searchTags(
             input.trim(),
             allTags.filter((t) => !exclude.some((e) => e.id === t.id)),
+            8,
+            (t) => w[`tag:${t.id}`] ?? 0,
         );
-    }, [input, allTags, exclude]);
+    }, [input, allTags, exclude, rootPath]);
 
     useEffect(() => setHighlightedIndex(0), [input]);
 
     const pick = async (name: string): Promise<void> => {
+        const tag = allTags.find((t) => t.name === name);
+        if (tag) notePick("tagging", rootPath, `tag:${tag.id}`);
         await onPick(name);
         setInput("");
     };

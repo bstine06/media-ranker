@@ -6,6 +6,7 @@ import { useTagPointer } from "@renderer/contexts/TagPointerContext";
 import { searchTags } from "@renderer/lib/tagSearch";
 import { typedTagName } from "@renderer/lib/tagName";
 import { noteRecentTag, onRecentTags, recentTagIds } from "@renderer/lib/recentTags";
+import { notePick, pickWeights } from "@renderer/lib/pickWeights";
 import type { DbTag, DbTagWithCategory } from "@renderer/shared/types/types";
 
 // The file view's tag box, there while the tag pointer is put away (H): the
@@ -50,7 +51,12 @@ export function FileTagBox({
                 .slice(0, RECENT_SHOWN)
                 .map((tag) => ({ kind: "tag", tag }));
         }
-        const out: Row[] = searchTags(searched, allTags).map((tag) => ({ kind: "tag", tag }));
+        // What's picked here more often comes higher (lib/pickWeights).
+        const w = pickWeights("tagging", rootPath);
+        const out: Row[] = searchTags(searched, allTags, 8, (t) => w[`tag:${t.id}`] ?? 0).map((tag) => ({
+            kind: "tag",
+            tag,
+        }));
         const name = searched.replace(/\s+/g, " ").toLowerCase();
         if (!allTags.some((t) => t.name === name)) out.push({ kind: "make", name });
         return out;
@@ -62,12 +68,16 @@ export function FileTagBox({
     const apply = async (row: Row | undefined) => {
         if (!row) return;
         if (row.kind === "tag" && has(row.tag.id)) return;
+        // Picked from a search (not the recent list): it counts for the order.
+        const fromSearch = !!searched;
         const name = row.kind === "tag" ? row.tag.name : row.name;
         setQuery("");
         setHighlight(0);
         const after = await onAdd(name);
         const tag = after?.find((t) => t.name === name);
-        if (tag) noteRecentTag(rootPath, tag.id);
+        if (!tag) return;
+        noteRecentTag(rootPath, tag.id);
+        if (fromSearch) notePick("tagging", rootPath, `tag:${tag.id}`);
     };
     const step = (by: 1 | -1) => setHighlight((i) => (rows.length ? (i + by + rows.length) % rows.length : 0));
 

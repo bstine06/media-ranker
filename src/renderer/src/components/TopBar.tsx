@@ -5,6 +5,7 @@ import { UNSORTED, useFolders } from "@renderer/contexts/FolderContext";
 import { useSimilarRequest } from "@renderer/contexts/SimilarRequestContext";
 import { useModelStatus } from "@renderer/hooks/useModelStatus";
 import { describeMeasure, useMeasurers } from "@renderer/lib/measurers";
+import { notePick, pickWeights } from "@renderer/lib/pickWeights";
 import {
     dropLastWords,
     filterRows,
@@ -93,6 +94,7 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
         toggleFolder,
         setAllChecked,
         selectAll,
+        rootPath,
         looking,
         activeFolder,
         showUnsorted,
@@ -180,7 +182,12 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
         // row: by value (rowKey), it's a new array each render.
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [allTags, folders, measurers, folderPrefixes, checkedFolders, rowKey]);
-    const suggestions = useMemo(() => (boxFocused ? suggest(text, candidates) : []), [text, candidates, boxFocused]);
+    // What's picked more often here comes higher (lib/pickWeights).
+    const suggestions = useMemo(() => {
+        if (!boxFocused) return [];
+        const w = pickWeights("filtering", rootPath);
+        return suggest(text, candidates, 8, (c) => w[`${c.kind}:${c.key}`] ?? 0);
+    }, [text, candidates, boxFocused, rootPath]);
     const suggestionsKey = suggestions.map((s) => s.kind + s.key).join("\n");
     // The first is picked from the start, so Space Space adds it.
     const [at, setAt] = useState(0);
@@ -188,6 +195,7 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
     const lastSpace = useRef(0);
 
     const pick = (s: Suggestion<Kind>, keys: { shift: boolean; alt: boolean }) => {
+        notePick("filtering", rootPath, `${s.kind}:${s.key}`);
         setText(dropLastWords(text, s.words));
         if (s.kind === "tag") putPiece(activeRow, tagPiece(Number(s.key), keys), null);
         else if (s.kind === "collection") {

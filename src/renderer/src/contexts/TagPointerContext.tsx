@@ -16,6 +16,7 @@ import { fullCoverage } from "@renderer/lib/fullCoverage";
 import { byTagOrder } from "@renderer/lib/tagGroups";
 import { searchTags } from "@renderer/lib/tagSearch";
 import { noteRecentTag } from "@renderer/lib/recentTags";
+import { notePick, pickWeights } from "@renderer/lib/pickWeights";
 import { useFolders } from "./FolderContext";
 
 // The tag pointer: one tag carried on the cursor wherever it's over media
@@ -515,7 +516,11 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
     }, [listMode, categoryList, related, tag]);
     // Results open above the pointer when it's in the lower half.
     const [resultsAbove, setResultsAbove] = useState(false);
-    const matches = useMemo(() => searchTags(query.trim(), everyTag), [query, everyTag]);
+    // What's picked from this search more often comes higher (lib/pickWeights).
+    const matches = useMemo(() => {
+        const w = pickWeights("tagging", rootRef.current);
+        return searchTags(query.trim(), everyTag, 8, (t) => w[`tag:${t.id}`] ?? 0);
+    }, [query, everyTag]);
     const makeName = useMemo(() => {
         const name = query.trim().replace(/\s+/g, " ").toLowerCase();
         return name && !everyTag.some((t) => t.name === name) ? name : null;
@@ -585,6 +590,7 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
     const makeAndPick = useCallback(
         async (name: string) => {
             const made = await window.api.createTag(name, null);
+            notePick("tagging", rootRef.current, `tag:${made.id}`);
             await refreshTags();
             closePicker({ ...made, category: null });
         },
@@ -595,8 +601,10 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
     const pickHighlighted = useCallback((at?: number) => {
         const { matches, highlight, makeName } = pickState.current;
         const row = at ?? highlight;
-        if (matches[row]) closePicker(matches[row]);
-        else if (makeName && row === matches.length) void makeAndPick(makeName);
+        if (matches[row]) {
+            notePick("tagging", rootRef.current, `tag:${matches[row].id}`);
+            closePicker(matches[row]);
+        } else if (makeName && row === matches.length) void makeAndPick(makeName);
     }, [closePicker, makeAndPick]);
     const stackState = useRef({ stack, cursor, listItems, listIndex });
     stackState.current = { stack, cursor, listItems, listIndex };

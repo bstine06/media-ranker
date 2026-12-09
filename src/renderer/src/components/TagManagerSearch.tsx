@@ -1,6 +1,8 @@
 import { useMemo, useRef, useState, useEffect } from "react";
 import { useTags } from "@renderer/contexts/TagsContext";
 import { searchTags } from "@renderer/lib/tagSearch";
+import { notePick, pickWeights } from "@renderer/lib/pickWeights";
+import { useFolders } from "@renderer/contexts/FolderContext";
 import { TagChip } from "./TagChip";
 
 // Tag Manager's search: finds a tag and opens it (the editor on the right,
@@ -16,6 +18,7 @@ type Row = { kind: "tag"; id: number } | { kind: "make"; name: string };
 
 export default function TagManagerSearch({ onOpen }: { onOpen: (tagId: number) => void }): JSX.Element {
     const { allTags, tagMap, refreshTags } = useTags();
+    const { rootPath } = useFolders();
     const [text, setText] = useState("");
     const [at, setAt] = useState(0);
     const [focused, setFocused] = useState(false);
@@ -25,10 +28,12 @@ export default function TagManagerSearch({ onOpen }: { onOpen: (tagId: number) =
     const q = text.trim().replace(/\s+/g, " ").toLowerCase();
     const rows = useMemo<Row[]>(() => {
         if (!q) return [];
-        const out: Row[] = searchTags(q, allTags).map((t) => ({ kind: "tag", id: t.id }));
+        // What's picked more often here comes higher (lib/pickWeights).
+        const w = pickWeights("managing", rootPath);
+        const out: Row[] = searchTags(q, allTags, 8, (t) => w[`tag:${t.id}`] ?? 0).map((t) => ({ kind: "tag", id: t.id }));
         if (!allTags.some((t) => t.name === q)) out.push({ kind: "make", name: q });
         return out;
-    }, [q, allTags]);
+    }, [q, allTags, rootPath]);
     useEffect(() => setAt(0), [q]);
 
     // A tag just made opens once it's in the list.
@@ -42,9 +47,12 @@ export default function TagManagerSearch({ onOpen }: { onOpen: (tagId: number) =
     const take = async (row: Row) => {
         setText("");
         inputRef.current?.blur();
-        if (row.kind === "tag") onOpen(row.id);
-        else {
+        if (row.kind === "tag") {
+            notePick("managing", rootPath, `tag:${row.id}`);
+            onOpen(row.id);
+        } else {
             const made = await window.api.createTag(row.name, null);
+            notePick("managing", rootPath, `tag:${made.id}`);
             await refreshTags();
             setOpening(made.id);
         }

@@ -23,6 +23,8 @@ import { Effect, FolderRef, RichText, TagRef } from "./InlineRefs";
 import { TagPill } from "./TagPill";
 import { byTagOrder } from "@renderer/lib/tagGroups";
 import { searchTags } from "@renderer/lib/tagSearch";
+import { notePick, pickWeights } from "@renderer/lib/pickWeights";
+import { useFolders } from "@renderer/contexts/FolderContext";
 
 type FocusTarget =
     | { kind: "tag"; item: DbTagWithCategory }
@@ -768,13 +770,18 @@ function TagLinksEditor({ tag }: { tag: DbTagWithCategory }) {
     }, [implications, tag.id, tagMap]);
 
     const query = input.trim().toLowerCase();
+    const { rootPath } = useFolders();
     const candidates = useMemo(() => {
         if (!query) return [];
+        // What's picked in Tag Manager more often comes higher (lib/pickWeights).
+        const w = pickWeights("managing", rootPath);
         return searchTags(
             query,
             allTags.filter((t) => t.id !== tag.id && !implies.some((i) => i.id === t.id)),
+            8,
+            (t) => w[`tag:${t.id}`] ?? 0,
         );
-    }, [query, allTags, implies, tag.id]);
+    }, [query, allTags, implies, tag.id, rootPath]);
 
     useEffect(() => setHighlighted(0), [query]);
 
@@ -787,6 +794,7 @@ function TagLinksEditor({ tag }: { tag: DbTagWithCategory }) {
         p.tagsRemovedFiles === 0;
 
     const link = async (target: DbTagWithCategory) => {
+        notePick("managing", rootPath, `tag:${target.id}`);
         setError(null);
         const preview = await window.api.previewTagImplication(tag.id, target.id, "add");
         if ("error" in preview) {
