@@ -659,17 +659,16 @@ async function fingerprints(f: DupFile): Promise<bigint[]> {
 // ── Search (a process kept open: embeddings and the text encoder stay
 // loaded between searches and marks) ──
 // In:  { type: "search", id, indexPath, model, text, textVec?,
-//        textModel, tokenizer, yes, no, candidates }
+//        textModel, tokenizer, no, candidates }
 // Out: { type: "searched", id, order, moments, sure, textVec?, error? }:
 //      read candidates best first (files marked "not this" left out), each
 //      video's best-matching moment; `sure`: how many at the top stand
 //      clearly apart from the rest (likely matches; the rest are guesses).
 //
-// The score: how well the words match (best frame), plus how much a file
-// looks like the "more like this" files, minus how much it looks like the
-// "not this" ones (each closest one, by its frame that best matched the
-// words). Each part is put on the same scale (z-scores over the files
-// searched) before they're added, as text and pictures match on very
+// The score: how well the words match (best frame), minus how much a file
+// looks like the "not this" files (the closest one, by its frame that best
+// matched the words). Both are put on the same scale (z-scores over the
+// files searched) before they're added, as text and pictures match on very
 // different scales.
 
 interface SearchMsg {
@@ -681,7 +680,6 @@ interface SearchMsg {
     textVec?: number[];
     textModel?: string;
     tokenizer?: string;
-    yes: number[];
     no: number[];
     candidates: number[];
 }
@@ -726,16 +724,14 @@ async function search(msg: SearchMsg): Promise<void> {
             }
             return at;
         };
-        const yesReps = msg.yes.filter((id) => ok.has(id)).map(bestFrame);
         const noReps = msg.no.filter((id) => ok.has(id)).map(bestFrame);
         const hidden = new Set(msg.no);
-        const rows: { id: number; t: number; y: number; n: number; at: number }[] = [];
+        const rows: { id: number; t: number; n: number; at: number }[] = [];
         for (const id of msg.candidates) {
             if (!ok.has(id) || hidden.has(id)) continue;
             const bag = ix.bagOf(id);
             let t = -Infinity;
             let at = 0;
-            let y = -Infinity;
             let n = -Infinity;
             bag.frames.forEach((f, k) => {
                 const d = dot(text, f);
@@ -743,10 +739,9 @@ async function search(msg: SearchMsg): Promise<void> {
                     t = d;
                     at = bag.times[k];
                 }
-                for (const r of yesReps) y = Math.max(y, dot(r, f));
                 for (const r of noReps) n = Math.max(n, dot(r, f));
             });
-            rows.push({ id, t, y, n, at });
+            rows.push({ id, t, n, at });
         }
         const z = (vals: number[]) => {
             const mean = vals.reduce((a, x) => a + x, 0) / (vals.length || 1);
@@ -754,12 +749,11 @@ async function search(msg: SearchMsg): Promise<void> {
             return vals.map((x) => (x - mean) / sd);
         };
         const zt = z(rows.map((r) => r.t));
-        const zy = yesReps.length ? z(rows.map((r) => r.y)) : null;
         const zn = noReps.length ? z(rows.map((r) => r.n)) : null;
         const scored = rows.map((r, i) => ({
             id: r.id,
             at: r.at,
-            s: zt[i] + (zy ? MARK_WEIGHT * zy[i] : 0) - (zn ? MARK_WEIGHT * zn[i] : 0),
+            s: zt[i] - (zn ? MARK_WEIGHT * zn[i] : 0),
         }));
         scored.sort((a, b) => b.s - a.s);
         // Likely matches: well clear of the bulk (median, MAD).

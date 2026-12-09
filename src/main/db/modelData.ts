@@ -1,7 +1,7 @@
 import { getDb } from "./connection";
 
 // What the model reads and keeps in the library: duplicates set
-// aside, search refinements and history, tag moments and answers.
+// aside, search "not this" marks and history, tag moments and answers.
 
 /** The Model's duplicates: every pair in these files is set aside. */
 export function ignoreDuplicates(fileIds: number[]): void {
@@ -19,48 +19,32 @@ export function getDuplicateIgnores(): string[] {
     );
 }
 
-// ── Search refinements ──
+// ── Search "not this" marks and history ──
 
 /** Search words as marks are kept by: lower case, spaces evened. */
 export const searchKey = (text: string): string => text.trim().replace(/\s+/g, " ").toLowerCase();
 
-/** A search's marks, newest first; files gone from the library left out. */
-export function getSearchMarks(text: string): { fileId: number; kind: "yes" | "no" }[] {
+/** Files marked "not this" for a search, newest first; files gone from the
+ *  library left out. */
+export function getSearchNoes(text: string): number[] {
     return (getDb()
         .prepare(
-            `SELECT m.file_id AS fileId, m.kind FROM search_marks m JOIN files f ON f.id = m.file_id
-             WHERE m.query = ? AND f.status = 'active' ORDER BY m.at DESC`,
+            `SELECT m.file_id AS fileId FROM search_marks m JOIN files f ON f.id = m.file_id
+             WHERE m.query = ? AND m.kind = 'no' AND f.status = 'active' ORDER BY m.at DESC`,
         )
-        .all(searchKey(text)) as { fileId: number; kind: "yes" | "no" }[]);
+        .all(searchKey(text)) as { fileId: number }[]).map((r) => r.fileId);
 }
 
-/** Marks a file for a search (null: takes the mark off). */
-export function setSearchMark(text: string, fileId: number, kind: "yes" | "no" | null): void {
+/** Marks a file "not this" for a search, or takes the mark off. */
+export function setSearchNo(text: string, fileId: number, on: boolean): void {
     const db = getDb();
-    if (kind) {
+    if (on) {
         db.prepare(
-            `INSERT INTO search_marks (query, file_id, kind, at) VALUES (?, ?, ?, ?)
+            `INSERT INTO search_marks (query, file_id, kind, at) VALUES (?, ?, 'no', ?)
              ON CONFLICT (query, file_id) DO UPDATE SET kind = excluded.kind, at = excluded.at`,
-        ).run(searchKey(text), fileId, kind, Date.now());
+        ).run(searchKey(text), fileId, Date.now());
     } else db.prepare(`DELETE FROM search_marks WHERE query = ? AND file_id = ?`).run(searchKey(text), fileId);
 }
-
-export function clearSearchMarks(text: string): void {
-    getDb().prepare(`DELETE FROM search_marks WHERE query = ?`).run(searchKey(text));
-}
-
-/** A search, with how many files it has marked "not this" / "more like this". */
-export interface SearchEntry {
-    text: string;
-    no: number;
-    yes: number;
-}
-
-const markCounts = `
-    (SELECT COUNT(*) FROM search_marks m JOIN files f ON f.id = m.file_id
-     WHERE m.query = q.query AND m.kind = 'no' AND f.status = 'active') AS no,
-    (SELECT COUNT(*) FROM search_marks m JOIN files f ON f.id = m.file_id
-     WHERE m.query = q.query AND m.kind = 'yes' AND f.status = 'active') AS yes`;
 
 /** Kept: the most recent searches; older ones go. */
 const HISTORY_KEEP = 50;
@@ -78,11 +62,11 @@ export function recordSearch(text: string): void {
     ).run(HISTORY_KEEP);
 }
 
-/** Recent searches, newest first. */
-export function getSearchHistory(limit = 20): SearchEntry[] {
-    return getDb()
-        .prepare(`SELECT q.text, ${markCounts} FROM search_history q ORDER BY q.at DESC LIMIT ?`)
-        .all(limit) as SearchEntry[];
+/** Recent searches' words, newest first. */
+export function getSearchHistory(limit = 20): string[] {
+    return (getDb()
+        .prepare(`SELECT text FROM search_history ORDER BY at DESC LIMIT ?`)
+        .all(limit) as { text: string }[]).map((r) => r.text);
 }
 
 export function removeSearchHistory(text: string): void {
@@ -91,23 +75,6 @@ export function removeSearchHistory(text: string): void {
 
 export function clearSearchHistory(): void {
     getDb().prepare(`DELETE FROM search_history`).run();
-}
-
-/** Every search with marks (on files still here), most recently marked first. */
-export function getRefinedSearches(): SearchEntry[] {
-    return (getDb()
-        .prepare(
-            `SELECT COALESCE(h.text, q.query) AS text, ${markCounts}
-             FROM (SELECT m.query, MAX(m.at) AS last FROM search_marks m
-                   JOIN files f ON f.id = m.file_id AND f.status = 'active' GROUP BY m.query) q
-             LEFT JOIN search_history h ON h.query = q.query
-             ORDER BY q.last DESC`,
-        )
-        .all() as SearchEntry[]);
-}
-
-export function clearAllSearchMarks(): void {
-    getDb().prepare(`DELETE FROM search_marks`).run();
 }
 
 /** A tag's moments on files that still have it, unchanged since. */

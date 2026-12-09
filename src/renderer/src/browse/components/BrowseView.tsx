@@ -33,7 +33,6 @@ import { KEYS, isTyping } from "@renderer/lib/keys";
 import ConfirmDialog from "@renderer/components/ConfirmDialog";
 import { usePin } from "@renderer/contexts/PinContext";
 import { useSimilarRequest } from "@renderer/contexts/SimilarRequestContext";
-import ThumbnailImage from "@renderer/shared/components/ThumbnailImage";
 import SearchHistory from "./SearchHistory";
 import { useModelStatus } from "@renderer/hooks/useModelStatus";
 
@@ -698,48 +697,39 @@ export default function BrowseView({
     } | null>(null);
     const [searching, setSearching] = useState(false);
     const clearSearch = () => setSearchText("");
-    // Refinements: "not this" / "more like this" marks on results, kept per
-    // search words (main/db.ts). A change searches again.
-    const [marksVersion, setMarksVersion] = useState(0);
-    const [marks, setMarks] = useState<{ fileId: number; kind: "yes" | "no" }[]>([]);
-    const [marksOpen, setMarksOpen] = useState(false);
-    const [markedFiles, setMarkedFiles] = useState<Map<number, DbFile>>(new Map());
+    // "Not this" marks on results, kept per search words (main: modelData).
+    // Marked files are left out; a line says how many, and Show puts them
+    // back in (at the end, marked) so a mark can come off. A change
+    // searches again.
+    const [noesVersion, setNoesVersion] = useState(0);
+    const [noes, setNoes] = useState<number[]>([]);
+    const noeSet = useMemo(() => new Set(noes), [noes]);
+    const [showLeftOut, setShowLeftOut] = useState(false);
     useEffect(() => {
         const text = searchText.trim();
         if (!text || !canSearch) {
-            setMarks([]);
+            setNoes([]);
             return;
         }
         let stale = false;
-        void window.api.modelSearchMarks(text).then((m) => {
-            if (stale) return;
-            setMarks(m);
-            void window.api.getFilesByIds(m.map((x) => x.fileId)).then((fs) => {
-                if (!stale) setMarkedFiles(new Map(fs.map((f) => [f.id, f])));
-            });
+        void window.api.modelSearchNoes(text).then((ids) => {
+            if (!stale) setNoes(ids);
         });
         return () => {
             stale = true;
         };
-    }, [searchText, canSearch, marksVersion]);
-    useEffect(() => setMarksOpen(false), [searchText]);
-    const markSearch = (file: DbFile, kind: "yes" | "no" | null) => {
+    }, [searchText, canSearch, noesVersion]);
+    useEffect(() => setShowLeftOut(false), [searchText]);
+    const setSearchNo = (file: DbFile, on: boolean) => {
         const text = searchText.trim();
         if (!text) return;
-        // "Not this" leaves at once; the new order follows.
-        if (kind === "no") setSearch((s) => (s ? { ...s, hidden: [...s.hidden, file.id] } : s));
-        void window.api.modelSearchMark(text, file.id, kind).then(() => {
-            setMarksVersion((v) => v + 1);
+        // At once here; the new order follows.
+        setNoes((n) => (on ? [file.id, ...n.filter((id) => id !== file.id)] : n.filter((id) => id !== file.id)));
+        void window.api.modelSearchNo(text, file.id, on).then(() => {
+            setNoesVersion((v) => v + 1);
             recordSearch(text);
         });
     };
-    const clearMarks = () => {
-        const text = searchText.trim();
-        if (!text) return;
-        setMarksOpen(false);
-        void window.api.modelSearchClear(text).then(() => setMarksVersion((v) => v + 1));
-    };
-    const searchMarkOf = (fileId: number) => marks.find((m) => m.fileId === fileId)?.kind ?? null;
     // Search history: a search counts once it's used (Enter, a result opened
     // or marked). The menu shows under the empty box while it has focus.
     const [historyOpen, setHistoryOpen] = useState(false);
@@ -782,7 +772,7 @@ export default function BrowseView({
             stale = true;
             clearTimeout(timer);
         };
-    }, [searchText, files, canSearch, marksVersion]);
+    }, [searchText, files, canSearch, noesVersion]);
 
     // ── Find similar: a file's lookalikes in the whole library, best first ──
     const [similar, setSimilar] = useState<{
@@ -879,13 +869,14 @@ export default function BrowseView({
         const plain = sortFiles(files, sortMode, sortDirection);
         if (!ranking || ranking.error) return plain;
         // Best match first; files it hasn't read yet after, in the usual order.
-        // A search leaves out the files marked "not this".
-        const hidden = new Set(!similar && search ? search.hidden : []);
+        // A search leaves out the files marked "not this" (shown: at the end).
+        const leaveOut = !similar && search && !showLeftOut;
         const at = new Map(ranking.order.map((id, i) => [id, i]));
         return plain
-            .filter((f) => !hidden.has(f.id))
+            .filter((f) => !(leaveOut && noeSet.has(f.id)))
             .sort((a, b) => (at.get(a.id) ?? Infinity) - (at.get(b.id) ?? Infinity));
-    }, [files, sortMode, sortDirection, ranking, similar, search]);
+    }, [files, sortMode, sortDirection, ranking, similar, search, showLeftOut, noeSet]);
+    const leftOut = !similar && search && !search.error ? files.filter((f) => noeSet.has(f.id)).length : 0;
     // A search: where the likely matches end (a line there); null: no line.
     const sureEnd =
         !similar && search && !search.error && sortedFiles.length > 0 && search.sure < sortedFiles.length
@@ -1194,7 +1185,7 @@ export default function BrowseView({
                 onPin={pinAndCompare}
                 searchRefine={
                     !similar && search && !search.error
-                        ? { words: search.text, markOf: searchMarkOf, mark: markSearch }
+                        ? { words: search.text, isNo: (id: number) => noeSet.has(id), setNo: setSearchNo }
                         : undefined
                 }
                 progress={{
@@ -1479,73 +1470,27 @@ export default function BrowseView({
                     <span className="shrink-0 text-[11px] text-neutral-600">{unread} not read yet (at the end)</span>
                 ) : null;
             })()}
-            {!similar && marks.length > 0 && (
-                <div className="relative shrink-0">
+            {leftOut > 0 && (
+                <span className="shrink-0 text-[11px] text-neutral-500">
+                    {leftOut} left out as "not this" ·{" "}
                     <button
-                        onClick={() => setMarksOpen((v) => !v)}
-                        title="What's been marked for these words"
-                        className={`rounded px-1.5 py-0.5 text-[11px] ${
-                            marksOpen ? "bg-neutral-700 text-neutral-100" : "text-sky-300 hover:bg-neutral-800"
-                        }`}
+                        onClick={() => setShowLeftOut((v) => !v)}
+                        title={showLeftOut ? "Leave them out again" : "Put them back in, at the end, marked (N takes a mark off)"}
+                        className="text-neutral-300 hover:text-neutral-100"
                     >
-                        Refined
-                        <span className="text-neutral-400">
-                            {(() => {
-                                const no = marks.filter((m) => m.kind === "no").length;
-                                const yes = marks.length - no;
-                                return [no && ` · ${no} not this`, yes && ` · ${yes} more like this`]
-                                    .filter(Boolean)
-                                    .join("");
-                            })()}
-                        </span>
+                        {showLeftOut ? "Hide" : "Show"}
                     </button>
-                    {marksOpen && (
-                        <div className="absolute right-0 top-full z-40 mt-1 w-72 rounded-md border border-neutral-700 bg-neutral-900 p-2 text-xs shadow-xl">
-                            <div className="mb-1.5 flex items-center justify-between">
-                                <span className="text-neutral-400">Marked for "{searchText.trim()}"</span>
-                                <button onClick={clearMarks} className="text-neutral-400 hover:text-neutral-100">
-                                    Clear all
-                                </button>
-                            </div>
-                            <div className="max-h-72 space-y-1 overflow-y-auto">
-                                {marks.map((m) => {
-                                    const f = markedFiles.get(m.fileId);
-                                    return (
-                                        <div key={m.fileId} className="flex items-center gap-2">
-                                            <div className="h-9 w-9 shrink-0 overflow-hidden rounded bg-neutral-800">
-                                                {f && <ThumbnailImage contentHash={f.content_hash} className="h-full w-full" />}
-                                            </div>
-                                            <span className="min-w-0 flex-1 truncate text-neutral-300" title={f?.path}>
-                                                {f?.filename ?? "…"}
-                                            </span>
-                                            <span className={m.kind === "no" ? "text-red-300" : "text-emerald-300"}>
-                                                {m.kind === "no" ? "not this" : "more like this"}
-                                            </span>
-                                            <button
-                                                onClick={() => f && markSearch(f, null)}
-                                                title="Take this mark off"
-                                                className="px-1 text-neutral-500 hover:text-neutral-100"
-                                            >
-                                                ✕
-                                            </button>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    )}
-                </div>
+                </span>
             )}
             {historyOpen && !similar && !searchText && canSearch && (
                 <SearchHistory
-                    version={searchHistoryVersion + marksVersion}
+                    version={searchHistoryVersion}
                     onPick={(text) => {
                         setHistoryOpen(false);
                         setSearchText(text);
                         recordSearch(text);
                     }}
                     onClose={() => setHistoryOpen(false)}
-                    onChanged={() => setMarksVersion((v) => v + 1)}
                 />
             )}
             {(searchText || similar) && (
@@ -1673,12 +1618,12 @@ export default function BrowseView({
                                             </svg>
                                         </div>
                                     )}
-                                    {!similar && search && searchMarkOf(file.id) === "yes" && (
+                                    {!similar && search && noeSet.has(file.id) && (
                                         <div
-                                            className="pointer-events-none absolute bottom-1.5 left-1.5 rounded-full bg-emerald-600/90 px-1.5 text-[10px] text-white"
-                                            title="Marked: more like this"
+                                            className="pointer-events-none absolute bottom-1.5 left-1.5 rounded-full bg-red-900/90 px-1.5 text-[10px] text-red-100"
+                                            title={`Marked "not this" for "${search.text}"`}
                                         >
-                                            +
+                                            not this
                                         </div>
                                     )}
                                 </div>
@@ -1790,23 +1735,17 @@ export default function BrowseView({
                     {!similar && search && !search.error && (
                         <>
                             <div className="my-1 border-t border-neutral-800" />
-                            {(["no", "yes"] as const).map((kind) => {
-                                const on = searchMarkOf(fileMenu.file.id) === kind;
-                                return (
-                                    <button
-                                        key={kind}
-                                        onClick={() => {
-                                            const f = fileMenu.file;
-                                            setFileMenu(null);
-                                            markSearch(f, on ? null : kind);
-                                        }}
-                                        className="px-3 py-1.5 text-left text-neutral-200 hover:bg-neutral-800"
-                                    >
-                                        {on ? "✓ " : ""}
-                                        {kind === "no" ? `Not this, for "${search.text}"` : "More like this"}
-                                    </button>
-                                );
-                            })}
+                            <button
+                                onClick={() => {
+                                    const f = fileMenu.file;
+                                    setFileMenu(null);
+                                    setSearchNo(f, !noeSet.has(f.id));
+                                }}
+                                className="px-3 py-1.5 text-left text-neutral-200 hover:bg-neutral-800"
+                            >
+                                {noeSet.has(fileMenu.file.id) ? "✓ " : ""}
+                                {`Not this, for "${search.text}"`}
+                            </button>
                         </>
                     )}
                 </div>

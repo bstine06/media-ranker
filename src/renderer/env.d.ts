@@ -432,15 +432,13 @@ declare global {
                 /** Files marked "not this": left out. */
                 hidden: number[];
             }>;
-            modelSearchMarks: (text: string) => Promise<{ fileId: number; kind: "yes" | "no" }[]>;
-            modelSearchMark: (text: string, fileId: number, kind: "yes" | "no" | null) => Promise<void>;
-            modelSearchClear: (text: string) => Promise<void>;
+            /** Files marked "not this" for the words. */
+            modelSearchNoes: (text: string) => Promise<number[]>;
+            modelSearchNo: (text: string, fileId: number, on: boolean) => Promise<void>;
             modelSearchRecord: (text: string) => Promise<void>;
-            modelSearchHistory: () => Promise<{ text: string; no: number; yes: number }[]>;
+            modelSearchHistory: () => Promise<string[]>;
             modelSearchHistoryRemove: (text: string) => Promise<void>;
             modelSearchHistoryClear: () => Promise<void>;
-            modelSearchRefined: () => Promise<{ text: string; no: number; yes: number }[]>;
-            modelSearchClearAll: () => Promise<void>;
             modelSimilar: (
                 fileId: number,
                 candidates: number[] | null,

@@ -252,7 +252,11 @@ export function initDb(rootPath: string): Database.Database {
         // Version 5: saved feeds are gone. A recent entry that was a feed
         // keeps its filter as a plain one; then the feeds table goes, and
         // the recent filters lose their link to it.
-        if (version < 5) dropFeeds(db);
+        // "More like this" search marks go too ("not this" stays).
+        if (version < 5) {
+            dropFeeds(db);
+            db.exec(`DELETE FROM search_marks WHERE kind = 'yes'`);
+        }
         dropTagsCoveredByInheritance();
         if (version < SCHEMA_VERSION) db.pragma(`user_version = ${SCHEMA_VERSION}`);
     }
@@ -262,7 +266,8 @@ export function initDb(rootPath: string): Database.Database {
 
 // Data migrations done so far (PRAGMA user_version). 1: inherited folder
 // tags. 2: merged case-duplicate tags. 3: Sweep's tag seconds cleared.
-// 4: unused columns dropped (DROPPED_COLUMNS). 5: saved feeds dropped.
+// 4: unused columns dropped (DROPPED_COLUMNS). 5: saved feeds and "more
+// like this" search marks dropped.
 const SCHEMA_VERSION = 5;
 
 /** Columns version 4 drops (older libraries have them). */
@@ -667,9 +672,10 @@ function runMigrations(db: Database.Database): void {
         )
     `);
 
-    // Migration 14: search refinements ("not this" / "more like this"), per
-    // search words (lower case, spaces evened). Not undo-tracked: the
-    // search's Refined list is where they're taken back.
+    // Migration 14: search "not this" marks, per search words (lower case,
+    // spaces evened). Not undo-tracked: the search's "left out" line is
+    // where they're taken back. (kind 'yes', "more like this", is no longer
+    // made; version 5 dropped those.)
     db.exec(`
         CREATE TABLE IF NOT EXISTS search_marks (
             query   TEXT    NOT NULL,

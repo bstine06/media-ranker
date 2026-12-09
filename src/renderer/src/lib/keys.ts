@@ -35,10 +35,9 @@ export const KEYS = {
     folder: "KeyC",
     lensLeft: "KeyQ",
     lensRight: "KeyE",
-    /** A search result in the file view: "not this" / "more like this"
-     *  (pressed twice: once asks, again does it). */
+    /** A search result in the file view: "not this" (pressed twice: once
+     *  asks, again does it). */
     searchNo: "KeyN",
-    searchYes: "KeyY",
     /** Queue the file for Compare (the code still says heart). */
     heart: "KeyS",
     /** A Live Photo's clip, played again (file view, Compare). */

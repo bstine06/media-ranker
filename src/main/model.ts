@@ -23,19 +23,16 @@ import { setPriority } from "os";
 import path from "path";
 import { Readable } from "stream";
 import {
-    clearAllSearchMarks,
     clearSearchHistory,
-    clearSearchMarks,
-    getRefinedSearches,
     getSearchHistory,
     recordSearch,
     removeSearchHistory,
     getDb,
     getDuplicateIgnores,
-    getSearchMarks,
+    getSearchNoes,
     getTagAnswers,
     getTagMoments,
-    setSearchMark,
+    setSearchNo,
     tagDescription,
 } from "./db";
 import type { TagSkill } from "./modelLearner";
@@ -912,9 +909,7 @@ function searchFiles(text: string, candidates: number[]): Promise<SearchRanking>
     const none = { order: candidates, moments: {}, sure: 0, hidden: [] as number[] };
     if (!installed || !root || !index) return Promise.resolve({ ...none, error: "The model isn't ready" });
     if (!words) return Promise.resolve(none);
-    const marks = getSearchMarks(words);
-    const yes = marks.filter((m) => m.kind === "yes").map((m) => m.fileId);
-    const no = marks.filter((m) => m.kind === "no").map((m) => m.fileId);
+    const no = getSearchNoes(words);
     const id = ++searchSeq;
     const p = searchProcess();
     return new Promise((resolve) => {
@@ -931,7 +926,6 @@ function searchFiles(text: string, candidates: number[]): Promise<SearchRanking>
             textVec: textVecFor(words),
             textModel: path.join(modelDir(), "text_model.onnx"),
             tokenizer: path.join(modelDir(), "tokenizer.json"),
-            yes,
             no,
             candidates,
         });
@@ -1156,17 +1150,14 @@ export function initModel(): void {
     ipcMain.handle("model:status", () => getModelStatus());
     ipcMain.handle("model:learn", (_e, force?: boolean) => learnTags(!!force));
     ipcMain.handle("model:search", (_e, text: string, candidates: number[]) => searchFiles(text, candidates));
-    ipcMain.handle("model:search-marks", (_e, text: string) => getSearchMarks(text));
-    ipcMain.handle("model:search-mark", (_e, text: string, fileId: number, kind: "yes" | "no" | null) =>
-        setSearchMark(text, fileId, kind),
+    ipcMain.handle("model:search-noes", (_e, text: string) => getSearchNoes(text));
+    ipcMain.handle("model:search-no", (_e, text: string, fileId: number, on: boolean) =>
+        setSearchNo(text, fileId, on),
     );
-    ipcMain.handle("model:search-clear", (_e, text: string) => clearSearchMarks(text));
     ipcMain.handle("model:search-record", (_e, text: string) => recordSearch(text));
     ipcMain.handle("model:search-history", () => getSearchHistory());
     ipcMain.handle("model:search-history-remove", (_e, text: string) => removeSearchHistory(text));
     ipcMain.handle("model:search-history-clear", () => clearSearchHistory());
-    ipcMain.handle("model:search-refined", () => getRefinedSearches());
-    ipcMain.handle("model:search-clear-all", () => clearAllSearchMarks());
     ipcMain.handle("model:similar", (_e, fileId: number, candidates: number[] | null) =>
         similarFiles(fileId, candidates),
     );

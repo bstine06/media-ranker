@@ -166,6 +166,17 @@ describe("migrations", () => {
         expect(rows.map((r) => r.tree)).toEqual([saved, plain]);
     });
 
+    it("v5: \"more like this\" search marks go, \"not this\" stays", () => {
+        const dir = newLibrary();
+        const [a, b] = [addFile("a.jpg"), addFile("b.jpg")];
+        const ins = getDb().prepare(`INSERT INTO search_marks (query, file_id, kind, at) VALUES ('cat', ?, ?, 1)`);
+        ins.run(a.id, "no");
+        ins.run(b.id, "yes");
+        reopenAs(dir, 4);
+        const rows = getDb().prepare(`SELECT file_id, kind FROM search_marks`).all();
+        expect(rows).toEqual([{ file_id: a.id, kind: "no" }]);
+    });
+
     it("v5 on a library that never had feeds is fine", () => {
         const dir = newLibrary();
         reopenAs(dir, 4);

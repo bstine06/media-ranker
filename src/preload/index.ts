@@ -583,19 +583,13 @@ const api = {
     },
     modelSearch: (text: string, candidates: number[]): Promise<SearchRanking> =>
         ipcRenderer.invoke("model:search", text, candidates),
-    modelSearchMarks: (text: string): Promise<{ fileId: number; kind: "yes" | "no" }[]> =>
-        ipcRenderer.invoke("model:search-marks", text),
-    modelSearchMark: (text: string, fileId: number, kind: "yes" | "no" | null): Promise<void> =>
-        ipcRenderer.invoke("model:search-mark", text, fileId, kind),
-    modelSearchClear: (text: string): Promise<void> => ipcRenderer.invoke("model:search-clear", text),
+    modelSearchNoes: (text: string): Promise<number[]> => ipcRenderer.invoke("model:search-noes", text),
+    modelSearchNo: (text: string, fileId: number, on: boolean): Promise<void> =>
+        ipcRenderer.invoke("model:search-no", text, fileId, on),
     modelSearchRecord: (text: string): Promise<void> => ipcRenderer.invoke("model:search-record", text),
-    modelSearchHistory: (): Promise<{ text: string; no: number; yes: number }[]> =>
-        ipcRenderer.invoke("model:search-history"),
+    modelSearchHistory: (): Promise<string[]> => ipcRenderer.invoke("model:search-history"),
     modelSearchHistoryRemove: (text: string): Promise<void> => ipcRenderer.invoke("model:search-history-remove", text),
     modelSearchHistoryClear: (): Promise<void> => ipcRenderer.invoke("model:search-history-clear"),
-    modelSearchRefined: (): Promise<{ text: string; no: number; yes: number }[]> =>
-        ipcRenderer.invoke("model:search-refined"),
-    modelSearchClearAll: (): Promise<void> => ipcRenderer.invoke("model:search-clear-all"),
     modelLearn: (force?: boolean): Promise<SkillsState> => ipcRenderer.invoke("model:learn", force),
     onModelSkills: (callback: (s: SkillsState) => void) => {
         const handler = (_: unknown, s: SkillsState) => callback(s);
