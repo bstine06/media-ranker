@@ -18,7 +18,8 @@ import { RichText } from "../InlineRefs";
 // facts worked out from each collection's files, as columns to add. Click
 // a cell to edit it (Enter commits; one undo step each); click a header to
 // sort (empty values always last). Hiding a column only hides it here;
-// drag a header's right edge to resize it (widths kept on this computer).
+// drag a header's right edge to resize it, double-click the edge for its
+// first width (widths and the sort are kept on this computer).
 
 const NAME_W = 224;
 const widthOf = (f: CollectionField) => (f.multi ? 150 : f.type === "date" ? 120 : f.type === "link" ? 176 : 208);
@@ -55,7 +56,7 @@ export default function CollectionsTable({ active, setView }: { active: boolean;
     const factAction = useFactAction(setView);
     const [hidden, setHidden] = useStored<number[]>("collections.hiddenFields", []);
     const [factCols, setFactCols] = useStored<string[]>("collections.factColumns", ["files", "size"]);
-    const [sort, setSort] = useState<SortKey>(null);
+    const [sort, setSort] = useStored<SortKey>("collections.sort", null);
     const [pop, setPop] = useState<Popover | null>(null);
     const [drag, setDrag] = useState<{ id: number; over: number | null } | null>(null);
     const [widths, setWidths] = useStored<Record<string, number>>("collections.widths", {});
@@ -89,7 +90,14 @@ export default function CollectionsTable({ active, setView }: { active: boolean;
         <span
             onMouseDown={(e) => startResize(e, key, start, min)}
             onClick={(e) => e.stopPropagation()}
-            title="Drag to resize"
+            onDoubleClick={(e) => {
+                e.stopPropagation();
+                if (key in widths) {
+                    const { [key]: _, ...rest } = widths;
+                    setWidths(rest);
+                }
+            }}
+            title="Drag to resize, double-click for the first width"
             className={`absolute right-0 top-0 z-10 h-full w-1.5 cursor-col-resize hover:bg-neutral-600 ${
                 resizing?.key === key ? "bg-neutral-500" : ""
             }`}

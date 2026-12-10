@@ -29,14 +29,12 @@ export function ValueText({
     field,
     value,
     sites,
-    iconOnly,
 }: {
     field: Pick<CollectionField, "type">;
     value: string;
     sites: LinkSite[];
-    iconOnly?: boolean;
 }): JSX.Element {
-    if (field.type === "link") return <LinkValue url={value} sites={sites} iconOnly={iconOnly} />;
+    if (field.type === "link") return <LinkValue url={value} sites={sites} />;
     return (
         <span className={`truncate ${field.type === "date" ? "tabular-nums" : ""}`} title={value}>
             {value}

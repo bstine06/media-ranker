@@ -29,16 +29,7 @@ export function LinkGlyph({ className = "h-3.5 w-3.5" }: { className?: string })
     );
 }
 
-export function LinkValue({
-    url,
-    sites,
-    iconOnly = false,
-}: {
-    url: string;
-    sites: LinkSite[];
-    /** Only the site's icon (a crowded table cell); text when it has none. */
-    iconOnly?: boolean;
-}): JSX.Element {
+export function LinkValue({ url, sites }: { url: string; sites: LinkSite[] }): JSX.Element {
     const { text, site } = linkLabel(url, sites);
     return (
         <button
@@ -50,8 +41,8 @@ export function LinkValue({
             }}
             className="inline-flex min-w-0 max-w-full items-center gap-1 rounded text-left text-sky-300 hover:text-sky-200 hover:underline"
         >
-            {site?.icon ? <SiteIcon site={site} /> : !iconOnly && null}
-            {(!iconOnly || !site?.icon) && <span className="truncate">{text}</span>}
+            {site?.icon && <SiteIcon site={site} />}
+            <span className="truncate">{text}</span>
         </button>
     );
 }
