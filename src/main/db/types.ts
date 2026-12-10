@@ -83,17 +83,30 @@ export interface DbTagCategory {
     sweep: number;
 }
 
-export interface DbMetadataField {
+/** A collection field (library-wide): what every collection can have a
+ *  value for. `position` orders fields everywhere (table columns, panels). */
+export interface DbCollectionField {
     id: number;
     name: string;
-    type: "string" | "number" | "date" | "url";
+    type: CollectionFieldType;
+    /** 1: an ordered list of values per collection. */
+    multi: number;
+    /** 1: an empty slot in every collection's panel (0: only where set). */
+    everywhere: number;
+    position: number;
 }
 
-export interface DbFolderMetadata {
+export type CollectionFieldType = "date" | "link" | "text";
+
+/** A site: how the links it matches show (collectionValues.ts). */
+export interface DbLinkSite {
     id: number;
-    folder_id: number;
-    field_id: number;
-    value: string;
+    name: string;
+    pattern: string;
+    display: string;
+    /** Sanitized SVG markup, drawn in currentColor (null: none). */
+    icon: string | null;
+    position: number;
 }
 
 export interface DbComparison {
@@ -103,8 +116,3 @@ export interface DbComparison {
     timestamp: string;
 }
 
-export interface DbFolderMetadata {
-    key: string;
-    value: string;
-    type: "string" | "number" | "date" | "url";
-}

@@ -1,4 +1,4 @@
-import { DbFile, DbTag, DbFolder, DbTagCategory, PickOptions, PoolFilter, Tiers, FilterNode, RecentFilter, FilterState, TagUsage, TagCoverageRaw, TagImplication, TagImplicationPreview, FileNo, FolderNoPreview, FolderTagPreview, BatchTagResult, FolderRuleResult, HistoryItem, HistoryApplied, DbExport, ExportJob, SubfolderReport, FlattenResult } from "./src/shared/types/types";
+import { CollectionField, CollectionFieldType, CollectionFacts, CollectionResult, CollectionsState, LinkSite, LinkSiteInput, DbFile, DbTag, DbFolder, DbTagCategory, PickOptions, PoolFilter, Tiers, FilterNode, RecentFilter, FilterState, TagUsage, TagCoverageRaw, TagImplication, TagImplicationPreview, FileNo, FolderNoPreview, FolderTagPreview, BatchTagResult, FolderRuleResult, HistoryItem, HistoryApplied, DbExport, ExportJob, SubfolderReport, FlattenResult } from "./src/shared/types/types";
 
 export {};
 
@@ -36,7 +36,7 @@ declare global {
                 otherFiles: number;
                 subfolders: number;
                 tags: string[];
-                metadata: number;
+                fields: number;
                 profileImage: boolean;
             } | null>;
             /** Delete a folder: its media to Unsorted ("unsort") or the Trash. */
@@ -300,20 +300,39 @@ declare global {
             ) => Promise<DbFile[] | null>;
             /** A pick: the first is the best of these. Returns them as they are now. */
             recordPick: (order: number[]) => Promise<{ files: DbFile[]; placed: { id: number; rank: number }[] } | null>;
-            getFolderMetadata: (
-                folderRelPath: string,
-            ) => Promise<{ key: string; value: string; type: string }[]>;
-            setFolderMetadataField: (
-                folderRelPath: string,
-                key: string,
-                value: string,
-                type?: string,
-            ) => Promise<void>;
-            deleteFolderMetadataField: (
-                folderRelPath: string,
-                key: string,
-            ) => Promise<void>;
-            getMetadataFields: () => Promise<string[]>;
+            /** Collection fields, sites and every collection's values. */
+            collectionsState: () => Promise<CollectionsState>;
+            /** Facts worked out from each collection's files (Unsorted too). */
+            collectionFacts: () => Promise<CollectionFacts[]>;
+            createCollectionField: (input: {
+                name: string;
+                type: CollectionFieldType;
+                multi: boolean;
+                everywhere: boolean;
+            }) => Promise<CollectionResult<{ field: CollectionField }>>;
+            renameCollectionField: (id: number, name: string) => Promise<CollectionResult>;
+            setCollectionFieldEverywhere: (id: number, on: boolean) => Promise<void>;
+            /** What changing a field's type / several values would drop. */
+            collectionFieldChangePreview: (
+                id: number,
+                type: CollectionFieldType,
+                multi: boolean,
+            ) => Promise<{ dropped: { collection: string; value: string }[] }>;
+            changeCollectionField: (id: number, type: CollectionFieldType, multi: boolean) => Promise<CollectionResult>;
+            /** How many collections have a value for the field. */
+            collectionFieldUsage: (id: number) => Promise<number>;
+            deleteCollectionField: (id: number) => Promise<void>;
+            reorderCollectionFields: (ids: number[]) => Promise<void>;
+            /** A collection's values for a field, replaced (one undo step). */
+            setCollectionValues: (
+                path: string,
+                fieldId: number,
+                values: string[],
+            ) => Promise<CollectionResult<{ values: string[] }>>;
+            createLinkSite: (input: LinkSiteInput) => Promise<CollectionResult<{ site: LinkSite }>>;
+            updateLinkSite: (id: number, input: LinkSiteInput) => Promise<CollectionResult>;
+            deleteLinkSite: (id: number) => Promise<void>;
+            reorderLinkSites: (ids: number[]) => Promise<void>;
             setFolderProfileImage: (
                 folderRelPath: string,
                 hash: string | null,

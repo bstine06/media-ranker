@@ -81,3 +81,13 @@ describe("suggestions", () => {
         expect(summarize(["Beach", "Forest", "City", "Snow"])).toBe("Beach +3 more");
     });
 });
+
+describe("field pieces", () => {
+    it("one date range per field; words each once", () => {
+        const range = (min: string) => ({ kind: "field" as const, field: 1, by: "date" as const, min, max: null });
+        expect(withPiece([range("2015")], range("2016"))).toEqual([range("2016")]);
+        const word = (text: string) => ({ kind: "field" as const, field: 1, by: "word" as const, text });
+        expect(withPiece([word("tokyo")], word("night"))).toEqual([word("tokyo"), word("night")]);
+        expect(withPiece([word("tokyo")], word("tokyo"))).toEqual([word("tokyo")]);
+    });
+});

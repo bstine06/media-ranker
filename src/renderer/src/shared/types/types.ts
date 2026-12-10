@@ -177,10 +177,56 @@ export interface DbFolder {
     date_added: string;
 }
 
-export interface DbFolderMetadata {
-    key: string;
-    value: string;
-    type: "string" | "number" | "date" | "url";
+/** A collection field (main/db/collectionFields.ts). */
+export type CollectionFieldType = "date" | "link" | "text";
+export interface CollectionField {
+    id: number;
+    name: string;
+    type: CollectionFieldType;
+    /** 1: an ordered list of values per collection. */
+    multi: number;
+    /** 1: an empty slot in every collection's panel. */
+    everywhere: number;
+    position: number;
+}
+
+/** A site: how the links it matches show (lib/collectionValues.ts). */
+export interface LinkSite {
+    id: number;
+    name: string;
+    pattern: string;
+    display: string;
+    icon: string | null;
+    position: number;
+}
+export type LinkSiteInput = Pick<LinkSite, "name" | "pattern" | "display" | "icon">;
+
+export interface CollectionsState {
+    fields: CollectionField[];
+    sites: LinkSite[];
+    /** One per collection and field that has values (in its order). */
+    values: { path: string; fieldId: number; values: string[] }[];
+}
+
+export type CollectionResult<T = object> = ({ ok: true } & T) | { ok: false; error: string };
+
+/** Facts worked out from a collection's files (main/collectionFacts.ts). */
+export interface CollectionFacts {
+    /** null: Unsorted. */
+    path: string | null;
+    files: number;
+    photos: number;
+    videos: number;
+    gifs: number;
+    size: number;
+    averageRank: number | null;
+    place: number | null;
+    places: number;
+    unseen: number;
+    rough: number;
+    settled: number;
+    stamped: number;
+    answered: number | null;
 }
 
 export interface FolderNode {
@@ -215,7 +261,23 @@ export type FilterNode =
     /** A measurer's number between min and max (null: open-ended). */
     | { kind: "measure"; measurer: string; min: number | null; max: number | null; without?: boolean }
     /** Exactly these files: a text search's matches (`label`: its words). */
-    | { kind: "files"; ids: number[]; label: string; without?: boolean };
+    | { kind: "files"; ids: number[]; label: string; without?: boolean }
+    /** Files in collections whose field matches (main/tagFilter.ts). */
+    | FieldNode;
+
+/** How a field piece matches: a word of a text value, a link's site, one
+ *  exact value, or a date range (partial dates, either end open). */
+export type FieldBy = "word" | "site" | "value" | "date";
+export type FieldNode = {
+    kind: "field";
+    field: number;
+    by: FieldBy;
+    text?: string;
+    site?: number;
+    min?: string | null;
+    max?: string | null;
+    without?: boolean;
+};
 
 export type FilterGroup = Extract<FilterNode, { kind: "group" }>;
 

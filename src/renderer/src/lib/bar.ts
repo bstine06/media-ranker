@@ -33,11 +33,18 @@ export function fromRows(rows: FilterNode[][]): FilterNode | null {
 }
 
 /** Whether two pieces are about the same thing (one tag, one measurer,
- *  one count's tags), so a row holds it once. */
+ *  one count's tags, one field's date range or word), so a row holds it
+ *  once. */
 export function samePiece(a: FilterNode, b: FilterNode): boolean {
     if (a.kind === "tag" && b.kind === "tag") return a.id === b.id;
     if (a.kind === "measure" && b.kind === "measure") return a.measurer === b.measurer;
     if (a.kind === "count" && b.kind === "count") return a.from === b.from;
+    // A date range: one per field. Words, sites and values: each once.
+    if (a.kind === "field" && b.kind === "field") {
+        if (a.field !== b.field || a.by !== b.by) return false;
+        if (a.by === "date") return true;
+        return a.by === "site" ? a.site === b.site : a.text === b.text;
+    }
     return false;
 }
 

@@ -1,9 +1,10 @@
 import { basename } from "path";
-import { type DbFolder, type DbFolderMetadata, type DbMetadataField } from "./types";
+import { type DbFolder } from "./types";
 import { getDb } from "./connection";
 import { folderLikePattern, getFolderByPath } from "./shared";
 
-// Collections (top-level folders): their rows, pictures and metadata.
+// Collections (top-level folders): their rows and pictures. (Their fields:
+// collectionFields.ts.)
 
 // Every file belongs to its top-level folder ("cats/kittens/a.jpg" is in
 // "cats"); files in the library root belong to none. Fixes any folder_id
@@ -45,7 +46,7 @@ export function setFolderProfileImage(
 }
 
 // A deleted folder's rows, and any left for its subfolders: its tags,
-// metadata and profile image go with them (cascade).
+// field values and profile image go with them (cascade).
 export function deleteFolderTree(path: string): void {
     getDb()
         .prepare(`DELETE FROM folders WHERE path = ? OR path LIKE ? ESCAPE '\\'`)
@@ -68,108 +69,6 @@ export function renameFolderPath(oldPath: string, newPath: string): void {
             oldPath,
         );
     })();
-}
-
-// ── Folder metadata queries ──────────────────────────────────────────────────
-
-export function setFolderMetadata(
-    folderId: number,
-    fieldId: number,
-    value: string,
-): void {
-    getDb()
-        .prepare(
-            `INSERT INTO folder_metadata (folder_id, field_id, value) VALUES (?, ?, ?)
-             ON CONFLICT(folder_id, field_id) DO UPDATE SET value = excluded.value`,
-        )
-        .run(folderId, fieldId, value);
-}
-
-export function getFolderMetadata(
-    folderId: number,
-): (DbFolderMetadata & { field_name: string; field_type: string })[] {
-    return getDb()
-        .prepare(
-            `SELECT fm.*, mf.name AS field_name, mf.type AS field_type
-             FROM folder_metadata fm
-             JOIN metadata_fields mf ON mf.id = fm.field_id
-             WHERE fm.folder_id = ?`,
-        )
-        .all(folderId) as (DbFolderMetadata & {
-        field_name: string;
-        field_type: string;
-    })[];
-}
-
-export function deleteFolderMetadata(folderId: number, fieldId: number): void {
-    getDb()
-        .prepare(
-            `DELETE FROM folder_metadata WHERE folder_id = ? AND field_id = ?`,
-        )
-        .run(folderId, fieldId);
-}
-
-// ── Metadata field queries ───────────────────────────────────────────────────
-
-export function upsertMetadataField(
-    name: string,
-    type: DbMetadataField["type"],
-): DbMetadataField {
-    const db = getDb();
-    db.prepare(
-        `INSERT INTO metadata_fields (name, type) VALUES (?, ?)
-         ON CONFLICT(name) DO UPDATE SET type = excluded.type`,
-    ).run(name, type);
-    return db
-        .prepare(`SELECT * FROM metadata_fields WHERE name = ?`)
-        .get(name) as DbMetadataField;
-}
-
-export function getAllMetadataFields(): DbMetadataField[] {
-    return getDb()
-        .prepare(`SELECT * FROM metadata_fields ORDER BY name`)
-        .all() as DbMetadataField[];
-}
-
-// Path-based wrappers for IPC layer
-export function getFolderMetadataByPath(
-    folderPath: string,
-): { key: string; value: string; type: string }[] {
-    const folder = getFolderByPath(folderPath);
-    if (!folder) return [];
-    return getFolderMetadata(folder.id).map((f) => ({
-        key: f.field_name,
-        value: f.value,
-        type: f.field_type,
-    }));
-}
-
-export function setFolderMetadataField(
-    folderPath: string,
-    key: string,
-    value: string,
-    type: DbMetadataField["type"] = "string",
-): void {
-    const folder = upsertFolder(folderPath, basename(folderPath));
-    const field = upsertMetadataField(key, type);
-    setFolderMetadata(folder.id, field.id, value);
-}
-
-export function deleteFolderMetadataField(
-    folderPath: string,
-    key: string,
-): void {
-    const folder = getFolderByPath(folderPath);
-    if (!folder) return;
-    const field = getDb()
-        .prepare(`SELECT * FROM metadata_fields WHERE name = ?`)
-        .get(key) as DbMetadataField | undefined;
-    if (!field) return;
-    deleteFolderMetadata(folder.id, field.id);
-}
-
-export function getAllMetadataFieldNames(): string[] {
-    return getAllMetadataFields().map((f) => f.name);
 }
 
 export function setFolderProfileImageByPath(

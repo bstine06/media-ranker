@@ -14,6 +14,7 @@ import CompareView from "./components/CompareView";
 import PassView from "./components/PassView";
 import SweepView from "./components/SweepView";
 import TagManagerView from "./components/TagManagerView";
+import SitesWindow from "./components/collections/SitesWindow";
 import { CursorPointer } from "./components/TagPointer";
 import { HeartStamps } from "./lib/heart";
 import { HistoryDrawer, UndoToast } from "./components/History";
@@ -371,6 +372,7 @@ export default function App(): JSX.Element {
             <HeartStamps />
             <UndoToast />
             <FlattenPrompt />
+            <SitesWindow />
         </div>
     );
 }

@@ -3,7 +3,6 @@ import { useDataVersion, useHistoryVersion } from "@renderer/hooks/useHistoryVer
 import type {
     DbFile,
     FilterNode,
-    DbFolderMetadata,
     DbTag,
     View,
 } from "../../shared/types/types";
@@ -13,7 +12,7 @@ import { SortMode } from "../types/browserTypes";
 import { SORTS, sortFiles } from "@renderer/lib/sorts";
 import { inSelection } from "@renderer/lib/selection";
 import BrowseRow from "./BrowseRow";
-import MetadataView from "./MetadataView";
+import CollectionPanel from "./CollectionPanel";
 import { useFolders } from "@renderer/contexts/FolderContext";
 import { useTags } from "@renderer/contexts/TagsContext";
 import { toMediaUrl } from "@renderer/lib/media";
@@ -27,7 +26,6 @@ import { showInFolder } from "@renderer/lib/filesystem";
 import { TagIcon } from "@renderer/components/icons/TagIcon";
 import { usePreloadNext } from "@renderer/hooks/usePreloadNext";
 import FolderTagPanel from "./FolderTagPanel";
-import { isEditable, setUndoOverride } from "@renderer/lib/undoOverride";
 import { useGuardedMove } from "@renderer/hooks/useGuardedMove";
 import { heartFile } from "@renderer/lib/heart";
 import { KEYS, isTyping } from "@renderer/lib/keys";
@@ -49,18 +47,12 @@ export default function BrowseView({
     active: boolean;
     setView: (view: View) => void;
 }): JSX.Element {
-    const [fields, setFields] = useState<
-        { key: string; value: string; type: string }[]
-    >([]);
     const [folderProfileHash, setFolderProfileHash] = useState<string | null>(
         null,
     );
     const [folderProfileMap, setFolderProfileMap] = useState<
         Record<string, string | null>
     >({});
-    const [metadataFields, setMetadataFields] = useState<string[]>([]); // for autocomplete
-    const [metadata, setMetadata] = useState<DbFolderMetadata | null>(null);
-    const [editingMetadata, setEditingMetadata] = useState(false);
     // Deleting the open folder: first what to do with its files, then a
     // confirm listing everything it affects.
     const [folderDelete, setFolderDelete] = useState<
@@ -73,31 +65,6 @@ export default function BrowseView({
           }
         | null
     >(null);
-    const [draftProfileImage, setDraftProfileImage] = useState<
-        string | undefined
-    >();
-    // However editing ends (Save, Cancel, another folder, an undo), the
-    // picked picture goes with it, or its tile stays highlighted.
-    useEffect(() => {
-        if (!editingMetadata) setDraftProfileImage(undefined);
-    }, [editingMetadata]);
-    // Nothing in the editor is saved until Save, so the app's history has
-    // nothing of it to undo: while it's open (and Browse is on screen), ⌘Z
-    // outside a text box abandons the edit (picture pick included) and
-    // closes the editor. ⇧⌘Z has nothing to redo.
-    useEffect(() => {
-        if (!editingMetadata || !active) return;
-        return setUndoOverride((action) => {
-            if (isEditable(document.activeElement)) return "pass";
-            if (action === "redo") return "empty";
-            setEditingMetadata(false);
-            setRenameError(null);
-            return "done";
-        });
-    }, [editingMetadata, active]);
-    const [draftName, setDraftName] = useState<string>("");
-    const [renameError, setRenameError] = useState<string | null>(null);
-
     const [folderTags, setFolderTags] = useState<DbTag[]>([]);
 
     const [files, setFiles] = useState<DbFile[]>([]);
@@ -184,6 +151,7 @@ export default function BrowseView({
         activeFolder,
         setActiveFolder,
         handleFolderMetadataChanged,
+        folderMetaVersion,
         showUnsorted,
         setShowUnsorted,
         looking,
@@ -231,7 +199,7 @@ export default function BrowseView({
     // hearts it (a stamp on it). Not while picking a folder picture. (An open tag picker keeps Esc for
     // itself.)
     useEffect(() => {
-        if (!active || editingMetadata) return;
+        if (!active) return;
         const onKey = (e: KeyboardEvent) => {
             if (e.repeat || e.metaKey || e.ctrlKey || e.altKey || isTyping()) return;
             if (document.querySelector("[data-modal]")) return;
@@ -260,7 +228,7 @@ export default function BrowseView({
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [active, browseScrollIndex, editingMetadata]);
+    }, [active, browseScrollIndex]);
 
     // Files the watcher has seen but is still reading (a drop from outside
     // the library, a Finder copy): the folder says they're coming instead
@@ -434,41 +402,29 @@ export default function BrowseView({
     //load folder metadata on folder change
     useEffect(() => {
         if (!activeFolder) {
-            setFields([]);
             setFolderProfileHash(null);
             setFolderTags([]);
-            setMetadataFields([]);
-            setEditingMetadata(false);
-            setRenameError(null);
             return;
         }
 
         const load = async () => {
             try {
-                const [dbFields, dbFolder, tags, fieldNames] =
-                    await Promise.all([
-                        window.api.getFolderMetadata(activeFolder),
-                        window.api.getFolder(activeFolder),
-                        window.api.getFolderTags(activeFolder),
-                        window.api.getMetadataFields(),
-                    ]);
-                setFields(dbFields);
+                const [dbFolder, tags] = await Promise.all([
+                    window.api.getFolder(activeFolder),
+                    window.api.getFolderTags(activeFolder),
+                ]);
                 setFolderTags(tags);
-                setMetadataFields(fieldNames);
                 setFolderProfileHash(dbFolder?.profile_image_hash ?? null);
             } catch {
-                setFields([]);
                 setFolderProfileHash(null);
                 setFolderTags([]);
             }
         };
 
         load();
-        setEditingMetadata(false);
-        setRenameError(null);
-        // historyVersion: an undo/redo may have changed the folder's tags,
-        // metadata or picture.
-    }, [rootPath, activeFolder, historyVersion]);
+        // historyVersion: an undo/redo may have changed the folder's tags
+        // or picture.
+    }, [rootPath, activeFolder, historyVersion, folderMetaVersion]);
 
     // A change made in another view (a tag link in Tag Manager) can change
     // this folder's tags while Browse sits hidden: refetch just those.
@@ -566,13 +522,6 @@ export default function BrowseView({
         resetStatus();
     };
 
-    const handleEditStart = () => {
-        setDraftProfileImage(folderProfileHash ?? undefined);
-        setDraftName(activeFolder ?? "");
-        setRenameError(null);
-        setEditingMetadata(true);
-    };
-
     const handleAddFolderTag = async (tag: string) => {
         if (!activeFolder) return { ok: true as const };
         const res = await window.api.addTagToFolder(activeFolder, tag);
@@ -595,62 +544,6 @@ export default function BrowseView({
         refreshTags();
     };
 
-    const handleMetadataSave = async (
-        updatedFields: { key: string; value: string; type: string }[],
-        newName: string,
-    ) => {
-        if (!activeFolder) return;
-        if (newName.trim() === "") {
-            setRenameError("Folder name cannot be empty");
-            return;
-        }
-
-        // A field needs a name to be stored.
-        updatedFields = updatedFields
-            .map((f) => ({ ...f, key: f.key.trim() }))
-            .filter((f) => f.key);
-
-        // Fields removed (or renamed) while editing are deleted, or they'd
-        // come back on the next load.
-        const keptKeys = new Set(updatedFields.map((f) => f.key));
-        await Promise.all([
-            ...fields
-                .filter((f) => !keptKeys.has(f.key))
-                .map((f) =>
-                    window.api.deleteFolderMetadataField(activeFolder, f.key),
-                ),
-            ...updatedFields.map((f) =>
-                window.api.setFolderMetadataField(
-                    activeFolder,
-                    f.key,
-                    f.value,
-                    f.type,
-                ),
-            ),
-        ]);
-
-        // Save profile image
-        await window.api.setFolderProfileImage(
-            activeFolder,
-            draftProfileImage ?? null,
-        );
-        setFolderProfileHash(draftProfileImage ?? null);
-        handleFolderMetadataChanged();
-
-        if (newName !== activeFolder) {
-            const result = await window.api.renameFolder(activeFolder, newName);
-            if (!result.ok) {
-                setRenameError(result.error);
-                return;
-            }
-        }
-
-        setFields(updatedFields);
-        setRenameError(null);
-        setEditingMetadata(false);
-        setDraftProfileImage(undefined);
-    };
-
     const isSelected = (file: DbFile) => selectedIds.has(file.id);
 
     const toggleSelected = (file: DbFile) =>
@@ -671,11 +564,7 @@ export default function BrowseView({
         index: number,
         e?: React.MouseEvent,
     ) => {
-        if (editingMetadata) {
-            setDraftProfileImage((prev) =>
-                prev === file.content_hash ? undefined : file.content_hash,
-            );
-        } else if (selectMode || e?.metaKey || e?.ctrlKey) {
+        if (selectMode || e?.metaKey || e?.ctrlKey) {
             toggleSelected(file);
         } else {
             if (search && !similar) recordTextSearch(search.words);
@@ -818,6 +707,16 @@ export default function BrowseView({
             window.removeEventListener("blur", close);
         };
     }, [fileMenu]);
+    // A file in a collection as its picture (one undo step).
+    const useAsPicture = async (file: DbFile) => {
+        if (!file.path.includes("/")) return;
+        const folder = file.path.slice(0, file.path.indexOf("/"));
+        await window.api.setFolderProfileImage(folder, file.content_hash);
+        if (folder === activeFolder) setFolderProfileHash(file.content_hash);
+        setFolderProfileMap((m) => ({ ...m, [folder]: file.content_hash }));
+        handleFolderMetadataChanged();
+    };
+
     const openFileMenu = (e: React.MouseEvent, file: DbFile) => {
         e.preventDefault();
         setFileMenu({ x: e.clientX, y: e.clientY, file });
@@ -1108,6 +1007,7 @@ export default function BrowseView({
                     setView("browse");
                 }}
                 onFileClick={(file) => showInFolder(rootPath!, file.path)}
+                onUseAsPicture={(file) => void useAsPicture(file)}
                 onClose={closeFileView}
                 inspect={
                     fileView
@@ -1359,7 +1259,7 @@ export default function BrowseView({
                 
                     <button
                         onClick={() => setShowTagPanel(!showTagPanel)}
-                        title="Folder tags"
+                        title="Batch tag"
                         className={`rounded p-1.5 transition-colors ${
                             showTagPanel
                                 ? "bg-neutral-700 text-neutral-200"
@@ -1379,35 +1279,6 @@ export default function BrowseView({
         {/* Body */}
         <div className="flex flex-1 overflow-hidden">
             <div className="flex flex-1 flex-col overflow-hidden">
-                {activeFolder && (
-                    <MetadataView
-                        folderName={activeFolder}
-                        fields={fields}
-                        profileImage={folderProfileHash}
-                        metadataFields={metadataFields}
-                        files={files}
-                        editing={editingMetadata}
-                        draftProfileImage={draftProfileImage}
-                        draftName={draftName}
-                        renameError={renameError}
-                        onDraftNameChange={setDraftName}
-                        onEditStart={handleEditStart}
-                        onDelete={async () => {
-                            const preview = await window.api.folderDeletePreview(activeFolder);
-                            setFolderDelete({
-                                step: "choose",
-                                folder: activeFolder,
-                                files: preview?.files ?? files.length,
-                            });
-                        }}
-                        onSave={handleMetadataSave}
-                        onCancel={() => {
-                            setEditingMetadata(false);
-                            setRenameError(null);
-                        }}
-                    />
-                )}
-
                 {files.length > 0 && addingNote && (
                     <div className="flex items-center gap-2 px-4 py-1.5 text-xs text-neutral-400">
                         <span className="h-3 w-3 animate-spin rounded-full border-2 border-neutral-600 border-t-neutral-300" />
@@ -1447,7 +1318,7 @@ export default function BrowseView({
                                     key={file.id}
                                     data-browse-index={i}
                                     className={`relative cursor-pointer overflow-hidden transition-all ${
-                                        draftProfileImage === file.content_hash || isSelected(file)
+                                        isSelected(file)
                                             ? "ring-2 ring-blue-500 bg-blue-500/10"
                                             : "ring-1 ring-transparent"
                                     }`}
@@ -1462,24 +1333,7 @@ export default function BrowseView({
                                         onDragOut={() => handleDragOut(file)}
                                         previewOff={fileView != null}
                                     />
-                                    {draftProfileImage ===
-                                        file.content_hash && (
-                                        <div className="absolute top-1.5 left-1.5 w-5 h-5 rounded-full bg-blue-500 flex items-center justify-center">
-                                            <svg
-                                                className="w-3 h-3 text-white"
-                                                fill="none"
-                                                viewBox="0 0 24 24"
-                                                stroke="currentColor"
-                                                strokeWidth={3}
-                                            >
-                                                <path
-                                                    strokeLinecap="round"
-                                                    strokeLinejoin="round"
-                                                    d="M4.5 12.75l6 6 9-13.5"
-                                                />
-                                            </svg>
-                                        </div>
-                                    )}
+
                                     {!similar && search && noeSet.has(file.id) && (
                                         <div
                                             className="pointer-events-none absolute bottom-1.5 left-1.5 rounded-full bg-red-900/90 px-1.5 text-[10px] text-red-100"
@@ -1510,9 +1364,7 @@ export default function BrowseView({
                                 onClick={(e) => handleTileClick(file, index, e)}
                                 onDragOut={() => handleDragOut(file)}
                                 previewOff={fileView != null}
-                                isSelected={
-                                    draftProfileImage === file.content_hash || isSelected(file)
-                                }
+                                isSelected={isSelected(file)}
                             />
                             </div>
                             </Fragment>
@@ -1521,10 +1373,41 @@ export default function BrowseView({
                 )}
             </div>
 
-            {/* Tag Panel */}
+            {/* The collection looked at: picture, name, fields, facts, folder tags */}
+            {looking && (activeFolder || showUnsorted) && (
+                <div className="w-80 flex-shrink-0 overflow-y-auto border-l border-neutral-800 bg-neutral-900">
+                    <CollectionPanel
+                        key={activeFolder ?? ""}
+                        path={activeFolder}
+                        active={active}
+                        setView={setView}
+                        onDelete={async () => {
+                            if (!activeFolder) return;
+                            const preview = await window.api.folderDeletePreview(activeFolder);
+                            setFolderDelete({
+                                step: "choose",
+                                folder: activeFolder,
+                                files: preview?.files ?? files.length,
+                            });
+                        }}
+                        rules={
+                            <FolderTagPanel
+                                part="rules"
+                                folderTags={folderTags}
+                                onAddFolderTag={handleAddFolderTag}
+                                onRemoveFolderTag={handleRemoveFolderTag}
+                                onFolderTagsChanged={reloadFolderTags}
+                            />
+                        }
+                    />
+                </div>
+            )}
+
+            {/* Batch Tag */}
             {showTagPanel && (
                 <div className="w-72 border-l border-neutral-800 flex-shrink-0">
                     <FolderTagPanel
+                        part="batch"
                         folderTags={folderTags}
                         onAddFolderTag={handleAddFolderTag}
                         onRemoveFolderTag={handleRemoveFolderTag}
@@ -1574,7 +1457,7 @@ export default function BrowseView({
             {fileMenu && (
                 <div
                     className="fixed z-50 flex min-w-[12rem] flex-col rounded-md border border-neutral-700 bg-neutral-900 py-1 text-xs shadow-xl"
-                    style={{ left: Math.min(fileMenu.x, window.innerWidth - 200), top: Math.min(fileMenu.y, window.innerHeight - 170) }}
+                    style={{ left: Math.min(fileMenu.x, window.innerWidth - 200), top: Math.min(fileMenu.y, window.innerHeight - 210) }}
                     onMouseDown={(e) => e.stopPropagation()}
                 >
                     <button
@@ -1601,6 +1484,21 @@ export default function BrowseView({
                     >
                         Find similar, with current filters
                     </button>
+                    {fileMenu.file.path.includes("/") && (
+                        <>
+                            <div className="my-1 border-t border-neutral-800" />
+                            <button
+                                onClick={() => {
+                                    const f = fileMenu.file;
+                                    setFileMenu(null);
+                                    void useAsPicture(f);
+                                }}
+                                className="px-3 py-1.5 text-left text-neutral-200 hover:bg-neutral-800"
+                            >
+                                Use as collection picture
+                            </button>
+                        </>
+                    )}
                     {!similar && search && !search.error && (
                         <>
                             <div className="my-1 border-t border-neutral-800" />
@@ -1654,7 +1552,7 @@ function FolderDeleteEffects({
         otherFiles: number;
         subfolders: number;
         tags: string[];
-        metadata: number;
+        fields: number;
         profileImage: boolean;
     };
 }): JSX.Element {
@@ -1674,10 +1572,10 @@ function FolderDeleteEffects({
                     : "."),
         );
     }
-    if (preview.metadata > 0) {
-        lines.push(`Its ${plural(preview.metadata, "metadata field")} will be deleted.`);
+    if (preview.fields > 0) {
+        lines.push(`Its values for ${plural(preview.fields, "field")} will be deleted.`);
     }
-    if (preview.profileImage) lines.push("Its profile image will be removed.");
+    if (preview.profileImage) lines.push("Its picture will be removed.");
     if (preview.otherFiles > 0 || preview.subfolders > 0) {
         const parts = [
             preview.otherFiles > 0 ? `${plural(preview.otherFiles, "other file")} (not media)` : null,
@@ -1693,9 +1591,9 @@ function FolderDeleteEffects({
                     <li key={l}>{l}</li>
                 ))}
             </ul>
-            {(preview.tags.length > 0 || preview.metadata > 0 || preview.profileImage) && (
+            {(preview.tags.length > 0 || preview.fields > 0 || preview.profileImage) && (
                 <p className="mt-2 text-neutral-500">
-                    The folder's tags, metadata and profile image can't be brought back.
+                    The folder's tags, field values and picture can't be brought back.
                 </p>
             )}
         </>

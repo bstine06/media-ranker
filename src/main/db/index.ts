@@ -8,6 +8,7 @@ export * from "./inheritance";
 export * from "./schema";
 export * from "./picks";
 export * from "./folders";
+export * from "./collectionFields";
 export * from "./rules";
 export * from "./tags";
 export * from "./implications";

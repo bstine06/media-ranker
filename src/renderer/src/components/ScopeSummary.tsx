@@ -5,6 +5,9 @@ import { pruneFilter, tagStateWords } from "@renderer/lib/tagFilters";
 import { describeMeasure, useMeasurers } from "@renderer/lib/measurers";
 import ThumbnailImage from "@renderer/shared/components/ThumbnailImage";
 import { FolderIcon } from "./icons/FolderIcon";
+import { useCollections } from "@renderer/contexts/CollectionsContext";
+import { describeFieldPiece } from "@renderer/lib/fieldPiece";
+import { SiteIcon } from "./collections/LinkValue";
 
 // A read-only picture of a set of files: which collections, and which tag
 // filter, drawn the way the sidebar and the filter tree draw them, so it
@@ -121,10 +124,31 @@ function MeasureView({ node }: { node: Extract<FilterNode, { kind: "measure" }> 
     );
 }
 
+/** A collection field item: "Broke ground 2015–2018". */
+function FieldView({ node }: { node: Extract<FilterNode, { kind: "field" }> }): JSX.Element {
+    const { fields, sites } = useCollections();
+    const d = describeFieldPiece(node, fields, sites);
+    return (
+        <span className="flex items-center gap-1">
+            {node.without && <Without />}
+            <span
+                className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-xs ${
+                    d.broken ? "bg-red-950 text-red-300 ring-1 ring-red-500" : "bg-neutral-700 text-neutral-100"
+                }`}
+            >
+                <span className="text-neutral-400">{d.field}</span>
+                <SiteIcon site={d.site} className="h-3 w-3" />
+                {d.text}
+            </span>
+        </span>
+    );
+}
+
 function FilterView({ node, top = false }: { node: FilterNode; top?: boolean }): JSX.Element {
     const { tagMap, allCategories } = useTags();
 
     if (node.kind === "measure") return <MeasureView node={node} />;
+    if (node.kind === "field") return <FieldView node={node} />;
 
     if (node.kind === "files") {
         return (

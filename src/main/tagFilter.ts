@@ -14,6 +14,9 @@
 //          measurers switched off or gone match nothing
 //   files  exactly these files (a text search's matches; `label` is the
 //          words, for showing)
+//   field  files in collections with a field value: by a word of a text
+//          value, a link's site, one exact value, or a date range (FieldBy);
+//          a field with several values matches if any value does
 // Any node can be WITHOUT, which inverts it. Tags are a file's effective
 // tags: its own, its folder's and implied ones (file_effective_tags).
 // Empty groups are ignored; an empty tree is no filter.
@@ -28,7 +31,23 @@ export type FilterNode =
     | { kind: "tag"; id: number; state?: TagState; without?: boolean }
     | { kind: "count"; op: "<" | "=" | ">"; n: number; from: CountFrom; without?: boolean }
     | { kind: "measure"; measurer: string; min: number | null; max: number | null; without?: boolean }
-    | { kind: "files"; ids: number[]; label: string; without?: boolean };
+    | { kind: "files"; ids: number[]; label: string; without?: boolean }
+    | FieldNode;
+
+/** How a field piece matches a value: one of its words (`text`, lower
+ *  case), a link matched by a site (`site`), exactly `text`, or a date in
+ *  min–max (partial dates, either open). */
+export type FieldBy = "word" | "site" | "value" | "date";
+export type FieldNode = {
+    kind: "field";
+    field: number;
+    by: FieldBy;
+    text?: string;
+    site?: number;
+    min?: string | null;
+    max?: string | null;
+    without?: boolean;
+};
 
 type Sql = { sql: string; params: unknown[] };
 
@@ -43,6 +62,13 @@ export function setMeasurerLookup(fn: (id: string) => MeasurerRef | null): void 
     lookupMeasurer = fn;
 }
 export const measurerRef = (id: string): MeasurerRef | null => lookupMeasurer(id);
+// The collections a field piece matches (folder ids), set by
+// db/collectionFields.ts.
+let lookupFieldFolders: (node: FieldNode) => number[] = () => [];
+export function setFieldLookup(fn: (node: FieldNode) => number[]): void {
+    lookupFieldFolders = fn;
+}
+const PARTIAL_DATE = /^\d{4}(-\d{2}(-\d{2})?)?$/;
 
 const MAX_DEPTH = 20;
 const MAX_NODES = 500;
@@ -105,6 +131,27 @@ export function validateFilter(value: unknown): FilterNode | null {
             }
             if (typeof o.label !== "string") throw new Error("Bad files label");
             return { kind: "files", ids: o.ids as number[], label: o.label.slice(0, 300), ...without };
+        }
+        if (o.kind === "field") {
+            if (!Number.isInteger(o.field)) throw new Error("Bad field id");
+            const date = (b: unknown): string | null => {
+                if (b == null) return null;
+                if (typeof b !== "string" || !PARTIAL_DATE.test(b)) throw new Error("Bad date bound");
+                return b;
+            };
+            const text = (t: unknown): string => {
+                if (typeof t !== "string" || t.length === 0 || t.length > 2000) throw new Error("Bad field text");
+                return t;
+            };
+            const base = { kind: "field" as const, field: o.field as number };
+            if (o.by === "word") return { ...base, by: "word", text: text(o.text).toLowerCase(), ...without };
+            if (o.by === "value") return { ...base, by: "value", text: text(o.text), ...without };
+            if (o.by === "site") {
+                if (!Number.isInteger(o.site)) throw new Error("Bad site id");
+                return { ...base, by: "site", site: o.site as number, ...without };
+            }
+            if (o.by === "date") return { ...base, by: "date", min: date(o.min), max: date(o.max), ...without };
+            throw new Error("Bad field match");
         }
         throw new Error("Bad filter node");
     };
@@ -202,6 +249,11 @@ function nodeSql(node: FilterNode, fileCol: string): Sql | null {
         out = countSql(node, fileCol);
     } else if (node.kind === "measure") {
         out = measureSql(node, fileCol);
+    } else if (node.kind === "field") {
+        out = {
+            sql: `${fileCol} IN (SELECT ff.id FROM files ff WHERE ff.folder_id IN (SELECT value FROM json_each(?)))`,
+            params: [JSON.stringify(lookupFieldFolders(node))],
+        };
     } else {
         const parts = node.items
             .map((i) => nodeSql(i, fileCol))

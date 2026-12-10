@@ -63,7 +63,11 @@ export default function ScrollView({
     moments,
     onSimilar,
     searchRefine,
+    onUseAsPicture,
 }: {
+    /** Right-click the file's header: "Use as collection picture" (files
+     *  in a collection). */
+    onUseAsPicture?: (file: DbFile) => void;
     /** Find similar (with the Model): this file's lookalikes in the whole
      *  library. */
     /** Find similar: from the whole library (the selection, filter and
@@ -398,6 +402,14 @@ export default function ScrollView({
     const [copied, setCopied] = useState(false);
     // The ≈ button's right-click menu; any click elsewhere or Esc closes it.
     const [similarMenu, setSimilarMenu] = useState(false);
+    // The file header's right-click menu (where it was clicked).
+    const [fileMenu, setFileMenu] = useState<{ x: number; y: number } | null>(null);
+    useEffect(() => {
+        if (!fileMenu) return;
+        const close = () => setFileMenu(null);
+        window.addEventListener("mousedown", close);
+        return () => window.removeEventListener("mousedown", close);
+    }, [fileMenu]);
     useEffect(() => {
         if (!similarMenu) return;
         const close = () => setSimilarMenu(false);
@@ -627,9 +639,34 @@ export default function ScrollView({
                 className="pointer-events-auto flex flex-col h-full overflow-hidden"
                 style={{ width: `${sidebarWidth}px`, ...panelStyle }}
             >
-                <div className="flex flex-col gap-1 px-3 py-2 border-b border-neutral-800 text-sm">
+                <div
+                    className="flex flex-col gap-1 px-3 py-2 border-b border-neutral-800 text-sm"
+                    onContextMenu={(e) => {
+                        if (!onUseAsPicture || unsorted) return;
+                        e.preventDefault();
+                        setFileMenu({ x: e.clientX, y: e.clientY });
+                    }}
+                >
+                    {fileMenu && onUseAsPicture && (
+                        <div
+                            className="fixed z-50 flex min-w-[12rem] flex-col rounded-md border border-neutral-700 bg-neutral-900 py-1 text-xs shadow-xl"
+                            style={{ left: Math.min(fileMenu.x, window.innerWidth - 200), top: fileMenu.y }}
+                            onMouseDown={(e) => e.stopPropagation()}
+                        >
+                            <button
+                                onClick={() => {
+                                    setFileMenu(null);
+                                    onUseAsPicture(currentFile);
+                                }}
+                                className="px-3 py-1.5 text-left text-neutral-200 hover:bg-neutral-800"
+                            >
+                                Use as collection picture
+                            </button>
+                        </div>
+                    )}
                     <div
                         className="cursor-pointer flex items-center gap-2 px-3 py-2 border-b border-neutral-800"
+                        title={onUseAsPicture && !unsorted ? "Right-click: use this file as the collection picture" : undefined}
                         onClick={() =>
                             onFolderClick(unsorted ? null : currentFile.path.split("/")[0])
                         }

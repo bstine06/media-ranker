@@ -26,6 +26,8 @@ import { usePendingChange } from "@renderer/contexts/PendingChangeContext";
 import { useLoudnessStatus } from "@renderer/lib/loudness";
 import { useMeasurers } from "@renderer/lib/measurers";
 import { searchTags } from "@renderer/lib/tagSearch";
+import { useCollections } from "@renderer/contexts/CollectionsContext";
+import { sortValue } from "@renderer/lib/collectionSort";
 
 /** The sidebar's widest (px), dragging its right edge. */
 const SIDEBAR_MAX = 400;
@@ -1322,10 +1324,41 @@ export default function Sidebar({
 
     const isSearching = search.trim().length > 0;
 
-    // The collections in name order, always (selecting one doesn't move it).
-    const byName = [...folders].sort((a, b) =>
+    // The collections in name order, or by a date field (selecting one
+    // doesn't move it). By a date: those with none go last, by name.
+    const nameOrder = [...folders].sort((a, b) =>
         a.name.localeCompare(b.name, undefined, { sensitivity: "base" }),
     );
+    const { fields: collectionFields, valuesOf } = useCollections();
+    const dateFields = collectionFields.filter((f) => f.type === "date");
+    const [listSort, setListSortState] = useState<{ field: number; dir: 1 | -1 } | null>(() => {
+        try {
+            return JSON.parse(localStorage.getItem("collections.sidebarSort") ?? "null");
+        } catch {
+            return null;
+        }
+    });
+    const setListSort = (v: typeof listSort) => {
+        setListSortState(v);
+        localStorage.setItem("collections.sidebarSort", JSON.stringify(v));
+    };
+    const sortField = listSort ? dateFields.find((f) => f.id === listSort.field) : undefined;
+    const byName = sortField
+        ? nameOrder
+              .map((n, i) => ({ n, i, k: sortValue(sortField, valuesOf(n.relativePath, sortField.id)) }))
+              .sort((a, b) => {
+                  if (a.k === null || b.k === null) return a.k === b.k ? a.i - b.i : a.k === null ? 1 : -1;
+                  return (a.k < b.k ? -1 : a.k > b.k ? 1 : a.i - b.i) * listSort!.dir;
+              })
+              .map((x) => x.n)
+        : nameOrder;
+    const [sortMenu, setSortMenu] = useState(false);
+    useEffect(() => {
+        if (!sortMenu) return;
+        const close = () => setSortMenu(false);
+        window.addEventListener("mousedown", close);
+        return () => window.removeEventListener("mousedown", close);
+    }, [sortMenu]);
     // Unsorted is selected like a collection; it counts while its row shows.
     const unsortedShown = unsortedCount > 0 || alwaysShowUnsorted;
     const unsortedChecked = checkedFolders.has(UNSORTED);
@@ -1553,6 +1586,61 @@ export default function Sidebar({
                                         ✕
                                     </button>
                                 )}
+                                {dateFields.length > 0 && (
+                                    <div className="relative flex-shrink-0">
+                                        <button
+                                            onMouseDown={(e) => {
+                                                e.preventDefault();
+                                                e.stopPropagation();
+                                            }}
+                                            onClick={() => setSortMenu(!sortMenu)}
+                                            title={sortField ? `Sorted by ${sortField.name}` : "Sort the collections by a date field"}
+                                            className={`flex h-6 items-center justify-center rounded-md px-1 text-xs transition-colors hover:bg-neutral-800 hover:text-neutral-200 ${
+                                                sortField ? "text-neutral-200" : "text-neutral-500"
+                                            }`}
+                                        >
+                                            ⇅
+                                        </button>
+                                        {sortMenu && (
+                                            <div
+                                                className="absolute right-0 top-full z-40 mt-1 w-56 rounded-md border border-neutral-700 bg-neutral-900 py-1 text-xs shadow-xl"
+                                                onMouseDown={(e) => e.stopPropagation()}
+                                            >
+                                                {[null, ...dateFields.flatMap((f) => [{ field: f.id, dir: 1 as const }, { field: f.id, dir: -1 as const }])].map(
+                                                    (opt) => {
+                                                        const f = opt && dateFields.find((d) => d.id === opt.field);
+                                                        const on =
+                                                            opt === null
+                                                                ? !sortField
+                                                                : !!sortField && listSort?.field === opt.field && listSort.dir === opt.dir;
+                                                        return (
+                                                            <button
+                                                                key={opt ? `${opt.field}:${opt.dir}` : "name"}
+                                                                onClick={() => {
+                                                                    setListSort(opt);
+                                                                    setSortMenu(false);
+                                                                }}
+                                                                className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-neutral-200 hover:bg-neutral-800"
+                                                            >
+                                                                <span className="w-3 text-neutral-400">{on ? "✓" : ""}</span>
+                                                                {f ? (
+                                                                    <span className="truncate">
+                                                                        {f.name}{" "}
+                                                                        <span className="text-neutral-500">
+                                                                            {opt!.dir === 1 ? "oldest first" : "newest first"}
+                                                                        </span>
+                                                                    </span>
+                                                                ) : (
+                                                                    "Name"
+                                                                )}
+                                                            </button>
+                                                        );
+                                                    },
+                                                )}
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
                                 <button
                                     // Keep focus off the button, so the name
                                     // box gets it.
@@ -1683,7 +1771,7 @@ export default function Sidebar({
                     }}
                 />
                 <NavItem
-                    title={"Tag Manager"}
+                    title={"Manage (tags, coverage, collections)"}
                     icon={<TagIcon className="w-5"/>}
                     active={view === "tag-manager"}
                     onClick={() => setView("tag-manager")}

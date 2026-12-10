@@ -436,3 +436,101 @@ SEARCHES LEARN FROM PICKS
 [ ] Picking from the file view box's Recent list (empty box) doesn't
     count; picking from its search does
 [ ] Survives a restart; another library has its own
+
+COLLECTION FIELDS: OLD METADATA GONE
+[ ] First open: a backup "pre-migration" appears in _sift/backups; the
+    old metadata (and its values) is gone; nothing else changed
+[ ] Browse looking at a collection: no Edit / Save form any more; the
+    panel sits on the right: picture + name → fields → facts → folder
+    tags / noes
+[ ] The tag button in Browse's toolbar now opens Batch Tag only (folder
+    tags moved into the collection panel)
+
+COLLECTION PANEL
+[ ] Click the name: rename in place; Enter renames (the sidebar follows);
+    Esc leaves it; a taken name shows its error under the box
+[ ] Right-click a file in Browse → "Use as collection picture": the panel,
+    sidebar and file view pick it up; ⌘Z puts the old one back
+[ ] File view (Browse): right-click the header (collection / filename) →
+    same item; not offered for Unsorted files
+[ ] "+ field": typing "sou" finds "Source"; "source" (any case) never
+    offers Create; a new name's last row is Create field "…" → type
+    buttons → Create; the new field opens ready to type
+[ ] Picking an existing field adds an empty slot, open to type in
+[ ] Click a value, Enter commits (one ⌘Z each); Esc puts it back; an
+    emptied value + Enter clears it
+[ ] A date: "March 14 2016", "3/14/2016", "14 Mar 2016", "2016" all go in
+    as 2016-03-14 / 2016; "someday" shows a short red message, stays open
+[ ] A link: shows its site's display (or the domain + short path); hover
+    = full link; click opens it; the pencil edits the full link
+[ ] Unmatched link: hover shows "Make a site" → Sites opens with the new
+    site filled in (tiktok.com/@x → tiktok.com/@{handle}, @{handle})
+[ ] Several values: list with ⋮⋮, drag reorders (kept on reload), × on
+    hover removes, "+ add" stays open for the next one
+[ ] Show on every collection: the field's empty slot shows on every
+    collection; off: only where it has a value
+[ ] Facts: files (photos · videos · GIFs), size, average rank · place
+    among collections, unseen · rough · settled, stamped waiting,
+    answered %; read-only (italic)
+[ ] "N unseen" → Compare with only that collection selected; "N waiting"
+    the same; "60%" → Pass lobby with that collection selected
+[ ] Unsorted: name only, no fields or folder tags, facts shown
+
+MANAGE → COLLECTIONS
+[ ] Sidebar icon tooltip says Manage; tabs Tags | Coverage | Collections
+[ ] One row per collection, Unsorted last (facts only, dots in fields)
+[ ] "+" in the header: name, type, several values, show on every
+    collection → a new column
+[ ] ⋯ on a header: rename (Enter or click away), change type, several
+    values, show on every collection, Hide column, Delete field…
+[ ] Text → date with "whenever" in one collection: confirm lists it as
+    dropped; others converted; ⌘Z brings it back
+[ ] Several → one value: confirm lists the extra values
+[ ] Delete field: says how many collections lose a value; ⌘Z restores it
+    with every value
+[ ] Hide column: gone here only; the panel still shows it; Columns menu
+    brings it back
+[ ] Columns menu: facts as columns (italic, right-aligned), sortable, not
+    editable; unseen / stamped / answered clickable
+[ ] Click a header: sort ↑, again ↓, again off; empty values last both
+    ways
+[ ] Drag a header onto another: field order changes here AND in panels
+[ ] Wide table: collection column stays put scrolling sideways, header
+    stays put scrolling down; long text cut off until clicked
+[ ] Several-values cell: count ("3 values"), or the sites' icons when
+    every link has one; click opens the list over it
+[ ] Click a collection name: rename in place
+
+SITES
+[ ] Sites button (Collections tab) opens the window; Done / Esc / click
+    outside closes
+[ ] + Site: name, pattern, display, Add; a bad pattern says why
+[ ] instagram.com/{handle} shows https://www.instagram.com/x/?lang=en as
+    @x; tiktok.com/@{handle} shows tiktok.com/@x as @x
+[ ] Icon: paste SVG markup (click away) or Choose a .svg file; drawn in
+    the text color; a script inside it does nothing
+[ ] Two sites matching one link: the first wins; drag ⋮⋮ to reorder and
+    the links change at once
+[ ] Edit a site's display: every link re-shows at once; delete it: back
+    to domain display; ⌘Z brings the site back
+[ ] "N links" beside each site; the line at the bottom counts unmatched
+
+TOP BAR: FIELDS
+[ ] Typing a word from a text field suggests it (field name dim beside);
+    Space Space adds "Place has "tokyo""; files narrow to collections
+    with it
+[ ] A site name ("insta") suggests "Instagram · any link in Source"; a
+    handle suggests "@x"; both narrow to collections with them
+[ ] A date field's name → range box: "2015" to "2018" (spaces type:
+    "Mar 2016"; two quick Spaces or Enter confirm); "Broke ground
+    2015–2018"; unreadable date says why, stays open; click the piece to
+    edit it
+[ ] ⇧ on the second Space: WITHOUT
+[ ] With a collection picked too: both apply (AND)
+[ ] Several-values field: matches if any value does
+[ ] Compare / Sweep / Pass narrow the same way
+
+SIDEBAR SORT
+[ ] With a date field: ⇅ beside + in the collections search row; menu:
+    Name, then each date field oldest / newest first; no value = last
+[ ] Several dates: sorts by the earliest; survives a restart

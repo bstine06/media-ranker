@@ -16,6 +16,7 @@ import { library } from "./ipc/context";
 import { registerLibraryHandlers } from "./ipc/library";
 import { registerHistoryHandlers } from "./ipc/history";
 import { registerFoldersHandlers } from "./ipc/folders";
+import { registerCollectionsHandlers } from "./ipc/collections";
 import { registerFolderRulesHandlers } from "./ipc/folderRules";
 import { registerFilesHandlers } from "./ipc/files";
 import { registerExportsHandlers } from "./ipc/exports";
@@ -33,6 +34,7 @@ function registerIpcHandlers(): void {
     registerLibraryHandlers();
     registerHistoryHandlers();
     registerFoldersHandlers();
+    registerCollectionsHandlers();
     registerFolderRulesHandlers();
     registerFilesHandlers();
     registerExportsHandlers();

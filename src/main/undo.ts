@@ -40,9 +40,10 @@ const MAX_ENTRIES = 200;
 const TRACKED_TABLES = [
     "tag_categories",
     "tags",
-    "metadata_fields",
     "folders",
-    "folder_metadata",
+    "collection_fields",
+    "collection_values",
+    "link_sites",
     "folder_tags",
     "folder_noes",
     "files",

@@ -108,33 +108,28 @@ const api = {
     getThumbnailPath: (hash: string): Promise<string | null> =>
         ipcRenderer.invoke("get-thumbnail-path", hash),
 
-    getFolderMetadata: (
-        folderRelPath: string,
-    ): Promise<{ key: string; value: string; type: string }[]> =>
-        ipcRenderer.invoke("get-folder-metadata", folderRelPath),
-
-    setFolderMetadataField: (
-        folderRelPath: string,
-        key: string,
-        value: string,
-        type?: string,
-    ): Promise<void> =>
-        ipcRenderer.invoke(
-            "set-folder-metadata-field",
-            folderRelPath,
-            key,
-            value,
-            type ?? "string",
-        ),
-
-    deleteFolderMetadataField: (
-        folderRelPath: string,
-        key: string,
-    ): Promise<void> =>
-        ipcRenderer.invoke("delete-folder-metadata-field", folderRelPath, key),
-
-    getMetadataFields: (): Promise<string[]> =>
-        ipcRenderer.invoke("get-metadata-fields"),
+    // ── Collection fields, sites and facts (main/ipc/collections.ts) ──
+    collectionsState: (): Promise<unknown> => ipcRenderer.invoke("collections:state"),
+    collectionFacts: (): Promise<unknown> => ipcRenderer.invoke("collections:facts"),
+    createCollectionField: (input: { name: string; type: string; multi: boolean; everywhere: boolean }): Promise<unknown> =>
+        ipcRenderer.invoke("collections:create-field", input),
+    renameCollectionField: (id: number, name: string): Promise<unknown> =>
+        ipcRenderer.invoke("collections:rename-field", id, name),
+    setCollectionFieldEverywhere: (id: number, on: boolean): Promise<void> =>
+        ipcRenderer.invoke("collections:set-everywhere", id, on),
+    collectionFieldChangePreview: (id: number, type: string, multi: boolean): Promise<unknown> =>
+        ipcRenderer.invoke("collections:change-preview", id, type, multi),
+    changeCollectionField: (id: number, type: string, multi: boolean): Promise<unknown> =>
+        ipcRenderer.invoke("collections:change-field", id, type, multi),
+    collectionFieldUsage: (id: number): Promise<number> => ipcRenderer.invoke("collections:field-usage", id),
+    deleteCollectionField: (id: number): Promise<void> => ipcRenderer.invoke("collections:delete-field", id),
+    reorderCollectionFields: (ids: number[]): Promise<void> => ipcRenderer.invoke("collections:reorder-fields", ids),
+    setCollectionValues: (path: string, fieldId: number, values: string[]): Promise<unknown> =>
+        ipcRenderer.invoke("collections:set-values", path, fieldId, values),
+    createLinkSite: (input: unknown): Promise<unknown> => ipcRenderer.invoke("collections:create-site", input),
+    updateLinkSite: (id: number, input: unknown): Promise<unknown> => ipcRenderer.invoke("collections:update-site", id, input),
+    deleteLinkSite: (id: number): Promise<void> => ipcRenderer.invoke("collections:delete-site", id),
+    reorderLinkSites: (ids: number[]): Promise<void> => ipcRenderer.invoke("collections:reorder-sites", ids),
 
     setFolderProfileImage: (
         folderRelPath: string,
@@ -323,7 +318,7 @@ const api = {
         otherFiles: number;
         subfolders: number;
         tags: string[];
-        metadata: number;
+        fields: number;
         profileImage: boolean;
     } | null> => ipcRenderer.invoke("folder:delete-preview", folderRelPath),
     deleteFolder: (

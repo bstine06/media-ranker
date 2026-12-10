@@ -16,6 +16,7 @@ import { PendingChangeProvider } from "./contexts/PendingChangeContext";
 import { MediaLayerProvider } from "./media/MediaLayer";
 import { ExportsProvider } from "./contexts/ExportsContext";
 import { SubfolderProvider } from "./contexts/SubfolderContext";
+import { CollectionsProvider } from "./contexts/CollectionsContext";
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
@@ -33,7 +34,9 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
                                                 <PendingChangeProvider>
                                                     <MediaLayerProvider>
                                                         <ExportsProvider>
-                                                            <App />
+                                                            <CollectionsProvider>
+                                                                <App />
+                                                            </CollectionsProvider>
                                                         </ExportsProvider>
                                                     </MediaLayerProvider>
                                                 </PendingChangeProvider>

@@ -9,6 +9,8 @@ import { newLibrary, addFile, tag } from "./helpers";
 // without losing anything that's still used.
 
 const version = () => getDb().pragma("user_version", { simple: true }) as number;
+/** The version a library is at after opening (schema.ts SCHEMA_VERSION). */
+const CURRENT = 7;
 const backups = (dir: string) =>
     readdirSync(path.join(dir, "_sift", "backups")).filter((n) => n.includes(".pre-migration."));
 
@@ -34,7 +36,7 @@ function reopenAs(dir: string, oldVersion: number) {
 describe("migrations", () => {
     it("a new library is at the current version", () => {
         newLibrary();
-        expect(version()).toBe(6);
+        expect(version()).toBe(CURRENT);
     });
 
     it("an up-to-date library opens without a new backup, data intact", () => {
@@ -62,7 +64,7 @@ describe("migrations", () => {
         const before = backups(dir).length;
         reopenAs(dir, 2);
         expect(backups(dir).length).toBe(before + 1);
-        expect(version()).toBe(6);
+        expect(version()).toBe(CURRENT);
         const left = getDb().prepare(`SELECT tag_id, rejected, passed FROM tag_checks ORDER BY tag_id`).all();
         expect(left).toEqual([
             { tag_id: dog, rejected: 1, passed: 0 },
@@ -112,7 +114,7 @@ describe("migrations", () => {
         const files = db.prepare(`SELECT * FROM files ORDER BY id`).all();
         const before = backups(dir).length;
         reopenAs(dir, 3);
-        expect(version()).toBe(6);
+        expect(version()).toBe(CURRENT);
         expect(backups(dir).length).toBe(before + 1);
         expect(columns("tag_checks")).not.toContain("seconds");
         expect(columns("tag_categories")).not.toContain("quick_tags");
@@ -130,7 +132,7 @@ describe("migrations", () => {
     it("v4 on a library that never had those columns is fine", () => {
         const dir = newLibrary();
         reopenAs(dir, 3);
-        expect(version()).toBe(6);
+        expect(version()).toBe(CURRENT);
         recordPick([addFile("a.jpg").id, addFile("b.jpg").id]);
         expect(getDb().prepare(`SELECT COUNT(*) AS n FROM comparisons`).get()).toEqual({ n: 1 });
     });
@@ -157,7 +159,7 @@ describe("migrations", () => {
         db.prepare(`INSERT INTO feed_history (tree, used_at) VALUES (?, '2026-01-01')`).run(plain);
         const before = backups(dir).length;
         reopenAs(dir, 4);
-        expect(version()).toBe(6);
+        expect(version()).toBe(CURRENT);
         expect(backups(dir).length).toBe(before + 1);
         const tables = (getDb().prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all() as { name: string }[]).map((r) => r.name);
         expect(tables).not.toContain("feeds");
@@ -169,7 +171,7 @@ describe("migrations", () => {
         const dir = newLibrary();
         getDb().prepare(`INSERT INTO feed_history (tree) VALUES (?)`).run(JSON.stringify({ kind: "tag", id: 1 }));
         reopenAs(dir, 5);
-        expect(version()).toBe(6);
+        expect(version()).toBe(CURRENT);
         expect(getDb().prepare(`SELECT tree FROM feed_history`).all()).toEqual([]);
         // Filters used after that are kept.
         getDb().prepare(`INSERT INTO feed_history (tree) VALUES (?)`).run(JSON.stringify({ kind: "tag", id: 2 }));
@@ -191,7 +193,26 @@ describe("migrations", () => {
     it("v5 on a library that never had feeds is fine", () => {
         const dir = newLibrary();
         reopenAs(dir, 4);
-        expect(version()).toBe(6);
+        expect(version()).toBe(CURRENT);
         expect(columns("feed_history")).toEqual(["id", "tree", "used_at"]);
+    });
+    it("v7 drops the old folder metadata, values and all, after a backup", () => {
+        const dir = newLibrary();
+        getDb().exec(`
+            CREATE TABLE metadata_fields (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, type TEXT NOT NULL);
+            CREATE TABLE folder_metadata (id INTEGER PRIMARY KEY, folder_id INTEGER, field_id INTEGER, value TEXT);
+            INSERT INTO metadata_fields (id, name, type) VALUES (1, 'Source', 'string');
+            INSERT INTO folder_metadata (folder_id, field_id, value) VALUES (1, 1, 'x');
+        `);
+        const before = backups(dir).length;
+        reopenAs(dir, 6);
+        expect(version()).toBe(CURRENT);
+        expect(backups(dir).length).toBe(before + 1);
+        const tables = (getDb().prepare(`SELECT name FROM sqlite_master WHERE type = 'table'`).all() as { name: string }[]).map(
+            (t) => t.name,
+        );
+        expect(tables).not.toContain("folder_metadata");
+        expect(tables).not.toContain("metadata_fields");
+        expect(tables).toContain("collection_fields");
     });
 });

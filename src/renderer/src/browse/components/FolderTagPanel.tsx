@@ -101,7 +101,11 @@ export default function FolderTagPanel({
     selectedFiles = [],
     shownFiles = [],
     onAfterBatch,
+    part,
 }: {
+    /** rules: the collection's tags and noes (inside the collection
+     *  panel); batch: Batch Tag (its own panel). */
+    part: "rules" | "batch";
     folderTags: DbTag[];
     onAddFolderTag: (tag: string) => Promise<FolderRuleResult>;
     onRemoveFolderTag: (tag: string) => Promise<void>;
@@ -416,11 +420,11 @@ export default function FolderTagPanel({
     const noPills = folderNoes.map((t) => (tagMap.get(t.id) ?? t) as DbTagWithCategory);
 
     return (
-        <div className="flex flex-col w-full h-full bg-neutral-900 border-neutral-800 overflow-y-auto">
-            {activeFolder && (
+        <div className={part === "batch" ? "flex flex-col w-full h-full bg-neutral-900 border-neutral-800 overflow-y-auto" : "flex flex-col w-full"}>
+            {activeFolder && part === "rules" && (
                 <>
                     {/* Header */}
-                    <div className="px-4 py-3 border-b border-neutral-800">
+                    <div className="px-4 pt-3 pb-1">
                         <p className="text-[11px] uppercase tracking-wider text-neutral-400 font-medium">
                             Folder Tags
                         </p>
@@ -493,7 +497,8 @@ export default function FolderTagPanel({
             )}
 
             {/* Batch Tag Section */}
-            <div className="border-t border-neutral-800">
+            {part === "batch" && (
+            <div>
                 {/* Header */}
                 <div className="px-4 py-3 border-b border-neutral-800">
                     <p className="text-[11px] uppercase tracking-wider text-neutral-400 font-medium">
@@ -566,6 +571,7 @@ export default function FolderTagPanel({
                     )}
                 </div>
             </div>
+            )}
 
             {convert && (
                 <ConfirmDialog

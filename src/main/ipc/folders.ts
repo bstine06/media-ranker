@@ -1,16 +1,14 @@
 import { BrowserWindow, ipcMain } from "electron";
 import path, { join } from "path";
 import {
+    countFolderFields,
     countFolderFiles,
     countRootFiles,
-    deleteFolderMetadataField,
     deleteFolderTree,
-    getAllMetadataFieldNames,
     getFileByPath,
     getFilesByFolder,
     getFilesByPathPrefix,
     getFolderByPath,
-    getFolderMetadataByPath,
     getRootFiles,
     getTagsForFolderByPath,
     markFileMissingById,
@@ -19,7 +17,6 @@ import {
     removeTagFromFolderByPath,
     renameFolderPath,
     renameFolderPaths,
-    setFolderMetadataField,
     setFolderProfileImageByPath,
     tagsRuledOutByFolder,
     upsertFolder,
@@ -44,45 +41,13 @@ import {
 } from "./context";
 import { pendingAppRenames } from "../watcher";
 
-// Collections: reading them, their metadata and pictures, creating,
+// Collections: reading them, their pictures, creating,
 // renaming, deleting, and moving files into them.
 
 export function registerFoldersHandlers(): void {
     ipcMain.handle("get-subfolders", () => {
         if (!library.rootPath) return [];
         return getFolderTree(library.rootPath);
-    });
-
-    ipcMain.handle("get-folder-metadata", (_event, folderRelPath: string) => {
-        return getFolderMetadataByPath(folderRelPath);
-    });
-
-    ipcMain.handle(
-        "set-folder-metadata-field",
-        (
-            _event,
-            folderRelPath: string,
-            key: string,
-            value: string,
-            type: string,
-        ) => {
-            record(`Set ${key} on ${folderLabel(folderRelPath)}`, () =>
-                setFolderMetadataField(folderRelPath, key, value, type as any),
-            );
-        },
-    );
-
-    ipcMain.handle(
-        "delete-folder-metadata-field",
-        (_event, folderRelPath: string, key: string) => {
-            record(`Removed ${key} from ${folderLabel(folderRelPath)}`, () =>
-                deleteFolderMetadataField(folderRelPath, key),
-            );
-        },
-    );
-
-    ipcMain.handle("get-metadata-fields", () => {
-        return getAllMetadataFieldNames();
     });
 
     ipcMain.handle(
@@ -372,7 +337,7 @@ export function registerFoldersHandlers(): void {
     // ── Deleting a folder (Browse) ───────────────────────────────────────
     // What deleting would affect, for the confirm: its media files, other
     // files in it (not media: they go to the Trash with the folder either
-    // way), subfolders, and what only the folder holds (tags, metadata,
+    // way), subfolders, and what only the folder holds (tags, field values,
     // profile image).
     ipcMain.handle("folder:delete-preview", async (_event, folderRelPath: string) => {
         if (!library.rootPath) return null;
@@ -408,7 +373,7 @@ export function registerFoldersHandlers(): void {
             tags: getTagsForFolderByPath(folderRelPath)
                 .filter((t) => !t.inherited)
                 .map((t) => t.name),
-            metadata: getFolderMetadataByPath(folderRelPath).length,
+            fields: folder ? countFolderFields(folder.id) : 0,
             profileImage: !!folder?.profile_image_hash,
         };
     });
@@ -416,7 +381,7 @@ export function registerFoldersHandlers(): void {
     // Delete a folder. "unsort": its media moves to the library root
     // (Unsorted) first, keeping scores, tags and history; "trash": it all
     // goes to the Trash. The folder itself (with anything left in it) goes
-    // to the Trash, and its tags, metadata and profile image are dropped.
+    // to the Trash, and its tags, field values and profile image are dropped.
     // If any file can't be moved to Unsorted, nothing is deleted.
     ipcMain.handle(
         "folder:delete",

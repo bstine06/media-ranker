@@ -43,13 +43,6 @@ export function initDb(rootPath: string): Database.Database {
             category_id INTEGER REFERENCES tag_categories(id) ON DELETE SET NULL
         );
 
-        CREATE TABLE IF NOT EXISTS metadata_fields (
-            id   INTEGER PRIMARY KEY AUTOINCREMENT,
-            name TEXT    NOT NULL UNIQUE,
-            type TEXT    NOT NULL DEFAULT 'string'
-                CHECK(type IN ('string', 'number', 'date', 'url'))
-        );
-
         CREATE TABLE IF NOT EXISTS folders (
             id                 INTEGER PRIMARY KEY AUTOINCREMENT,
             path               TEXT    NOT NULL UNIQUE,
@@ -58,12 +51,39 @@ export function initDb(rootPath: string): Database.Database {
             date_added         TEXT    NOT NULL DEFAULT (datetime('now'))
         );
 
-        CREATE TABLE IF NOT EXISTS folder_metadata (
+        -- Collection fields (collectionFields.ts): defined once for the
+        -- library. name: one per name in any case. multi: a collection holds
+        -- an ordered list. everywhere: an empty slot in every panel.
+        -- position: the one order for fields (table columns, panels).
+        CREATE TABLE IF NOT EXISTS collection_fields (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            name       TEXT    NOT NULL UNIQUE COLLATE NOCASE,
+            type       TEXT    NOT NULL CHECK(type IN ('date', 'link', 'text')),
+            multi      INTEGER NOT NULL DEFAULT 0,
+            everywhere INTEGER NOT NULL DEFAULT 0,
+            position   INTEGER NOT NULL DEFAULT 0
+        );
+
+        -- A collection's values for a field, in its order (position). A date
+        -- is partial ISO (yyyy, yyyy-mm, yyyy-mm-dd); a link the full URL.
+        CREATE TABLE IF NOT EXISTS collection_values (
             id        INTEGER PRIMARY KEY AUTOINCREMENT,
             folder_id INTEGER NOT NULL REFERENCES folders(id) ON DELETE CASCADE,
-            field_id  INTEGER NOT NULL REFERENCES metadata_fields(id) ON DELETE CASCADE,
-            value     TEXT    NOT NULL,
-            UNIQUE (folder_id, field_id)
+            field_id  INTEGER NOT NULL REFERENCES collection_fields(id) ON DELETE CASCADE,
+            position  INTEGER NOT NULL DEFAULT 0,
+            value     TEXT    NOT NULL
+        );
+
+        -- Sites: how the links they match show (pattern + display template,
+        -- an optional SVG icon). Shared by every link field; the first in
+        -- position order that matches a link wins.
+        CREATE TABLE IF NOT EXISTS link_sites (
+            id       INTEGER PRIMARY KEY AUTOINCREMENT,
+            name     TEXT    NOT NULL,
+            pattern  TEXT    NOT NULL,
+            display  TEXT    NOT NULL,
+            icon     TEXT,
+            position INTEGER NOT NULL DEFAULT 0
         );
 
         CREATE TABLE IF NOT EXISTS folder_tags (
@@ -199,6 +219,8 @@ export function initDb(rootPath: string): Database.Database {
         CREATE INDEX IF NOT EXISTS idx_tag_implications_implies ON tag_implications(implies_id);
         CREATE INDEX IF NOT EXISTS idx_tag_implied_implied ON tag_implied(implied_id);
         CREATE INDEX IF NOT EXISTS idx_tag_checks_tag    ON tag_checks(tag_id);
+        CREATE INDEX IF NOT EXISTS idx_collection_values ON collection_values(folder_id, field_id, position);
+        CREATE INDEX IF NOT EXISTS idx_collection_values_field ON collection_values(field_id);
     `);
 
     // ── Migrations (safe to run on every startup) ──────────────────────────
@@ -219,15 +241,15 @@ export function initDb(rootPath: string): Database.Database {
 
     // Only top-level folders are collections. Older versions of the watcher
     // made rows for every subfolder; the empty ones are dropped. Ones that
-    // carry tags, metadata or a profile image (older versions let you open a
-    // subfolder and edit it) are kept untouched.
+    // carry tags, field values or a profile image (older versions let you
+    // open a subfolder and edit it) are kept untouched.
     db.exec(`
         DELETE FROM folders
         WHERE instr(path, '/') > 0
           AND profile_image_hash IS NULL
           AND id NOT IN (SELECT folder_id FROM folder_tags)
           AND id NOT IN (SELECT folder_id FROM folder_noes)
-          AND id NOT IN (SELECT folder_id FROM folder_metadata)
+          AND id NOT IN (SELECT folder_id FROM collection_values)
     `);
     // Both idempotent and cheap, so they also run on every open to repair
     // anything that drifted (e.g. a subfolder moved in Finder).
@@ -260,6 +282,9 @@ export function initDb(rootPath: string): Database.Database {
         // Version 6: the filter builder is gone (the top bar's rows
         // replace it); recent filters made with it go.
         if (version < 6) db.exec(`DELETE FROM feed_history`);
+        // Version 7: the old free-form folder metadata is gone, values and
+        // all (collection fields replace it; nothing carries over).
+        if (version < 7) db.exec(`DROP TABLE IF EXISTS folder_metadata; DROP TABLE IF EXISTS metadata_fields;`);
         dropTagsCoveredByInheritance();
         if (version < SCHEMA_VERSION) db.pragma(`user_version = ${SCHEMA_VERSION}`);
     }
@@ -270,8 +295,9 @@ export function initDb(rootPath: string): Database.Database {
 // Data migrations done so far (PRAGMA user_version). 1: inherited folder
 // tags. 2: merged case-duplicate tags. 3: Sweep's tag seconds cleared.
 // 4: unused columns dropped (DROPPED_COLUMNS). 5: saved feeds and "more
-// like this" search marks dropped. 6: recent filters cleared.
-const SCHEMA_VERSION = 6;
+// like this" search marks dropped. 6: recent filters cleared. 7: the old
+// folder metadata dropped (collection fields replace it).
+const SCHEMA_VERSION = 7;
 
 /** Columns version 4 drops (older libraries have them). */
 const DROPPED_COLUMNS: [string, string][] = [

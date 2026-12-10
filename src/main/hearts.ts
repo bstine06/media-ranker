@@ -112,6 +112,18 @@ export function heartQueue(folderPrefixes: string[] | null, filter: FilterNode |
     return rows.map(({ heart_sessions, ...file }) => ({ file: file as DbFile, sessions: heart_sessions }));
 }
 
+/** Stamped files waiting for Compare, by collection (folder id; null:
+ *  Unsorted). */
+export function waitingByFolder(): Map<number | null, number> {
+    const rows = getDb()
+        .prepare(
+            `SELECT f.folder_id AS folder, COUNT(*) AS n FROM files f JOIN hearts h ON h.file_id = f.id
+             WHERE f.status = 'active' AND ${WAITING} GROUP BY f.folder_id`,
+        )
+        .all() as { folder: number | null; n: number }[];
+    return new Map(rows.map((r) => [r.folder, r.n]));
+}
+
 /** Sweep: adds skips (weighted seconds) to files. Deleted files are skipped. */
 export function addSweepSkips(entries: { fileId: number; weight: number }[]): void {
     const db = getDb();

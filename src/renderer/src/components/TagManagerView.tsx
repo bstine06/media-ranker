@@ -1,4 +1,5 @@
 import { TagDescription } from "./TagDescription";
+import CollectionsTable from "./collections/CollectionsTable";
 import { useTags } from "@renderer/contexts/TagsContext";
 import {
     DbTag,
@@ -1066,7 +1067,7 @@ export default function TagManagerView({
     const { allTags, allCategories, tagMap, refreshTags, updateTag, updateCategory, reorderTags } =
         useTags();
     const { openLobby } = usePass();
-    const [tab, setTab] = useState<"tags" | "coverage">("tags");
+    const [tab, setTab] = useState<"tags" | "coverage" | "collections">("tags");
     const coverage = useTagCoverage(active);
     // The tag a dragged tag would be dropped in front of.
     const [dropBeforeId, setDropBeforeId] = useState<number | null>(null);
@@ -1224,7 +1225,7 @@ export default function TagManagerView({
     return (
         <div className="flex flex-1 flex-col overflow-hidden w-full">
             <div className="flex items-center gap-1 border-b border-neutral-800 px-4 py-2 flex-shrink-0">
-                {(["tags", "coverage"] as const).map((t) => (
+                {(["tags", "coverage", "collections"] as const).map((t) => (
                     <button
                         key={t}
                         onClick={() => setTab(t)}
@@ -1234,10 +1235,12 @@ export default function TagManagerView({
                                 : "text-neutral-500 hover:text-neutral-300"
                         }`}
                     >
-                        {t === "tags" ? "Tags" : "Coverage"}
+                        {t === "tags" ? "Tags" : t === "coverage" ? "Coverage" : "Collections"}
                     </button>
                 ))}
             </div>
+
+            {tab === "collections" && <CollectionsTable active={active} setView={setView} />}
 
             {tab === "coverage" && (
                 <TagCoverageView

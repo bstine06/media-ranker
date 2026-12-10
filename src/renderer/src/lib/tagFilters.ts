@@ -17,6 +17,12 @@ export function canonical(node: FilterNode): FilterNode {
     if (node.kind === "tag") return { kind: "tag", id: node.id, ...(node.state ? { state: node.state } : {}), ...w };
     if (node.kind === "files") return { kind: "files", ids: node.ids, label: node.label, ...w };
     if (node.kind === "measure") return { kind: "measure", measurer: node.measurer, min: node.min, max: node.max, ...w };
+    if (node.kind === "field") {
+        const { field, by } = node;
+        if (by === "site") return { kind: "field", field, by, site: node.site, ...w };
+        if (by === "date") return { kind: "field", field, by, min: node.min ?? null, max: node.max ?? null, ...w };
+        return { kind: "field", field, by, text: node.text, ...w };
+    }
     return { kind: "count", op: node.op, n: node.n, from: node.from, ...w };
 }
 

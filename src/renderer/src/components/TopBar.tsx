@@ -22,6 +22,10 @@ import ThumbnailImage from "@renderer/shared/components/ThumbnailImage";
 import SearchHistory from "@renderer/browse/components/SearchHistory";
 import { FolderIcon } from "./icons/FolderIcon";
 import { TagChip, chipStateOf, type ChipState } from "./TagChip";
+import { useCollections } from "@renderer/contexts/CollectionsContext";
+import { linkLabel, parseDate, siteFor, wordsOf } from "@renderer/lib/collectionValues";
+import { describeFieldPiece } from "@renderer/lib/fieldPiece";
+import { LinkGlyph, SiteIcon } from "./collections/LinkValue";
 
 // The top bar: the one place the selection is narrowed, over the media views
 // (Browse, Compare, Sweep, Pass). The box holds the words (a text search,
@@ -32,10 +36,12 @@ import { TagChip, chipStateOf, type ChipState } from "./TagChip";
 // What's applied sits in rows below. A row's pieces AND together; rows OR
 // together ("+ or" starts one). Collections, the look, Similar and the words
 // apply to every row. A click on a tag piece changes its state; on a
-// measurement or tag count, its numbers. "+" adds what has no name to type
+// measurement, tag count or date range, its numbers. Collection fields come
+// up too: a link field by its sites and handles, a text field by its
+// words, a date field as a range; they narrow the collections in play. "+" adds what has no name to type
 // (tag counts); Recent puts back a filter used before.
 
-type Kind = "tag" | "collection" | "measure";
+type Kind = "tag" | "collection" | "measure" | "field";
 
 /** Two Spaces this close together add the suggestion picked. */
 const DOUBLE_SPACE_MS = 500;
@@ -67,7 +73,23 @@ const OP_WORDS: Record<"<" | "=" | ">", string> = { "<": "fewer than", "=": "exa
 type Editor =
     | { kind: "measure"; row: number; at: number | null; measurer: string; min: string; max: string }
     | { kind: "count"; row: number; at: number | null; from: CountFrom; op: "<" | "=" | ">"; n: string }
-    | { kind: "tag"; row: number; at: number; id: number; state: ChipState };
+    | { kind: "tag"; row: number; at: number; id: number; state: ChipState }
+    | { kind: "date"; row: number; at: number | null; field: number; min: string; max: string; error: string | null };
+
+/** A field suggestion's key: "word:3:tokyo", "site:3:7", "value:3:<link>",
+ *  "date:3". */
+function fieldKeyPiece(key: string): FilterNode | { date: number } | null {
+    const a = key.indexOf(":");
+    const b = key.indexOf(":", a + 1);
+    const kind = key.slice(0, a);
+    const field = Number(key.slice(a + 1, b < 0 ? undefined : b));
+    const rest = b < 0 ? "" : key.slice(b + 1);
+    if (kind === "date") return { date: field };
+    if (kind === "word") return { kind: "field", field, by: "word", text: rest };
+    if (kind === "value") return { kind: "field", field, by: "value", text: rest };
+    if (kind === "site") return { kind: "field", field, by: "site", site: Number(rest) };
+    return null;
+}
 
 export default function TopBar({ view }: { view: View }): JSX.Element {
     const {
@@ -101,6 +123,7 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
         endLook,
     } = useFolders();
     const measurers = useMeasurers()?.measurers ?? [];
+    const { fields, sites, byField } = useCollections();
     const modelStatus = useModelStatus();
     const similar = useSimilarRequest();
     const inBrowse = view === "browse";
@@ -165,6 +188,34 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
 
     // ── Suggestions: what isn't applied yet ──
     const allPaths = useMemo(() => [UNSORTED, ...pathsOf(folders)], [folders]);
+    // Collection fields: link fields by their sites and handles, text fields
+    // by their words, date fields by name (a range to fill in).
+    const fieldCandidates = (): Candidate<Kind>[] => {
+        const out: Candidate<Kind>[] = [];
+        for (const f of fields) {
+            if (f.type === "date") {
+                if (byField.get(f.id)?.size) out.push({ kind: "field", key: `date:${f.id}`, name: f.name });
+                continue;
+            }
+            const values = new Set<string>();
+            for (const vs of byField.get(f.id)?.values() ?? []) vs.forEach((v) => values.add(v));
+            if (f.type === "link") {
+                const used = new Map<number, string>();
+                for (const url of values) {
+                    const hit = siteFor(url, sites);
+                    if (hit) used.set(hit.site.id, hit.site.name);
+                    const text = linkLabel(url, sites).text.replace(/^[^\p{L}\p{N}]+/u, "");
+                    out.push({ kind: "field", key: `value:${f.id}:${url}`, name: text || url });
+                }
+                for (const [id, name] of used) out.push({ kind: "field", key: `site:${f.id}:${id}`, name });
+            } else {
+                const words = new Set<string>();
+                for (const v of values) wordsOf(v).forEach((w) => w.length > 1 && words.add(w));
+                for (const w of words) out.push({ kind: "field", key: `word:${f.id}:${w}`, name: w });
+            }
+        }
+        return out;
+    };
     const rowKey = JSON.stringify(row);
     const candidates = useMemo<Candidate<Kind>[]>(() => {
         const inRow = (test: (p: FilterNode) => boolean) => row.some(test);
@@ -178,10 +229,16 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
             ...measurers
                 .filter((m) => m.on && !m.error && !inRow((p) => p.kind === "measure" && p.measurer === m.id))
                 .map((m) => ({ kind: "measure" as const, key: m.id, name: m.name })),
+            ...fieldCandidates().filter((c) => {
+                const piece = fieldKeyPiece(c.key);
+                if (!piece) return false;
+                if ("date" in piece) return !inRow((p) => p.kind === "field" && p.by === "date" && p.field === piece.date);
+                return !inRow((p) => samePieceLoose(p, piece));
+            }),
         ];
         // row: by value (rowKey), it's a new array each render.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [allTags, folders, measurers, folderPrefixes, checkedFolders, rowKey]);
+    }, [allTags, folders, measurers, folderPrefixes, checkedFolders, rowKey, fields, sites, byField]);
     // What's picked more often here comes higher (lib/pickWeights).
     const suggestions = useMemo(() => {
         if (!boxFocused) return [];
@@ -208,7 +265,42 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
             // From "all collections", the first one picked is the selection.
             else if (folderPrefixes === null) setAllChecked([s.key]);
             else if (!checkedFolders.has(s.key)) toggleFolder(s.key, [s.key]);
+        } else if (s.kind === "field") {
+            const piece = fieldKeyPiece(s.key);
+            if (!piece) return;
+            if ("date" in piece) setEditor({ kind: "date", row: activeRow, at: null, field: piece.date, min: "", max: "", error: null });
+            else putPiece(activeRow, keys.shift ? { ...piece, without: true } : piece, null);
         } else setEditor({ kind: "measure", row: activeRow, at: null, measurer: s.key, min: "", max: "" });
+    };
+
+    const fieldOf = (key: string) => {
+        const piece = fieldKeyPiece(key);
+        const id = piece && "date" in piece ? piece.date : (piece as { field?: number } | null)?.field;
+        return fields.find((f) => f.id === id);
+    };
+    const fieldSuggestionText = (key: string, name: string) => {
+        if (key.startsWith("value:")) return linkLabel(key.slice(key.indexOf(":", 6) + 1), sites).text;
+        return name;
+    };
+    const fieldSuggestionNote = (key: string) => {
+        const f = fieldOf(key);
+        if (!f) return "";
+        if (key.startsWith("date:")) return "date range";
+        if (key.startsWith("site:")) return `any link in ${f.name}`;
+        return f.name;
+    };
+    const FieldSuggestionIcon = ({ k }: { k: string }) => {
+        const piece = fieldKeyPiece(k);
+        const site =
+            piece && !("date" in piece) && piece.kind === "field"
+                ? piece.by === "site"
+                    ? (sites.find((x) => x.id === piece.site) ?? null)
+                    : piece.by === "value"
+                      ? linkLabel(piece.text ?? "", sites).site
+                      : null
+                : null;
+        if (site?.icon) return <SiteIcon site={site} className="h-3.5 w-3.5 text-neutral-300" />;
+        return <FieldIcon type={fieldOf(k)?.type} />;
     };
 
     const onBoxKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -262,6 +354,20 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
         } else if (ed.kind === "count") {
             const n = num(ed.n);
             if (n !== null && n >= 0) putPiece(ed.row, { kind: "count", op: ed.op, n: Math.floor(n), from: ed.from }, ed.at);
+        } else if (ed.kind === "date") {
+            const read = (t: string) => (t.trim() ? parseDate(t) : null);
+            const min = read(ed.min);
+            const max = read(ed.max);
+            const bad = [min, max].find((d) => d && "error" in d) as { error: string } | undefined;
+            if (bad) {
+                // Unreadable: stays open, saying why.
+                setEditor({ ...ed, error: bad.error });
+                return;
+            }
+            const lo = min && "value" in min ? min.value : null;
+            const hi = max && "value" in max ? max.value : null;
+            if (lo !== null || hi !== null) putPiece(ed.row, { kind: "field", field: ed.field, by: "date", min: lo, max: hi }, ed.at);
+            else if (ed.at !== null) removePiece(ed.row, ed.at);
         }
         inputRef.current?.focus();
     };
@@ -287,6 +393,38 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
             closeEditor();
         }
     };
+
+    // A date box: a Space types (dates have spaces: "Mar 2016"); two close
+    // together confirm, as elsewhere (the first one's space comes out).
+    const onDateKey = (e: React.KeyboardEvent<HTMLInputElement>) => {
+        e.stopPropagation();
+        if (e.code === "Space") {
+            const now = Date.now();
+            if (now - editorSpace.current < DOUBLE_SPACE_MS && editor?.kind === "date") {
+                e.preventDefault();
+                editorSpace.current = 0;
+                const box = e.currentTarget;
+                const which = box.dataset.end === "max" ? "max" : "min";
+                const trimmed = editor[which].replace(/ $/, "");
+                const ed = { ...editor, [which]: trimmed };
+                setEditor(ed);
+                pendingClose.current = true;
+            } else editorSpace.current = now;
+        } else if (e.key === "Enter" || e.key === "Escape") {
+            e.preventDefault();
+            closeEditor();
+        } else {
+            // Only two Spaces in a row count ("Mar 14 2016" typed fast).
+            editorSpace.current = 0;
+        }
+    };
+    // Closing after a double Space waits for the space to come out first.
+    const pendingClose = useRef(false);
+    useEffect(() => {
+        if (!pendingClose.current) return;
+        pendingClose.current = false;
+        closeEditor();
+    });
 
     // ── Menus: "+", Recent, a summarized collection list ──
     const [menu, setMenu] = useState<"add" | "recent" | "collections" | null>(null);
@@ -376,6 +514,36 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
                         "deleted category"
                     )}{" "}
                     <span className="text-neutral-400">{OP_WORDS[n.op]}</span> {n.n}
+                </Pill>
+            );
+        }
+        if (n.kind === "field") {
+            const d = describeFieldPiece(n, fields, sites);
+            const type = fields.find((f) => f.id === n.field)?.type;
+            return (
+                <Pill
+                    key={k}
+                    icon={d.site?.icon ? <SiteIcon site={d.site} className="h-3.5 w-3.5 text-neutral-300" /> : <FieldIcon type={type} />}
+                    onClick={
+                        readOnly || n.by !== "date"
+                            ? undefined
+                            : () =>
+                                  setEditor({
+                                      kind: "date",
+                                      row: i,
+                                      at: k,
+                                      field: n.field,
+                                      min: n.min ?? "",
+                                      max: n.max ?? "",
+                                      error: null,
+                                  })
+                    }
+                    onRemove={remove}
+                    broken={d.broken}
+                    title="Narrows to the collections with this"
+                >
+                    {n.without ? "WITHOUT " : ""}
+                    <span className="text-neutral-400">{d.field}</span> {d.text}
                 </Pill>
             );
         }
@@ -480,10 +648,10 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
                         maxLength={300}
                         placeholder={
                             canSearch
-                                ? "Search by what's in it, or a tag, collection or measurement"
+                                ? "Search by what's in it, or a tag, collection, field or measurement"
                                 : modelStatus?.installed
-                                  ? "Tags, collections, measurements (words need the Model working)"
-                                  : "Tags, collections, measurements (words need the Model)"
+                                  ? "Tags, collections, fields, measurements (words need the Model working)"
+                                  : "Tags, collections, fields, measurements (words need the Model)"
                         }
                         className="min-w-0 flex-1 bg-transparent text-xs text-neutral-200 placeholder-neutral-600 outline-none"
                     />
@@ -517,17 +685,24 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
                                         <span className="flex min-w-0 items-center gap-1.5 text-neutral-200">
                                             {s.kind === "collection" ? (
                                                 <FolderAvatar path={s.key === UNSORTED ? null : s.key} />
+                                            ) : s.kind === "field" ? (
+                                                <FieldSuggestionIcon k={s.key} />
                                             ) : (
                                                 <GaugeIcon />
                                             )}
-                                            <span className="truncate">{s.name}</span>
+                                            <span className="truncate">{s.kind === "field" ? fieldSuggestionText(s.key, s.name) : s.name}</span>
+                                            {s.kind === "field" && (
+                                                <span className="shrink-0 text-[11px] text-neutral-500">
+                                                    {fieldSuggestionNote(s.key)}
+                                                </span>
+                                            )}
                                         </span>
                                     )}
                                 </div>
                             ))}
                             <p className="mt-1 border-t border-neutral-800 px-3 pt-1 text-[11px] text-neutral-500">
                                 Space Space adds · Tab next · tags: ⇧ without · ⌥ marked no · ⇧⌥ unanswered · collections: ⇧ all
-                                except
+                                except · fields: ⇧ without
                             </p>
                         </div>
                     )}
@@ -658,7 +833,7 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
                                         setActiveRow(0);
                                         applyFilter(null);
                                     }}
-                                    title="Take off every tag, measurement and tag count (collections and words stay)"
+                                    title="Take off every tag, field, measurement and tag count (collections and words stay)"
                                     className="rounded-full px-2 py-0.5 text-[11px] text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200"
                                 >
                                     Clear
@@ -719,6 +894,30 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
                                 <span className="text-neutral-400">{words}</span>
                             </button>
                         ))
+                    ) : editor.kind === "date" ? (
+                        <div className="flex flex-col gap-1">
+                            <div className="flex items-center gap-1.5">
+                                <FieldIcon type="date" />
+                                <span className="text-neutral-300">{fields.find((f) => f.id === editor.field)?.name ?? "deleted field"}</span>
+                                <span className="text-neutral-500">from</span>
+                                <DateBox
+                                    autoFocus
+                                    end="min"
+                                    value={editor.min}
+                                    onChange={(min) => setEditor({ ...editor, min, error: null })}
+                                    onKeyDown={onDateKey}
+                                />
+                                <span className="text-neutral-500">to</span>
+                                <DateBox
+                                    end="max"
+                                    value={editor.max}
+                                    onChange={(max) => setEditor({ ...editor, max, error: null })}
+                                    onKeyDown={onDateKey}
+                                />
+                                <span className="text-[11px] text-neutral-500">Space Space or Enter</span>
+                            </div>
+                            {editor.error && <span className="text-[11px] text-red-300">{editor.error}</span>}
+                        </div>
                     ) : editor.kind === "measure" ? (
                         <div className="flex items-center gap-1.5">
                             <GaugeIcon />
@@ -932,5 +1131,51 @@ function TextStatus({
                 </>
             )}
         </span>
+    );
+}
+
+/** Whether a piece already in the row is the one a field suggestion makes. */
+function samePieceLoose(p: FilterNode, q: FilterNode): boolean {
+    if (p.kind !== "field" || q.kind !== "field") return false;
+    if (p.field !== q.field || p.by !== q.by) return false;
+    return p.by === "site" ? p.site === q.site : p.text === q.text;
+}
+
+/** A collection field's mark, by its type. */
+function FieldIcon({ type }: { type: "date" | "link" | "text" | undefined }): JSX.Element {
+    if (type === "link") return <LinkGlyph className="h-3.5 w-3.5 text-violet-300" />;
+    if (type === "date")
+        return (
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} className="h-3.5 w-3.5 shrink-0 text-violet-300">
+                <rect x="3.5" y="4.5" width="13" height="12" rx="2" />
+                <path d="M3.5 8.5h13M7 3v3M13 3v3" strokeLinecap="round" />
+            </svg>
+        );
+    return <span className="w-3.5 shrink-0 text-center text-[11px] font-semibold text-violet-300">T</span>;
+}
+
+function DateBox({
+    value,
+    onChange,
+    onKeyDown,
+    autoFocus,
+    end,
+}: {
+    end: "min" | "max";
+    value: string;
+    onChange: (v: string) => void;
+    onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+    autoFocus?: boolean;
+}): JSX.Element {
+    return (
+        <input
+            autoFocus={autoFocus}
+            data-end={end}
+            value={value}
+            placeholder="any"
+            onChange={(e) => onChange(e.target.value)}
+            onKeyDown={onKeyDown}
+            className="w-24 rounded bg-neutral-800 px-1.5 py-0.5 tabular-nums text-neutral-200 outline-none focus:ring-1 focus:ring-neutral-600"
+        />
     );
 }

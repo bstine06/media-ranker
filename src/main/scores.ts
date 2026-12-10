@@ -462,10 +462,16 @@ export interface Pace {
     minutes: number;
 }
 
+/** Where a file is on the way to settled. */
+export type SettleClass = "unseen" | "rough" | "close" | "settled";
+
 /** Each library file's place on the way to settled: how many close picks
- *  it still needs, by how unsure its score is or by the picks against
- *  other collections it still needs, whichever is more. */
-export function getSettleStats(): SettleStats {
+ *  it still needs (0 when settled), by how unsure its score is or by the
+ *  picks against other collections it still needs, whichever is more. */
+export function settleClasses(): {
+    files: Pick<DbFile, "id" | "score_sd" | "settled" | "folder_id" | "comparison_count">[];
+    classes: Map<number, { cls: SettleClass; left: number }>;
+} {
     const db = getDb();
     const h = picks();
     const files = db
@@ -482,12 +488,11 @@ export function getSettleStats(): SettleStats {
             own.set(id, n + h.counts[k]);
         }
     }
-    const row = (): SettleRow => ({ files: 0, picksLeft: 0 });
-    const out = { unseen: row(), rough: row(), close: row(), settled: row() };
+    const classes = new Map<number, { cls: SettleClass; left: number }>();
     const target = 1 / (UNSETTLED_SD * UNSETTLED_SD);
     for (const f of files) {
         if (f.settled) {
-            out.settled.files++;
+            classes.set(f.id, { cls: "settled", left: 0 });
             continue;
         }
         const sd = f.score_sd ?? PRIOR_SD;
@@ -496,9 +501,21 @@ export function getSettleStats(): SettleStats {
         const byOutside = canFace ? Math.max(0, OUTSIDE_PICKS - (outside.get(f.id) ?? 0)) : 0;
         // Not settled yet, so at least one more.
         const left = Math.max(1, bySd, byOutside);
-        const r = f.comparison_count === 0 && !own.has(f.id) ? out.unseen : left <= CLOSE_LEFT ? out.close : out.rough;
-        r.files++;
-        r.picksLeft += left;
+        const cls = f.comparison_count === 0 && !own.has(f.id) ? "unseen" : left <= CLOSE_LEFT ? "close" : "rough";
+        classes.set(f.id, { cls, left });
+    }
+    return { files, classes };
+}
+
+/** How far the library has to go to settled, and the pace (Stats). */
+export function getSettleStats(): SettleStats {
+    const db = getDb();
+    const { files, classes } = settleClasses();
+    const row = (): SettleRow => ({ files: 0, picksLeft: 0 });
+    const out = { unseen: row(), rough: row(), close: row(), settled: row() };
+    for (const { cls, left } of classes.values()) {
+        out[cls].files++;
+        out[cls].picksLeft += left;
     }
     const unsettled = new Set(files.filter((f) => !f.settled).map((f) => f.id));
     return {
