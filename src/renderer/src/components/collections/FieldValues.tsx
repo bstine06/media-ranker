@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import type { CollectionField, CollectionResult, LinkSite } from "@renderer/shared/types/types";
 import { linkLabel, normalizeLink, parseDate, siteFromLink } from "@renderer/lib/collectionValues";
 import { useCollections } from "@renderer/contexts/CollectionsContext";
-import { LinkValue, SiteIcon } from "./LinkValue";
+import { LinkValue } from "./LinkValue";
 
 // A collection's values for one field, edited in place: click a value (a
 // link's pencil, as a click on a link opens it), Enter commits, Esc puts it
@@ -346,12 +346,12 @@ export function ValueList({
     );
 }
 
-/** A several-values cell in the table: a count or the sites' icons; a
- *  click opens the list over it. */
+/** A several-values cell in the table: the first value as it shows (a
+ *  link opens on a click) and a + that opens the list over it. */
 export function ValueListCell({ field, values, onCommit }: { field: CollectionField; values: string[]; onCommit: Commit }): JSX.Element {
     const { sites } = useCollections();
     const [open, setOpen] = useState<DOMRect | null>(null);
-    const ref = useRef<HTMLButtonElement>(null);
+    const ref = useRef<HTMLDivElement>(null);
     const popRef = useRef<HTMLDivElement>(null);
     useEffect(() => {
         if (!open) return;
@@ -368,31 +368,33 @@ export function ValueListCell({ field, values, onCommit }: { field: CollectionFi
             window.removeEventListener("keydown", onKey);
         };
     }, [open]);
-    const icons =
-        field.type === "link"
-            ? values.map((v) => linkLabel(v, sites).site).filter((s): s is LinkSite => !!s?.icon)
-            : [];
+    const toggle = () => setOpen(open ? null : ref.current!.getBoundingClientRect());
     return (
         <>
-            <button
-                ref={ref}
-                type="button"
-                onClick={() => setOpen(open ? null : ref.current!.getBoundingClientRect())}
-                title={values.join("\n") || "Click to add"}
-                className="flex w-full min-w-0 items-center gap-1 rounded px-0.5 text-left hover:bg-neutral-800/70"
-            >
-                {values.length === 0 ? (
-                    <span className="text-neutral-600">—</span>
-                ) : icons.length === values.length && icons.length <= 5 ? (
-                    icons.map((s, i) => <SiteIcon key={i} site={s} />)
-                ) : values.length === 1 ? (
-                    <span className="min-w-0 truncate">
-                        {field.type === "link" ? linkLabel(values[0], sites).text : values[0]}
-                    </span>
-                ) : (
-                    <span className="tabular-nums text-neutral-300">{values.length} values</span>
+            <div ref={ref} className="flex w-full min-w-0 items-center gap-0.5">
+                <span
+                    role="button"
+                    onClick={toggle}
+                    title={values.length ? undefined : "Click to add"}
+                    className="flex min-h-[1.25rem] min-w-0 flex-1 cursor-pointer items-center rounded px-0.5 hover:bg-neutral-800/70"
+                >
+                    {values.length === 0 ? (
+                        <span className="text-neutral-600">—</span>
+                    ) : (
+                        <ValueText field={field} value={values[0]} sites={sites} />
+                    )}
+                </span>
+                {values.length > 0 && (
+                    <button
+                        type="button"
+                        onClick={toggle}
+                        title={values.join("\n")}
+                        className="shrink-0 rounded px-1 leading-none text-neutral-500 hover:bg-neutral-800 hover:text-neutral-100"
+                    >
+                        +
+                    </button>
                 )}
-            </button>
+            </div>
             {open &&
                 createPortal(
                     <div

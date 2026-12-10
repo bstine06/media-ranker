@@ -534,3 +534,16 @@ SIDEBAR SORT
 [ ] With a date field: ⇅ beside + in the collections search row; menu:
     Name, then each date field oldest / newest first; no value = last
 [ ] Several dates: sorts by the earliest; survives a restart
+
+COLLECTIONS TABLE: WIDTHS + SEVERAL VALUES
+[ ] Drag a header's right edge (Collection, a field, a fact): the column
+    resizes; it won't go narrower than its minimum
+[ ] Resizing a field header doesn't start a column drag or sort it
+[ ] Widths survive switching tabs and a restart
+[ ] Several-values link field with site icons: the cell shows the first
+    link (icon + short text), a + at the right
+[ ] Click the first link: it opens; click + (or the cell's empty space):
+    the list opens to reorder / add / remove
+[ ] Several-values text and date fields: the first value + the same +
+[ ] Empty several-values cell: "—", click it to add
+[ ] Reorder in the list: the new first value shows in the cell

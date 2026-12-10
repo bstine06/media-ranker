@@ -17,11 +17,14 @@ import { RichText } from "../InlineRefs";
 // the fields' one order: drag a header to change it everywhere), plus the
 // facts worked out from each collection's files, as columns to add. Click
 // a cell to edit it (Enter commits; one undo step each); click a header to
-// sort (empty values always last). Hiding a column only hides it here.
+// sort (empty values always last). Hiding a column only hides it here;
+// drag a header's right edge to resize it (widths kept on this computer).
 
 const NAME_W = 224;
 const widthOf = (f: CollectionField) => (f.multi ? 150 : f.type === "date" ? 120 : f.type === "link" ? 176 : 208);
 const FACT_W = 104;
+const MIN_NAME_W = 140;
+const MIN_W = 60;
 
 /** Remembered on this computer (not library data). */
 function useStored<T>(key: string, start: T): [T, (v: T) => void] {
@@ -55,6 +58,46 @@ export default function CollectionsTable({ active, setView }: { active: boolean;
     const [sort, setSort] = useState<SortKey>(null);
     const [pop, setPop] = useState<Popover | null>(null);
     const [drag, setDrag] = useState<{ id: number; over: number | null } | null>(null);
+    const [widths, setWidths] = useStored<Record<string, number>>("collections.widths", {});
+    const [resizing, setResizing] = useState<{ key: string; w: number } | null>(null);
+    const resizingRef = useRef(false);
+    const colW = (key: string, start: number) => (resizing?.key === key ? resizing.w : (widths[key] ?? start));
+    const startResize = (e: React.MouseEvent, key: string, start: number, min: number) => {
+        e.preventDefault();
+        e.stopPropagation();
+        resizingRef.current = true;
+        const x0 = e.clientX;
+        const w0 = colW(key, start);
+        let w = w0;
+        const onMove = (ev: MouseEvent) => {
+            w = Math.max(min, Math.round(w0 + ev.clientX - x0));
+            setResizing({ key, w });
+        };
+        const onUp = () => {
+            window.removeEventListener("mousemove", onMove);
+            window.removeEventListener("mouseup", onUp);
+            document.body.style.cursor = "";
+            resizingRef.current = false;
+            setResizing(null);
+            if (w !== w0) setWidths({ ...widths, [key]: w });
+        };
+        document.body.style.cursor = "col-resize";
+        window.addEventListener("mousemove", onMove);
+        window.addEventListener("mouseup", onUp);
+    };
+    const handle = (key: string, start: number, min = MIN_W) => (
+        <span
+            onMouseDown={(e) => startResize(e, key, start, min)}
+            onClick={(e) => e.stopPropagation()}
+            title="Drag to resize"
+            className={`absolute right-0 top-0 z-10 h-full w-1.5 cursor-col-resize hover:bg-neutral-600 ${
+                resizing?.key === key ? "bg-neutral-500" : ""
+            }`}
+        />
+    );
+    const nameW = colW("name", NAME_W);
+    const fieldW = (f: CollectionField) => colW(`field:${f.id}`, widthOf(f));
+    const factW = (id: string) => colW(`fact:${id}`, FACT_W);
 
     const shownFields = fields.filter((f) => !hidden.includes(f.id));
     const shownFacts = factCols.map(factById).filter((f): f is NonNullable<typeof f> => !!f);
@@ -114,7 +157,7 @@ export default function CollectionsTable({ active, setView }: { active: boolean;
         await window.api.reorderCollectionFields(ids);
     };
 
-    const totalW = NAME_W + shownFields.reduce((a, f) => a + widthOf(f), 0) + shownFacts.length * FACT_W + 48;
+    const totalW = nameW + shownFields.reduce((a, f) => a + fieldW(f), 0) + shownFacts.reduce((a, f) => a + factW(f.id), 0) + 48;
 
     return (
         <div className="flex flex-1 flex-col overflow-hidden">
@@ -141,12 +184,12 @@ export default function CollectionsTable({ active, setView }: { active: boolean;
             <div className="flex-1 overflow-auto">
                 <table className="border-separate border-spacing-0 text-xs" style={{ width: totalW, tableLayout: "fixed" }}>
                     <colgroup>
-                        <col style={{ width: NAME_W }} />
+                        <col style={{ width: nameW }} />
                         {shownFields.map((f) => (
-                            <col key={f.id} style={{ width: widthOf(f) }} />
+                            <col key={f.id} style={{ width: fieldW(f) }} />
                         ))}
                         {shownFacts.map((f) => (
-                            <col key={f.id} style={{ width: FACT_W }} />
+                            <col key={f.id} style={{ width: factW(f.id) }} />
                         ))}
                         <col style={{ width: 48 }} />
                     </colgroup>
@@ -157,12 +200,14 @@ export default function CollectionsTable({ active, setView }: { active: boolean;
                                 className="sticky left-0 top-0 z-30 cursor-pointer select-none border-b border-r border-neutral-800 bg-neutral-900 px-3 py-2 text-left font-medium text-neutral-400 hover:text-neutral-200"
                             >
                                 Collection{arrow("name")}
+                                {handle("name", NAME_W, MIN_NAME_W)}
                             </th>
                             {shownFields.map((f) => (
                                 <th
                                     key={f.id}
                                     draggable
                                     onDragStart={(e) => {
+                                        if (resizingRef.current) return e.preventDefault();
                                         e.dataTransfer.effectAllowed = "move";
                                         setDrag({ id: f.id, over: null });
                                     }}
@@ -197,6 +242,7 @@ export default function CollectionsTable({ active, setView }: { active: boolean;
                                             ⋯
                                         </button>
                                     </div>
+                                    {handle(`field:${f.id}`, widthOf(f))}
                                 </th>
                             ))}
                             {shownFacts.map((f) => (
@@ -208,6 +254,7 @@ export default function CollectionsTable({ active, setView }: { active: boolean;
                                 >
                                     {f.label}
                                     {arrow(`fact:${f.id}`)}
+                                    {handle(`fact:${f.id}`, FACT_W)}
                                 </th>
                             ))}
                             <th className="sticky top-0 z-10 border-b border-neutral-800 bg-neutral-900 px-2 py-1.5 text-left">
