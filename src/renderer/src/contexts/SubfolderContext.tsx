@@ -29,6 +29,8 @@ export function SubfolderProvider({ children }: { children: React.ReactNode }) {
     const [openFolder, setOpenFolder] = useState<string | null>(null);
     // Offered already this session (asked once; "Not now" waits for the next).
     const asked = useRef(new Set<string>());
+    const rootRef = useRef(rootPath);
+    rootRef.current = rootPath;
 
     const refresh = useCallback(async () => {
         if (!rootPath) {
@@ -36,12 +38,16 @@ export function SubfolderProvider({ children }: { children: React.ReactNode }) {
             return;
         }
         const list = await window.api.subfolderReports().catch(() => [] as SubfolderReport[]);
+        // A report for a library since switched away from is never offered.
+        if (rootRef.current !== rootPath) return;
         setReports(new Map(list.map((r) => [r.folder, r])));
     }, [rootPath]);
 
-    // A new library: a fresh session of asking.
+    // A new library: a fresh session of asking, and the old library's
+    // reports go (Flatten on one would act on the new library).
     useEffect(() => {
         asked.current = new Set();
+        setReports(new Map());
         setOpenFolder(null);
     }, [rootPath]);
 

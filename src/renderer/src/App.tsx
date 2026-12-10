@@ -163,18 +163,21 @@ export default function App(): JSX.Element {
             await new Promise((resolve) => setTimeout(resolve, 1000));
             setWelcomeMessage("Scanning the selected library...");
             setStatus(activeFolder ? "Rescanning..." : "Opening library...");
-            setRootPath(path);
 
+            // The path changes here only once main has the new library open,
+            // or anything loading in between would read the old one.
             let result;
             try {
                 result = await window.api.openLibrary(path);
             } catch (e) {
+                setRootPath(path);
                 setStatus(
                     "Library not found. Change library to select a valid folder.",
                 );
                 setIsScanning(false);
                 return;
             }
+            setRootPath(path);
 
             setScanResult({ scanned: result.scanned, added: result.added });
             await refreshFolders();

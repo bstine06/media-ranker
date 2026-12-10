@@ -550,3 +550,11 @@ COLLECTIONS TABLE: WIDTHS + SEVERAL VALUES
 [ ] Double-click a resized column's edge: back to its first width (and
     stays that way after a restart)
 [ ] Sort by a column, switch tabs and restart: still sorted that way
+
+LIBRARY SWITCH
+[ ] Open a library with a collection that has subfolders (flatten
+    prompt shows), switch to another library: no flatten prompt for the
+    first library's collection appears in the second
+[ ] Switch libraries: Browse, Sweep, sidebar show only the new
+    library's files and collections, straight away (no flash of the old)
+[ ] Switch to a folder that's gone: "Library not found" as before
