@@ -9,6 +9,7 @@ import { getMimeType, isBrowserNative } from "./formats";
 import { getDisplayCopy } from "./displayCopy";
 import { getSmallCopy } from "./smallCopy";
 import { initMeasurers } from "./measurers";
+import { initColors } from "./colors";
 import { createReadStream, existsSync, statSync } from "fs";
 import { previousVersionPath } from "./previousVersion";
 import { initModel } from "./model";
@@ -285,6 +286,7 @@ app.whenReady().then(() => {
     registerIpcHandlers();
     initModel();
     initMeasurers();
+    initColors();
     setAppMenu();
     createWindow();
 

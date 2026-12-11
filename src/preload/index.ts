@@ -8,6 +8,7 @@ import type { DbExport } from "@main/db";
 import type { ExportJob, StartResult } from "@main/exports";
 import type { CollectionRank, SettleStats } from "@main/scores";
 import type { DuplicateState, ModelRanking, ModelStatus, SearchRanking, SkillsState } from "@main/model";
+import type { ColorRanking } from "@main/colors";
 
 export interface FolderNode {
     name: string;
@@ -595,6 +596,8 @@ const api = {
     modelSweepOpen: (open: boolean): Promise<void> => ipcRenderer.invoke("model:sweep-open", open),
     modelSimilar: (fileId: number, candidates: number[] | null): Promise<ModelRanking> =>
         ipcRenderer.invoke("model:similar", fileId, candidates),
+    colorSimilar: (fileId: number, mode: "palette" | "layout", candidates: number[] | null): Promise<ColorRanking> =>
+        ipcRenderer.invoke("colors:similar", fileId, mode, candidates),
     modelDuplicates: (): Promise<DuplicateState> => ipcRenderer.invoke("model:duplicates"),
     modelFindDuplicates: (): Promise<DuplicateState> => ipcRenderer.invoke("model:find-duplicates"),
     modelStopDuplicates: (): Promise<void> => ipcRenderer.invoke("model:stop-duplicates"),

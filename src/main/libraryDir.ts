@@ -21,6 +21,9 @@ export const HOLDING_REL = `${APP_DIR}/undo`;
 export const appDir = (root: string): string => join(root, APP_DIR);
 export const dbPath = (root: string): string => join(root, APP_DIR, "library.db");
 export const modelDbPath = (root: string): string => join(root, APP_DIR, "model.db");
+/** Color search's palettes and layouts (colors.ts): remakeable, kept out
+ *  of library.db so its backups don't carry them. */
+export const colorsDbPath = (root: string): string => join(root, APP_DIR, "colors.db");
 export const thumbDir = (root: string): string => join(root, APP_DIR, "thumbnails");
 export const backupsDir = (root: string): string => join(root, APP_DIR, "backups");
 /** Smaller copies of large pictures, for Sweep (smallCopy.ts). */

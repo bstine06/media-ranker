@@ -633,3 +633,33 @@ CROP EDITOR: BIGGER GRAB ZONES
 [ ] Middle of the crop still moves it
 [ ] A small crop: edges and corners shrink so the middle third still
     moves it
+
+COLOR SEARCH (FIND SIMILAR: LOOKS · PALETTE · LAYOUT)
+[ ] Open a library: _sift/colors.db appears; colors are read in the
+    background (photos quickly, videos slower); nothing stutters
+[ ] File view → Find similar: Browse shows "Similar to …" with a Looks ·
+    Palette · Layout switch beside it
+[ ] Palette: files with the same main colors in about the same amounts
+    come first (a mostly-white photo doesn't bring up mostly-blue ones)
+[ ] Layout: a photo with white in the middle and blue at the edges brings
+    up others shaped that way; the same colors swapped round come later
+[ ] Switch between the three on the same file: the order changes, the
+    file itself stays first
+[ ] Layout on a video: opening a result video starts at its best
+    matching moment
+[ ] A photo with a rotation setting: Layout matches it as shown (turned),
+    not as on disk
+[ ] Not every file read yet: the pill says "N not read yet" and those
+    files come last; the number drops on asking again later
+[ ] Find similar on a file whose colors aren't read yet: it's read on the
+    spot, results come up
+[ ] Model not installed: Find similar still works (file view button,
+    Browse right-click), starts on Palette; Looks greyed out with
+    "Needs the Model"
+[ ] Model installed: starts on whichever of the three was used last
+[ ] Right-click → "Find similar, with current filters": the switch works
+    the same, only the order changes
+[ ] ✕ on the pill: Browse back where it was
+[ ] An edited (baked) file is read again (new colors)
+[ ] Switch libraries mid-reading: the other library's colors.db is used,
+    no errors

@@ -32,6 +32,7 @@ import { getFilesByIds } from "../pass";
 import { picksChanged } from "../scores";
 import { modelLibraryChanged } from "../model";
 import { measurersLibraryChanged } from "../measurers";
+import { colorsLibraryChanged } from "../colors";
 import { filesLabel, library, plural } from "./context";
 import { findSidecars, moveSidecars } from "../sidecars";
 import {
@@ -299,6 +300,7 @@ export function registerFilesHandlers(): void {
             console.error("Model:", err);
         }
         measurersLibraryChanged();
+        colorsLibraryChanged();
         BrowserWindow.getAllWindows()[0]?.webContents.send("held:changed");
         return failed;
     });

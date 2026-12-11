@@ -9,7 +9,6 @@ import { useFolders } from "@renderer/contexts/FolderContext";
 import ScrollView, { InspectProps } from "./ScrollView";
 import { showInFolder } from "@renderer/lib/filesystem";
 import { SlotResolver } from "@renderer/hooks/useScrollSlots";
-import { useModelStatus } from "@renderer/hooks/useModelStatus";
 import { usePin } from "@renderer/contexts/PinContext";
 import { useSimilarRequest } from "@renderer/contexts/SimilarRequestContext";
 import { siblingOf } from "@renderer/lib/fileView";
@@ -41,10 +40,8 @@ export default function SingleFileView({
     );
 
     const { rootPath, setActiveFolder, setShowUnsorted, folderMetaVersion } = useFolders();
-    // Find similar (shown in Browse) and Pin (in Compare), as in Browse's own
-    // file view.
-    const modelStatus = useModelStatus();
-    const canSimilar = !!modelStatus?.installed && !modelStatus.indexError;
+    // Find similar (shown in Browse; colors need no Model) and Pin (in
+    // Compare), as in Browse's own file view.
     const { requestSimilar } = useSimilarRequest();
     const { pin } = usePin();
 
@@ -118,15 +115,11 @@ export default function SingleFileView({
             onFileClick={(file) => showInFolder(rootPath!, file.path)}
             onFileChange={onShown}
             inspect={inspect}
-            onSimilar={
-                canSimilar
-                    ? (f, keep) => {
-                          requestSimilar(f, keep);
-                          onClose();
-                          setView("browse");
-                      }
-                    : undefined
-            }
+            onSimilar={(f, keep) => {
+                requestSimilar(f, keep);
+                onClose();
+                setView("browse");
+            }}
             onPin={(f) => {
                 pin(f);
                 onClose();

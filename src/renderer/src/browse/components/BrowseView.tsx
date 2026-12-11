@@ -32,7 +32,7 @@ import { heartFile } from "@renderer/lib/heart";
 import { KEYS, isTyping } from "@renderer/lib/keys";
 import ConfirmDialog from "@renderer/components/ConfirmDialog";
 import { usePin } from "@renderer/contexts/PinContext";
-import { useSimilarRequest } from "@renderer/contexts/SimilarRequestContext";
+import { useSimilarRequest, type SimilarMode } from "@renderer/contexts/SimilarRequestContext";
 
 // ─── BrowseView ───────────────────────────────────────────────────────────────
 
@@ -602,6 +602,7 @@ export default function BrowseView({
     // ── Find similar: a file's lookalikes in the whole library, best first ──
     const [similar, setSimilar] = useState<{
         file: DbFile;
+        mode: SimilarMode;
         /** Where Browse was, to go back to on ✕ (null: it didn't move). */
         back: {
             look: { folder: string | null; unsorted: boolean } | null;
@@ -613,8 +614,12 @@ export default function BrowseView({
     const [similarResult, setSimilarResult] = useState<{
         order: number[];
         moments: Record<number, number>;
+        unread?: number;
         error?: string;
     } | null>(null);
+    // The way last picked: the next Find similar starts with it (Looks
+    // only while the Model is ready).
+    const lastSimilarMode = useRef<SimilarMode>("looks");
     const [similarBusy, setSimilarBusy] = useState(false);
     // Going somewhere else ends it (but not our own switch to the library).
     const ownSwitch = useRef(false);
@@ -633,8 +638,10 @@ export default function BrowseView({
         }
         let stale = false;
         setSimilarBusy(true);
-        void window.api
-            .modelSimilar(similar.file.id, null)
+        void (similar.mode === "looks"
+            ? window.api.modelSimilar(similar.file.id, null)
+            : window.api.colorSimilar(similar.file.id, similar.mode, null)
+        )
             .then((r) => {
                 if (stale) return;
                 setSimilarBusy(false);
@@ -656,8 +663,10 @@ export default function BrowseView({
             if (filter) clearFilter();
             setTextQuery("");
         }
+        const mode = lastSimilarMode.current === "looks" && !canSearch ? "palette" : lastSimilarMode.current;
         setSimilar({
             file,
+            mode,
             back: moves
                 ? {
                       look: looking ? { folder: activeFolder, unsorted: showUnsorted } : null,
@@ -689,11 +698,28 @@ export default function BrowseView({
         }
     };
     // The top bar shows it and its ✕.
-    const { setCurrent: setSimilarShown, endRef: similarEndRef } = useSimilarRequest();
+    const { setCurrent: setSimilarShown, endRef: similarEndRef, modeRef: similarModeRef } = useSimilarRequest();
     similarEndRef.current = endSimilar;
+    similarModeRef.current = (mode: SimilarMode) => {
+        if (mode === "looks" && !canSearch) return;
+        lastSimilarMode.current = mode;
+        setSimilar((s) => (s && s.mode !== mode ? { ...s, mode } : s));
+    };
     useEffect(
-        () => setSimilarShown(similar ? { file: similar.file, busy: similarBusy, error: similarResult?.error } : null),
-        [similar, similarBusy, similarResult, setSimilarShown],
+        () =>
+            setSimilarShown(
+                similar
+                    ? {
+                          file: similar.file,
+                          mode: similar.mode,
+                          canLooks: canSearch,
+                          busy: similarBusy,
+                          unread: similarResult?.unread,
+                          error: similarResult?.error,
+                      }
+                    : null,
+            ),
+        [similar, similarBusy, similarResult, setSimilarShown, canSearch],
     );
     // Right-click on a file: find similar.
     const [fileMenu, setFileMenu] = useState<{ x: number; y: number; file: DbFile } | null>(null);
@@ -1045,14 +1071,10 @@ export default function BrowseView({
                 }
                 jumpTo={jumpTo}
                 moments={moments}
-                onSimilar={
-                    canSearch
-                        ? (file, keep) => {
-                              dropFileView();
-                              startSimilar(file, keep);
-                          }
-                        : undefined
-                }
+                onSimilar={(file, keep) => {
+                    dropFileView();
+                    startSimilar(file, keep);
+                }}
                 onPin={pinAndCompare}
                 searchRefine={
                     !similar && search && !search.error
@@ -1531,8 +1553,6 @@ export default function BrowseView({
                     onMouseDown={(e) => e.stopPropagation()}
                 >
                     <button
-                        disabled={!canSearch}
-                        title={canSearch ? undefined : "Needs the Model (Model view)"}
                         onClick={() => {
                             const f = fileMenu.file;
                             setFileMenu(null);
@@ -1543,8 +1563,7 @@ export default function BrowseView({
                         Find similar
                     </button>
                     <button
-                        disabled={!canSearch}
-                        title={canSearch ? "Only the order changes: the selection, filter and words stay" : "Needs the Model (Model view)"}
+                        title="Only the order changes: the selection, filter and words stay"
                         onClick={() => {
                             const f = fileMenu.file;
                             setFileMenu(null);
