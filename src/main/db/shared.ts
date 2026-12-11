@@ -66,7 +66,7 @@ export function affectedFiles(
     loses: { file_id: number; tag_id: number }[],
     cleared: { file_id: number; tag_id: number }[] = [],
 ): AffectedFile[] {
-    const active = getDb().prepare(`SELECT 1 FROM files WHERE id = ? AND status = 'active'`);
+    const active = getDb().prepare(`SELECT 1 FROM files WHERE id = ? AND status = 'active' AND held = 0`);
     const byFile = new Map<number, AffectedFile>();
     const add = (rows: { file_id: number; tag_id: number }[], key: "loses" | "cleared") => {
         for (const r of rows) {
@@ -163,7 +163,7 @@ export function scopeSql(
     folderPrefixes: string[] | null,
     filter: FilterNode | null,
 ): { sql: string; params: unknown[] } {
-    const conds = [`f.status = 'active'`];
+    const conds = [`f.status = 'active' AND f.held = 0`];
     const params: unknown[] = [];
     const inFolders = folderScopeSql(folderPrefixes);
     if (inFolders) {

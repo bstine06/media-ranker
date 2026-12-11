@@ -274,7 +274,7 @@ function assess(
 /** How many files each collection has (null: none). */
 function countFolders(db: Database.Database): Map<number | null, number> {
     const rows = db
-        .prepare(`SELECT folder_id, COUNT(*) AS n FROM files WHERE status = 'active' GROUP BY folder_id`)
+        .prepare(`SELECT folder_id, COUNT(*) AS n FROM files WHERE status = 'active' AND held = 0 GROUP BY folder_id`)
         .all() as { folder_id: number | null; n: number }[];
     return new Map(rows.map((r) => [r.folder_id, r.n]));
 }
@@ -475,7 +475,7 @@ export function settleClasses(): {
     const db = getDb();
     const h = picks();
     const files = db
-        .prepare(`SELECT id, score_sd, settled, folder_id, comparison_count FROM files WHERE status = 'active'`)
+        .prepare(`SELECT id, score_sd, settled, folder_id, comparison_count FROM files WHERE status = 'active' AND held = 0`)
         .all() as Pick<DbFile, "id" | "score_sd" | "settled" | "folder_id" | "comparison_count">[];
     const perFolder = countFolders(db);
     // Picks against other collections, each fading by the file's newer picks.
@@ -598,7 +598,7 @@ export interface CollectionRank {
 export function getCollectionRanks(): { ranked: number; collections: CollectionRank[] } {
     const db = getDb();
     const files = db
-        .prepare(`SELECT folder_id, elo_score, settled, comparison_count FROM files WHERE status = 'active'`)
+        .prepare(`SELECT folder_id, elo_score, settled, comparison_count FROM files WHERE status = 'active' AND held = 0`)
         .all() as { folder_id: number | null; elo_score: number; settled: number; comparison_count: number }[];
     const folders = db.prepare(`SELECT id, name FROM folders`).all() as { id: number; name: string }[];
     const names = new Map(folders.map((f) => [f.id, f.name]));

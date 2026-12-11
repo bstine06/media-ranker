@@ -162,7 +162,7 @@ export function countRootFiles(): number {
 export function getAllActiveFiles(): DbFile[] {
     return getDb()
         .prepare(
-            `SELECT * FROM files WHERE status = 'active' ORDER BY elo_score DESC`,
+            `SELECT * FROM files WHERE status = 'active' AND held = 0 ORDER BY elo_score DESC`,
         )
         .all() as DbFile[];
 }

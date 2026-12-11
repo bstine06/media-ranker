@@ -9,7 +9,7 @@ export function getRandomFile(
 ): DbFile | null {
     const db = getDb();
 
-    const conditions: string[] = [`f.status = 'active'`];
+    const conditions: string[] = [`f.status = 'active' AND f.held = 0`];
     const params: unknown[] = [];
 
     if (excludeIds.length > 0) {

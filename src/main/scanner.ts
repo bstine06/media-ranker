@@ -28,6 +28,7 @@ import { getMediaType, type MediaType } from "./formats";
 import { ffmpegBin, imageToJpeg } from "./imageConvert";
 import { INTERNAL_NAMES } from "./config";
 import { pairsAmong } from "./livePhoto";
+import { holdIfAsked } from "./held";
 import { BrowserWindow } from "electron";
 import { thumbDir as thumbDirOf } from "./libraryDir";
 import { dropSmallCopy } from "./smallCopy";
@@ -299,6 +300,8 @@ export async function scanFolder(
                     missing_since: null,
                     folder_id: getFolderId(file),
                 });
+                // Cull first: held, if its folder holds new arrivals.
+                holdIfAsked(inserted);
                 added++;
                 //Resurrected/moved via hash match
             } else if (

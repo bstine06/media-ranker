@@ -30,8 +30,20 @@ import fs from "fs/promises";
 import { beginStep, holdingPath, record } from "../undo";
 import { getFilesByIds } from "../pass";
 import { picksChanged } from "../scores";
+import { modelLibraryChanged } from "../model";
+import { measurersLibraryChanged } from "../measurers";
 import { filesLabel, library, plural } from "./context";
 import { findSidecars, moveSidecars } from "../sidecars";
+import {
+    clearHeldCull,
+    getFolderHoldNew,
+    getHeldFiles,
+    getHeldFolders,
+    loadHeldCull,
+    releaseHeldIn,
+    saveHeldCull,
+    setFolderHoldNew,
+} from "../held";
 
 // Files: reading, thumbnails, playable copies, turning, cropping,
 // baking, replacing, deleting, missing files, dragging out.
@@ -207,11 +219,16 @@ export function registerFilesHandlers(): void {
     // Deleting files: into the holding folder (undo), not the Trash; they
     // reach the Trash when they leave the history. One history entry for
     // the lot. Returns the names of files that couldn't be deleted.
-    const deleteFiles = async (fileIds: number[]): Promise<string[]> => {
+    // `then`: more for the same step, after the deletes (a cull's release).
+    const deleteFiles = async (
+        fileIds: number[],
+        label = `Deleted ${filesLabel(fileIds)}`,
+        then?: (step: ReturnType<typeof beginStep>) => void,
+    ): Promise<string[]> => {
         const win = BrowserWindow.getAllWindows()[0];
         if (!library.rootPath) throw Error("unable to read library.rootPath");
         const root = library.rootPath;
-        const step = beginStep(`Deleted ${filesLabel(fileIds)}`);
+        const step = beginStep(label);
         const failed: string[] = [];
         const leaving = new Set(
             fileIds.map((id) => getFileById(id)).flatMap((f) => (f ? [path.join(root, f.path)] : [])),
@@ -239,6 +256,7 @@ export function registerFilesHandlers(): void {
                 failed.push(file.filename);
             }
         }
+        then?.(step);
         step.meta = { kind: "delete", fileIds };
         step.commit();
         return failed;
@@ -249,6 +267,41 @@ export function registerFilesHandlers(): void {
         if (failed.length > 0) throw new Error(`Couldn't delete ${failed[0]}`);
     });
     ipcMain.handle("delete-files", (_event, fileIds: number[]) => deleteFiles(fileIds));
+
+    // ── Cull first (held.ts) ──
+    ipcMain.handle("held:folders", () => getHeldFolders());
+    ipcMain.handle("held:files", (_event, folder: string) => getHeldFiles(String(folder ?? "")));
+    ipcMain.handle("held:load-cull", (_event, folder: string) => loadHeldCull(String(folder ?? "")));
+    ipcMain.handle("held:save-cull", (_event, folder: string, state: string) =>
+        saveHeldCull(String(folder ?? ""), String(state)),
+    );
+    ipcMain.handle("held:clear-cull", (_event, folder: string) => clearHeldCull(String(folder ?? "")));
+    ipcMain.handle("held:get-hold-new", (_event, folder: string) => getFolderHoldNew(String(folder ?? "")));
+    ipcMain.handle("held:set-hold-new", (_event, folder: string, on: boolean) =>
+        setFolderHoldNew(String(folder ?? ""), on === true),
+    );
+    // The end of a folder's cull: the files marked go, the rest of its held
+    // files are released (one undo step: undo brings the files back, held).
+    ipcMain.handle("held:finish", async (_event, folder: string, deleteIds: number[]) => {
+        const where = String(folder ?? "");
+        const ids = Array.isArray(deleteIds) ? deleteIds.filter((x) => typeof x === "number") : [];
+        const kept = getHeldFiles(where).length - ids.length;
+        const label =
+            ids.length > 0
+                ? `Culled ${where || "Unsorted"}: deleted ${filesLabel(ids)}, kept ${plural(Math.max(0, kept), "file")}`
+                : `Culled ${where || "Unsorted"}: kept ${plural(Math.max(0, kept), "file")}`;
+        const failed = await deleteFiles(ids, label, (step) => step.db(() => releaseHeldIn(where)));
+        clearHeldCull(where);
+        // The Model and the measurers go on with the released files.
+        try {
+            modelLibraryChanged();
+        } catch (err) {
+            console.error("Model:", err);
+        }
+        measurersLibraryChanged();
+        BrowserWindow.getAllWindows()[0]?.webContents.send("held:changed");
+        return failed;
+    });
 
     ipcMain.handle(
         "copy-file-to-clipboard",

@@ -43,7 +43,7 @@ export function recordPick(order: number[]): PickResult | null {
         throw err;
     }
     const rankOf = db.prepare(
-        `SELECT 1 + COUNT(*) AS n FROM files WHERE status = 'active' AND comparison_count > 0
+        `SELECT 1 + COUNT(*) AS n FROM files WHERE status = 'active' AND held = 0 AND comparison_count > 0
          AND elo_score > (SELECT elo_score FROM files WHERE id = ?)`,
     );
     return {
@@ -58,7 +58,7 @@ export function getFilteredFiles(
 ): DbFile[] {
     const db = getDb();
 
-    const conditions: string[] = [`f.status = 'active'`];
+    const conditions: string[] = [`f.status = 'active' AND f.held = 0`];
     const params: unknown[] = [];
 
     const inFolders = folderScopeSql(folderPrefixes);
@@ -292,7 +292,7 @@ export function getSet(
     const pinned =
         pin === null
             ? undefined
-            : (getDb().prepare(`SELECT * FROM files WHERE id = ? AND status = 'active'`).get(pin) as DbFile | undefined);
+            : (getDb().prepare(`SELECT * FROM files WHERE id = ? AND status = 'active' AND held = 0`).get(pin) as DbFile | undefined);
     const held = include.filter((id) => id !== pinned?.id).map((id) => files.find((f) => f.id === id));
     const set = [pinned, ...held].filter((f): f is DbFile => !!f).slice(0, size);
     const focus = focusOf(files, options.tiers ?? NO_TIERS);
@@ -366,7 +366,7 @@ export function refitSet(
     fixed: number[],
     tiers: Tiers = NO_TIERS,
 ): DbFile[] | null {
-    const byId = getDb().prepare(`SELECT * FROM files WHERE id = ? AND status = 'active'`);
+    const byId = getDb().prepare(`SELECT * FROM files WHERE id = ? AND status = 'active' AND held = 0`);
     const files = getFilteredFiles(pool.folderPrefixes, pool.filter);
     const places = ids.map((id) => {
         const f = id === null ? undefined : (byId.get(id) as DbFile | undefined);

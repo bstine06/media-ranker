@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { DbFile, View } from "@renderer/shared/types/types";
 import { useFolders } from "@renderer/contexts/FolderContext";
 import { isRunning, usePass } from "@renderer/contexts/PassContext";
@@ -8,7 +8,8 @@ import { useInspectKeys } from "./lane";
 import PassLobby from "./PassLobby";
 import PassRun from "./PassRun";
 import CullRun from "./CullRun";
-import { type CullRound, cullFromSaved, cullToSaved, savedCullIds } from "@renderer/lib/cull";
+import { type CullRound, cullFromSaved, cullToSaved, heldRound, savedCullIds } from "@renderer/lib/cull";
+import { HELD_CULL_EVENT } from "@renderer/lib/heldCull";
 import SingleFileView from "./SingleFileView";
 import { INSPECT_MS, INSPECT_OUT_MS } from "@renderer/lib/inspect";
 
@@ -72,6 +73,46 @@ export default function PassView({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [cull]);
 
+    // Cull first: a folder's held files (main/held.ts), started from Browse.
+    // Its place is saved per folder; Exit leaves it for later, finishing
+    // deletes the marked files and releases the rest.
+    const [held, setHeld] = useState<{ folder: string; round: CullRound } | null>(null);
+    useEffect(() => setHeld(null), [rootPath]);
+    useEffect(() => {
+        const onStart = (e: Event) => {
+            const folder = (e as CustomEvent<{ folder: string }>).detail?.folder ?? "";
+            void Promise.all([window.api.loadHeldCull(folder), window.api.heldFiles(folder)])
+                .then(([json, files]) => {
+                    const round = heldRound(json, files);
+                    if (round) setHeld({ folder, round });
+                })
+                .catch((err) => console.error("Couldn't start the cull:", err));
+        };
+        window.addEventListener(HELD_CULL_EVENT, onStart);
+        return () => window.removeEventListener(HELD_CULL_EVENT, onStart);
+    }, []);
+    useEffect(() => {
+        if (!held) return;
+        const t = setTimeout(() => {
+            window.api.saveHeldCull(held.folder, cullToSaved(held.round)).catch(() => {});
+        }, 250);
+        return () => clearTimeout(t);
+    }, [held]);
+    const setHeldRound = useCallback<React.Dispatch<React.SetStateAction<CullRound | null>>>(
+        (next) =>
+            setHeld((h) => {
+                if (!h) return h;
+                const round = typeof next === "function" ? next(h.round) : next;
+                return round ? { ...h, round } : null;
+            }),
+        [],
+    );
+    const finishHeld = useCallback(async (folder: string, deleteIds: number[]) => {
+        const failed = await window.api.finishHeldCull(folder, deleteIds);
+        if (failed.length > 0) console.error("Couldn't delete:", failed);
+        setHeld(null);
+    }, []);
+
     // The same over a pass's look at a collection (N): that one closes it.
     const [peekFile, setPeekFile] = useState<{ close: () => void } | null>(null);
     const onPeekFile = useCallback((close: (() => void) | null) => setPeekFile(close && { close }), []);
@@ -107,7 +148,7 @@ export default function PassView({
     // with the dim (see Liftable).
     const liftFade = inspect ? { opacity: dimmed ? 0 : 1, ms: fadeMs } : null;
     useInspectKeys({
-        active: active && ((!!run && runActive) || !!cull),
+        active: active && ((!!run && runActive) || !!cull || !!held),
         pickingRef,
         inspected: !!inspect || !!peekFile,
         closeInspected: peekFile?.close ?? closeInspected,
@@ -120,17 +161,39 @@ export default function PassView({
     useEffect(() => {
         if (active && going) setOpenedFor(rootPath);
     }, [active, going, rootPath]);
-    const running = going && (active || openedFor === rootPath) && !cull;
+    const running = going && (active || openedFor === rootPath) && !cull && !held;
+    const shownCull = held ? null : cull;
     return (
         <div className="relative flex flex-1 flex-col overflow-hidden bg-neutral-950">
-            {!running && !cull && !inspect && <PassLobby active={active} onStartCull={setCull} />}
-            {cull && rootPath && (
+            {!running && !shownCull && !held && !inspect && <PassLobby active={active} onStartCull={setCull} />}
+            {held && rootPath && (
                 <div
                     className="flex flex-1 flex-col overflow-hidden"
                     style={{ opacity: dimmed ? 0.06 : 1, transition: `opacity ${fadeMs}ms ease-out` }}
                 >
                     <CullRun
-                        round={cull}
+                        key={`held:${held.folder}`}
+                        round={held.round}
+                        setRound={setHeldRound}
+                        active={active && !inspecting}
+                        rootPath={rootPath}
+                        setView={setView}
+                        onCompare={toCompare}
+                        onPeekFile={onPeekFile}
+                        onInspect={openInspected}
+                        onExit={() => setHeld(null)}
+                        liftFade={liftFade}
+                        held={{ folder: held.folder, onFinish: (ids) => finishHeld(held.folder, ids) }}
+                    />
+                </div>
+            )}
+            {shownCull && rootPath && (
+                <div
+                    className="flex flex-1 flex-col overflow-hidden"
+                    style={{ opacity: dimmed ? 0.06 : 1, transition: `opacity ${fadeMs}ms ease-out` }}
+                >
+                    <CullRun
+                        round={shownCull}
                         setRound={setCull}
                         active={active && !inspecting}
                         rootPath={rootPath}

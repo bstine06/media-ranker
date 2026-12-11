@@ -78,6 +78,25 @@ export function cullSummary(r: CullRound): { delete: number; keep: number; compa
     return out;
 }
 
+/** Held files (cull first, main/held.ts) for a folder's cull: the saved
+ *  round if there is one (files held since come at the end), else all of
+ *  them in the order they came in. */
+export function heldRound(json: string | null, held: DbFile[]): CullRound | null {
+    if (held.length === 0) return null;
+    const saved = json ? cullFromSaved(json, held) : null;
+    if (!saved) return { files: held, pos: 0, marks: {} };
+    const inRound = new Set(saved.files.map((f) => f.id));
+    const added = held.filter((f) => !inRound.has(f.id));
+    return added.length > 0 ? { ...saved, files: [...saved.files, ...added] } : saved;
+}
+
+/** Review's Keep all: nothing is going. */
+export function cullKeepAll(r: CullRound): CullRound {
+    const marks = { ...r.marks };
+    for (const id of Object.keys(marks)) if (marks[Number(id)] === "delete") marks[Number(id)] = "keep";
+    return { ...r, marks };
+}
+
 /** The files marked for deletion, in round order. */
 export const cullGoing = (r: CullRound): DbFile[] => r.files.filter((f) => r.marks[f.id] === "delete");
 

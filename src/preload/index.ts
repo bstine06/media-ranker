@@ -153,18 +153,21 @@ const api = {
     ): Promise<{ relativePath: string } | { error: string }> =>
         ipcRenderer.invoke("create-folder", name),
 
+    /** hold: Cull first (the files arrive held, main/held.ts). */
     moveIntoNewFolder: (
         absPaths: string[],
         name: string,
+        hold = false,
     ): Promise<{ relativePath: string; moved: number; errors: string[] } | { error: string }> =>
-        ipcRenderer.invoke("move-into-new-folder", absPaths, name),
+        ipcRenderer.invoke("move-into-new-folder", absPaths, name, hold),
 
     moveIntoFolder: (
         absPaths: string[],
         targetFolder: string,
         enforceNoes = false,
+        hold = false,
     ): Promise<{ moved: number; errors: string[] }> =>
-        ipcRenderer.invoke("move-into-folder", absPaths, targetFolder, enforceNoes),
+        ipcRenderer.invoke("move-into-folder", absPaths, targetFolder, enforceNoes, hold),
     previewMoveIntoFolder: (
         absPaths: string[],
         targetFolder: string,
@@ -400,6 +403,23 @@ const api = {
     loadCullRound: (): Promise<string | null> => ipcRenderer.invoke("load-cull-round"),
     saveCullRound: (state: string): Promise<void> => ipcRenderer.invoke("save-cull-round", state),
     clearCullRound: (): Promise<void> => ipcRenderer.invoke("clear-cull-round"),
+
+    // Cull first (main/held.ts). "" is Unsorted.
+    heldFolders: (): Promise<{ folder: string; count: number }[]> => ipcRenderer.invoke("held:folders"),
+    heldFiles: (folder: string): Promise<DbFile[]> => ipcRenderer.invoke("held:files", folder),
+    loadHeldCull: (folder: string): Promise<string | null> => ipcRenderer.invoke("held:load-cull", folder),
+    saveHeldCull: (folder: string, state: string): Promise<void> => ipcRenderer.invoke("held:save-cull", folder, state),
+    clearHeldCull: (folder: string): Promise<void> => ipcRenderer.invoke("held:clear-cull", folder),
+    getFolderHoldNew: (folder: string): Promise<boolean> => ipcRenderer.invoke("held:get-hold-new", folder),
+    setFolderHoldNew: (folder: string, on: boolean): Promise<void> => ipcRenderer.invoke("held:set-hold-new", folder, on),
+    /** The marked files go, the folder's other held files are released. */
+    finishHeldCull: (folder: string, deleteIds: number[]): Promise<string[]> =>
+        ipcRenderer.invoke("held:finish", folder, deleteIds),
+    onHeldChanged: (callback: () => void): (() => void) => {
+        const listener = () => callback();
+        ipcRenderer.on("held:changed", listener);
+        return () => ipcRenderer.removeListener("held:changed", listener);
+    },
 
     getTagCoverage: (folderPrefixes: string[] | null = null, filter: FilterNode | null = null) =>
         ipcRenderer.invoke("get-tag-coverage", folderPrefixes, filter),

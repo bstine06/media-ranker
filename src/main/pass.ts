@@ -113,7 +113,7 @@ export function prunePassList(slot: PassSlot, fileIds: number[], which: PassWhic
     const need = needsSql(slot, which);
     if (!need || fileIds.length === 0) return fileIds;
     const stmt = getDb().prepare(
-        `SELECT 1 FROM files f WHERE f.id = ? AND f.status = 'active' AND ${need.sql}`,
+        `SELECT 1 FROM files f WHERE f.id = ? AND f.status = 'active' AND f.held = 0 AND ${need.sql}`,
     );
     return fileIds.filter((id) => stmt.get(id, ...need.params) !== undefined);
 }
@@ -146,7 +146,7 @@ export function unansweredInFolder(folderPath: string, tagId: number): DbFile[] 
     return getDb()
         .prepare(
             `SELECT f.* FROM files f JOIN folders d ON d.id = f.folder_id
-             WHERE d.path = ? AND f.status = 'active' AND ${NEEDS_FIRM}
+             WHERE d.path = ? AND f.status = 'active' AND f.held = 0 AND ${NEEDS_FIRM}
              ORDER BY f.filename`,
         )
         .all(folderPath, tagId, tagId, tagId) as DbFile[];
@@ -214,7 +214,7 @@ export function getFilesByIds(fileIds: number[]): DbFile[] {
     return getDb()
         .prepare(
             `SELECT f.* FROM files f
-             WHERE f.status = 'active' AND f.id IN (SELECT value FROM json_each(?))`,
+             WHERE f.status = 'active' AND f.held = 0 AND f.id IN (SELECT value FROM json_each(?))`,
         )
         .all(JSON.stringify(fileIds)) as DbFile[];
 }

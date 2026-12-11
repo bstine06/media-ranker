@@ -15,6 +15,8 @@ import {
     cullReviewToggle,
     cullSummary,
     cullToggleKeep,
+    cullKeepAll,
+    heldRound,
     startCull,
 } from "@renderer/lib/cull";
 
@@ -118,5 +120,33 @@ describe("saving a round", () => {
         expect(cullFromSaved(cullToSaved(round()), [])).toBeNull();
         expect(cullFromSaved("not json", [file(1)])).toBeNull();
         expect(savedCullIds("{}")).toEqual([]);
+    });
+});
+
+describe("cull first (held files)", () => {
+    it("no saved round: all held files in order, nothing marked", () => {
+        const r = heldRound(null, files(3))!;
+        expect(r.files.map((f) => f.id)).toEqual([1, 2, 3]);
+        expect(r.pos).toBe(0);
+        expect(r.marks).toEqual({});
+        expect(heldRound(null, [])).toBeNull();
+    });
+    it("a saved round comes back; files held since go at the end, gone ones drop out", () => {
+        let r = heldRound(null, files(3))!;
+        r = cullNext(cullNext(r));
+        const json = cullToSaved(r);
+        const now = [...files(4)].filter((f) => f.id !== 1);
+        const back = heldRound(json, now)!;
+        expect(back.files.map((f) => f.id)).toEqual([2, 3, 4]);
+        expect(back.pos).toBe(1);
+        expect(back.marks).toEqual({ 2: "delete" });
+    });
+    it("keep all takes every delete mark off", () => {
+        let r = heldRound(null, files(3))!;
+        r = cullNext(cullNext(r));
+        r = cullToggleKeep(r, 3);
+        const kept = cullKeepAll(r);
+        expect(cullGoing(kept)).toEqual([]);
+        expect(kept.marks).toEqual({ 1: "keep", 2: "keep", 3: "keep" });
     });
 });

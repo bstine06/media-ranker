@@ -51,7 +51,7 @@ export function markPlaced(): number[] {
  *  hearted earlier this session). */
 export function heartFile(fileId: number): boolean {
     const db = getDb();
-    const file = db.prepare(`SELECT comparison_count, settled FROM files WHERE id = ? AND status = 'active'`).get(fileId) as
+    const file = db.prepare(`SELECT comparison_count, settled FROM files WHERE id = ? AND status = 'active' AND held = 0`).get(fileId) as
         | Pick<DbFile, "comparison_count" | "settled">
         | undefined;
     if (!file) return false;
@@ -90,7 +90,7 @@ export interface QueuedFile {
 /** The files waiting to be placed among these (a Compare pool), first to
  *  place first: hearted in the most sessions, then the oldest heart. */
 export function heartQueue(folderPrefixes: string[] | null, filter: FilterNode | null): QueuedFile[] {
-    const conds = [`f.status = 'active'`, WAITING];
+    const conds = [`f.status = 'active' AND f.held = 0`, WAITING];
     const params: unknown[] = [];
     const inFolders = folderScopeSql(folderPrefixes);
     if (inFolders) {
@@ -118,7 +118,7 @@ export function waitingByFolder(): Map<number | null, number> {
     const rows = getDb()
         .prepare(
             `SELECT f.folder_id AS folder, COUNT(*) AS n FROM files f JOIN hearts h ON h.file_id = f.id
-             WHERE f.status = 'active' AND ${WAITING} GROUP BY f.folder_id`,
+             WHERE f.status = 'active' AND f.held = 0 AND ${WAITING} GROUP BY f.folder_id`,
         )
         .all() as { folder: number | null; n: number }[];
     return new Map(rows.map((r) => [r.folder, r.n]));
@@ -160,7 +160,7 @@ export function getSweepFile(
 ): DbFile | null {
     if (plain) return getRandomFile(folderPrefixes, filter, excludeIds);
     const db = getDb();
-    const conds = [`f.status = 'active'`];
+    const conds = [`f.status = 'active' AND f.held = 0`];
     const params: unknown[] = [];
     const inFolders = folderScopeSql(folderPrefixes);
     if (inFolders) {

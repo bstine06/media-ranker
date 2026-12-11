@@ -17,7 +17,7 @@ export function getMostUsedTags(folderId?: number): DbTag[] {
             FROM tags t
             JOIN file_effective_tags ft ON ft.tag_id = t.id
             JOIN files f ON f.id = ft.file_id
-            WHERE f.status = 'active'
+            WHERE f.status = 'active' AND f.held = 0
               AND ft.source < 2
               AND f.folder_id = ?
             GROUP BY t.id
@@ -28,7 +28,7 @@ export function getMostUsedTags(folderId?: number): DbTag[] {
             FROM tags t
             JOIN file_effective_tags ft ON ft.tag_id = t.id
             JOIN files f ON f.id = ft.file_id
-            WHERE f.status = 'active'
+            WHERE f.status = 'active' AND f.held = 0
               AND ft.source < 2
             GROUP BY t.id
             ORDER BY usage_count DESC
@@ -102,7 +102,7 @@ export function getTagUsage(tagId: number): TagUsage {
             .prepare(
                 `SELECT COUNT(DISTINCT eft.file_id) AS n FROM file_effective_tags eft
                  JOIN files f ON f.id = eft.file_id
-                 WHERE eft.tag_id = ? AND f.status = 'active'`,
+                 WHERE eft.tag_id = ? AND f.status = 'active' AND f.held = 0`,
             )
             .get(tagId) as { n: number }
     ).n;
@@ -389,7 +389,7 @@ export function getRelatedTags(tagId: number, limit = 30): { id: number; n: numb
         .prepare(
             `WITH et AS (
                  SELECT DISTINCT e.file_id, e.tag_id FROM file_effective_tags e
-                 JOIN files f ON f.id = e.file_id AND f.status = 'active'
+                 JOIN files f ON f.id = e.file_id AND f.status = 'active' AND f.held = 0
              ),
              totals AS (SELECT tag_id, COUNT(*) AS total FROM et GROUP BY tag_id)
              SELECT b.tag_id AS id, COUNT(*) AS n

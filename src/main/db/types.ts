@@ -30,6 +30,9 @@ export interface DbFile {
     /** A Live Photo: its clip's extension (".MOV"), beside it with the same
      *  name; null: a plain file (main/livePhoto.ts). */
     live_ext?: string | null;
+    /** 1: held for a cull (held.ts): left out of everything but its folder
+     *  in Browse and its cull, and not read by the Model or measured. */
+    held?: number;
 }
 
 /** An edited copy of a library file, in the Exports folder. Never changed

@@ -40,7 +40,7 @@ export function getCollectionFacts(): CollectionFacts[] {
         .all() as { id: number; path: string }[];
     const files = db
         .prepare(
-            `SELECT id, folder_id, media_type, size, elo_score, comparison_count FROM files WHERE status = 'active'`,
+            `SELECT id, folder_id, media_type, size, elo_score, comparison_count FROM files WHERE status = 'active' AND held = 0`,
         )
         .all() as {
         id: number;
@@ -138,7 +138,7 @@ function answeredByFolder(): Map<number | null, { answered: number; of: number }
     const out = new Map<number | null, { answered: number; of: number }>();
     if (tagCount === 0) return out;
     const counts = db
-        .prepare(`SELECT folder_id AS folder, COUNT(*) AS n FROM files WHERE status = 'active' GROUP BY folder_id`)
+        .prepare(`SELECT folder_id AS folder, COUNT(*) AS n FROM files WHERE status = 'active' AND held = 0 GROUP BY folder_id`)
         .all() as { folder: number | null; n: number }[];
     for (const c of counts) out.set(c.folder, { answered: 0, of: c.n * tagCount });
     // Yes (has it, own or inherited) or a firm no (taken off, a pass, the
@@ -151,7 +151,7 @@ function answeredByFolder(): Map<number | null, { answered: number; of: number }
                  UNION SELECT file_id, tag_id FROM file_derived_noes
              ) a
              JOIN files f ON f.id = a.file_id
-             WHERE f.status = 'active' AND a.tag_id IN (${fullTags})
+             WHERE f.status = 'active' AND f.held = 0 AND a.tag_id IN (${fullTags})
              GROUP BY f.folder_id`,
         )
         .all() as { folder: number | null; n: number }[];

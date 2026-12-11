@@ -845,4 +845,22 @@ function runMigrations(db: Database.Database): void {
             updated_at TEXT    NOT NULL DEFAULT (datetime('now'))
         );
     `);
+
+    // Migration 18: cull first (held.ts). A held file is in the library
+    // but left out of everything but its folder in Browse and its cull: no
+    // embeddings, no measuring. A folder can hold every file that arrives
+    // from outside. Each folder's cull of its held files is saved (a
+    // bookmark, not undo-tracked); "" is Unsorted.
+    const heldCols = new Set((db.pragma("table_info(files)") as { name: string }[]).map((c) => c.name));
+    if (!heldCols.has("held")) db.exec(`ALTER TABLE files ADD COLUMN held INTEGER NOT NULL DEFAULT 0`);
+    const holdCols = new Set((db.pragma("table_info(folders)") as { name: string }[]).map((c) => c.name));
+    if (!holdCols.has("hold_new")) db.exec(`ALTER TABLE folders ADD COLUMN hold_new INTEGER NOT NULL DEFAULT 0`);
+    db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_files_held ON files(held) WHERE held = 1;
+        CREATE TABLE IF NOT EXISTS held_culls (
+            folder     TEXT    PRIMARY KEY,
+            state      TEXT    NOT NULL,
+            updated_at TEXT    NOT NULL DEFAULT (datetime('now'))
+        );
+    `);
 }

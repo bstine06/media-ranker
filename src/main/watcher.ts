@@ -22,6 +22,7 @@ import {
     type DbFile,
 } from "./db";
 import { clipPathOf, isLiveClipExt, isLivePhotoExt, partnerOf } from "./livePhoto";
+import { holdIfAsked } from "./held";
 import {
     generateSizedImage,
     getMediaType,
@@ -441,6 +442,8 @@ export function watchFolder(rootPath: string, _win: BrowserWindow): void {
                         missing_since: null,
                         folder_id: topFolderId(relativePath),
                     });
+                    // Cull first: held, if the drop or its folder asks.
+                    holdIfAsked(inserted);
                     getActiveWindow()?.webContents.send("media:added", {
                         relativePath,
                         hash,

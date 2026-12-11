@@ -86,7 +86,7 @@ export function countFilter(
     const count = (extra: string, extraParams: unknown[]): number =>
         (
             db
-                .prepare(`SELECT COUNT(*) AS n FROM files f WHERE f.status = 'active' ${extra}`)
+                .prepare(`SELECT COUNT(*) AS n FROM files f WHERE f.status = 'active' AND f.held = 0 ${extra}`)
                 .get(...extraParams) as { n: number }
         ).n;
 

@@ -11,6 +11,7 @@ import {
     cullCompare,
     cullDrop,
     cullGoing,
+    cullKeepAll,
     cullNext,
     cullReplace,
     cullReviewToggle,
@@ -36,6 +37,11 @@ import ConfirmDialog from "./ConfirmDialog";
 //
 // The end card: the counts and Review & delete, which opens the files
 // going (a click keeps one) and one Delete for all of them (one undo step).
+//
+// A folder's held files (cull first, `held`): the same, but S does nothing
+// (held files aren't in Compare), Exit keeps the place (saved per folder),
+// Finish early opens the review at any point, and finishing deletes the
+// files marked and releases the rest (files not reached are kept).
 
 /** Spots drawn on each side of the current one. */
 const NEIGHBOURS = 4;
@@ -54,6 +60,7 @@ export default function CullRun({
     onInspect,
     onExit,
     liftFade,
+    held,
 }: {
     round: CullRound;
     setRound: React.Dispatch<React.SetStateAction<CullRound | null>>;
@@ -64,9 +71,13 @@ export default function CullRun({
     /** A file opened over the review (and how to close it: Esc, G), or gone. */
     onPeekFile: (close: (() => void) | null) => void;
     onInspect: (file: DbFile) => void;
-    /** Out to the lobby (the round is dropped: nothing deleted). */
+    /** Out to the lobby (the round is dropped: nothing deleted). For held
+     *  files: out, the place kept. */
     onExit: () => void;
     liftFade: { opacity: number; ms: number } | null;
+    /** A folder's held files: finishing deletes `deleteIds` and releases
+     *  the rest. */
+    held?: { folder: string; onFinish: (deleteIds: number[]) => Promise<void> };
 }): JSX.Element {
     const update = useCallback(
         (f: (r: CullRound) => CullRound) => setRound((r) => (r ? f(r) : r)),
@@ -112,18 +123,22 @@ export default function CullRun({
     const [deleting, setDeleting] = useState(false);
     const deleteGoing = async () => {
         const ids = cullGoing(round).map((f) => f.id);
-        if (ids.length === 0 || deleting) return;
+        if (deleting || (ids.length === 0 && !held)) return;
         setDeleting(true);
         try {
+            if (held) {
+                await held.onFinish(ids);
+                return;
+            }
             const failed = await window.api.deleteFiles(ids);
             if (failed.length > 0) console.error("Couldn't delete:", failed);
         } finally {
             setDeleting(false);
             setReview(null);
-            onExit();
+            if (!held) onExit();
         }
     };
-    const exit = () => (summary.delete > 0 ? setConfirmExit(true) : onExit());
+    const exit = () => (summary.delete > 0 && !held ? setConfirmExit(true) : onExit());
 
     // Turned here or elsewhere: the fresh record.
     useEffect(() => window.api.onMediaUpdated(({ file }) => file && update((r) => cullReplace(r, file))), [update]);
@@ -147,6 +162,8 @@ export default function CullRun({
     const [liveAgain, setLiveAgain] = useState(0);
     const state = useRef({ current, ended });
     state.current = { current, ended };
+    const heldRef = useRef(held);
+    heldRef.current = held;
     useEffect(() => {
         if (!active || review || confirmExit) return;
         const onKey = (e: KeyboardEvent) => {
@@ -171,7 +188,8 @@ export default function CullRun({
                     break;
                 case KEYS.heart:
                     e.preventDefault();
-                    if (e.repeat || !file) return;
+                    // Held files aren't in Compare.
+                    if (e.repeat || !file || heldRef.current) return;
                     update((r) => cullCompare(r, file.id));
                     heartFile(file, boxRef.current);
                     break;
@@ -250,6 +268,7 @@ export default function CullRun({
                                             summary={summary}
                                             total={n}
                                             onReview={openReview}
+                                            held={!!held}
                                         />
                                     )}
                                 </div>
@@ -272,6 +291,7 @@ export default function CullRun({
                             onToggle={(id) => update((r) => cullReviewToggle(r, id))}
                             onDelete={() => void deleteGoing()}
                             onClose={() => setReview(null)}
+                            held={held ? { total: n, onKeepAll: () => update(cullKeepAll) } : undefined}
                         />
                     </MediaScope>
                 )}
@@ -296,25 +316,41 @@ export default function CullRun({
                     <div className="flex items-center gap-3 px-3 pb-1 text-[11px] text-neutral-500">
                         <button
                             className="shrink-0 cursor-pointer rounded px-1.5 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
-                            title="Leave this cull (nothing is deleted)"
+                            title={held ? "Leave this cull for now (the place is kept)" : "Leave this cull (nothing is deleted)"}
                             onMouseDown={(e) => e.preventDefault()}
                             onClick={exit}
                         >
                             Exit
                         </button>
-                        <span className="text-neutral-300">Cull</span>
+                        {held && !ended && (
+                            <button
+                                className="shrink-0 cursor-pointer rounded px-1.5 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-100"
+                                title="Review what's marked now; files not reached yet are kept"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onClick={openReview}
+                            >
+                                Finish early
+                            </button>
+                        )}
+                        <span className="text-neutral-300">
+                            {held ? `Cull first · ${held.folder || "Unsorted"}` : "Cull"}
+                        </span>
                         {!ended && (
                             <span className="tabular-nums text-neutral-300">
                                 {round.pos + 1} / {n}
                             </span>
                         )}
                         <span className="tabular-nums">
-                            {summary.delete} to delete · {summary.keep} kept · {summary.compare} to Compare
+                            {held
+                                ? `${summary.delete} to delete · ${summary.keep + summary.compare} kept`
+                                : `${summary.delete} to delete · ${summary.keep} kept · ${summary.compare} to Compare`}
                         </span>
                         <span className="ml-auto truncate">
                             {ended
-                                ? "Q back · Space review & delete"
-                                : `Q back · E next (deletes the one left, unless kept) · Space keep · S keep + Compare · G file view${current?.live_ext ? " · L live" : ""}`}
+                                ? held
+                                    ? "Q back · Space review & finish"
+                                    : "Q back · Space review & delete"
+                                : `Q back · E next (deletes the one left, unless kept) · Space keep${held ? "" : " · S keep + Compare"} · G file view${current?.live_ext ? " · L live" : ""}`}
                         </span>
                     </div>
                     <div className="h-[3px] bg-neutral-800">
@@ -384,18 +420,31 @@ function EndCard({
     summary,
     total,
     onReview,
+    held,
 }: {
     summary: { delete: number; keep: number; compare: number };
     total: number;
     onReview: () => void;
+    /** A folder's held files: finishing also keeps the rest. */
+    held: boolean;
 }): JSX.Element {
     return (
         <div className="flex h-full w-full flex-col items-center justify-center gap-4 bg-neutral-900 p-6 text-center">
             <span className="text-2xl font-semibold text-neutral-100">Cull done</span>
             <span className="text-base tabular-nums text-neutral-300">
-                {plural(total, "file")} · {summary.delete} to delete · {summary.keep} kept · {summary.compare} to Compare
+                {held
+                    ? `${plural(total, "file")} · ${summary.delete} to delete · ${total - summary.delete} kept`
+                    : `${plural(total, "file")} · ${summary.delete} to delete · ${summary.keep} kept · ${summary.compare} to Compare`}
             </span>
-            {summary.delete > 0 ? (
+            {held ? (
+                <button
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={onReview}
+                    className="rounded bg-neutral-200 px-5 py-2 font-medium text-neutral-900 hover:bg-white"
+                >
+                    Review & finish
+                </button>
+            ) : summary.delete > 0 ? (
                 <button
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={onReview}
@@ -428,6 +477,7 @@ function CullReview({
     onToggle,
     onDelete,
     onClose,
+    held,
 }: {
     files: DbFile[];
     round: CullRound;
@@ -440,6 +490,9 @@ function CullReview({
     onToggle: (fileId: number) => void;
     onDelete: () => void;
     onClose: () => void;
+    /** A folder's held files: finishing keeps the rest of the round (also
+     *  files not reached); Keep all takes every delete mark off. */
+    held?: { total: number; onKeepAll: () => void };
 }): JSX.Element {
     const going = files.filter((f) => round.marks[f.id] === "delete").length;
     const actions = useRef({ onClose });
@@ -517,8 +570,10 @@ function CullReview({
         >
             <div className="flex max-h-full w-full max-w-5xl flex-col overflow-hidden rounded-lg border border-red-900 bg-neutral-900 shadow-2xl">
                 <div className="flex items-center gap-2 px-4 py-3 text-sm text-neutral-200">
-                    Delete these files?
-                    <span className="ml-auto text-xs text-neutral-400">Click a file to keep it</span>
+                    {held ? "Delete these files and keep the rest?" : "Delete these files?"}
+                    <span className="ml-auto text-xs text-neutral-400">
+                        {files.length > 0 ? "Click a file to keep it" : "Nothing is marked to delete"}
+                    </span>
                 </div>
                 <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-4" style={{ overflowAnchor: "none" }}>
                     <div className="flex flex-wrap items-start gap-1">
@@ -549,13 +604,41 @@ function CullReview({
                     </div>
                 </div>
                 <div className="flex items-center gap-3 px-4 py-3">
-                    <button
-                        onClick={onDelete}
-                        disabled={going === 0 || deleting}
-                        className="rounded bg-red-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-red-500 disabled:opacity-40"
-                    >
-                        {deleting ? "Deleting…" : `Delete ${plural(going, "file")}`}
-                    </button>
+                    {held ? (
+                        <button
+                            onClick={onDelete}
+                            disabled={deleting}
+                            className={`rounded px-4 py-1.5 text-sm font-medium disabled:opacity-40 ${
+                                going > 0
+                                    ? "bg-red-600 text-white hover:bg-red-500"
+                                    : "bg-neutral-200 text-neutral-900 hover:bg-white"
+                            }`}
+                        >
+                            {deleting
+                                ? "Finishing…"
+                                : going > 0
+                                  ? `Delete ${plural(going, "file")} · keep ${held.total - going}`
+                                  : `Keep all ${held.total}`}
+                        </button>
+                    ) : (
+                        <button
+                            onClick={onDelete}
+                            disabled={going === 0 || deleting}
+                            className="rounded bg-red-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-red-500 disabled:opacity-40"
+                        >
+                            {deleting ? "Deleting…" : `Delete ${plural(going, "file")}`}
+                        </button>
+                    )}
+                    {held && going > 0 && (
+                        <button
+                            onClick={held.onKeepAll}
+                            disabled={deleting}
+                            title="Take every delete mark off: all of them are kept"
+                            className="text-sm text-neutral-400 hover:text-neutral-100"
+                        >
+                            Keep all
+                        </button>
+                    )}
                     <button onClick={onClose} className="text-sm text-neutral-400 hover:text-neutral-100">
                         Back
                     </button>

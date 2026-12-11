@@ -98,10 +98,43 @@ function FolderItem({
     // Files in subfolders: a quiet marker that opens Flatten.
     const { reports, openFor } = useSubfolders();
     const subfolders = reports.get(node.relativePath);
+    // Right-click: whether new files from outside arrive held (cull first).
+    const [holdNew, setHoldNew] = useState(false);
+    useEffect(() => {
+        let alive = true;
+        window.api.getFolderHoldNew(node.relativePath).then((on) => alive && setHoldNew(on), () => {});
+        return () => {
+            alive = false;
+        };
+    }, [node.relativePath, folderMetaVersion]);
+    const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
+    useEffect(() => {
+        if (!menu) return;
+        const close = () => setMenu(null);
+        const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+        window.addEventListener("mousedown", close);
+        window.addEventListener("keydown", onKey);
+        window.addEventListener("blur", close);
+        return () => {
+            window.removeEventListener("mousedown", close);
+            window.removeEventListener("keydown", onKey);
+            window.removeEventListener("blur", close);
+        };
+    }, [menu]);
+    const toggleHoldNew = () => {
+        const on = !holdNew;
+        setHoldNew(on);
+        setMenu(null);
+        window.api.setFolderHoldNew(node.relativePath, on).catch(() => setHoldNew(!on));
+    };
 
     return (
         <div
             data-folder={node.relativePath}
+            onContextMenu={(e) => {
+                e.preventDefault();
+                setMenu({ x: e.clientX, y: e.clientY });
+            }}
             className={`flex items-center pr-2 transition-colors ${selectionEdge(isSelected)} ${
                 isDropTarget
                     ? "bg-neutral-700 ring-1 ring-inset ring-neutral-400"
@@ -120,6 +153,14 @@ function FolderItem({
             >
                 <FolderPicture relativePath={node.relativePath} folderMetaVersion={folderMetaVersion} />
                 <span className="truncate">{node.name}</span>
+                {holdNew && (
+                    <span
+                        className="ml-1.5 shrink-0 rounded bg-neutral-800 px-1 text-[10px] text-neutral-400"
+                        title="New files from outside arrive held for a cull (right-click to change)"
+                    >
+                        cull first
+                    </span>
+                )}
             </button>
             {subfolders && (
                 <button
@@ -133,6 +174,24 @@ function FolderItem({
                     </svg>
                 </button>
             )}
+            {menu &&
+                createPortal(
+                    <div
+                        className="fixed z-50 min-w-[14rem] rounded-md border border-neutral-700 bg-neutral-900 py-1 text-xs shadow-xl"
+                        style={{ left: menu.x, top: menu.y }}
+                        onMouseDown={(e) => e.stopPropagation()}
+                    >
+                        <button
+                            onClick={toggleHoldNew}
+                            title="Files added from outside wait unread (no Model, no measuring) until a cull decides which stay"
+                            className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-neutral-200 hover:bg-neutral-800"
+                        >
+                            <span className="w-3 text-neutral-400">{holdNew ? "✓" : ""}</span>
+                            Cull new files first
+                        </button>
+                    </div>,
+                    document.body,
+                )}
         </div>
     );
 }
@@ -1231,11 +1290,14 @@ export default function Sidebar({
     const [filingTarget, setFilingTarget] = useState<FilingTarget | null>(null);
     const [filingError, setFilingError] = useState<string | null>(null);
     const [filingBusy, setFilingBusy] = useState(false);
+    // Cull first: the files arrive held (main/held.ts). Off for every drop.
+    const [filingHold, setFilingHold] = useState(false);
     const searchDrop = useFileDropTarget((paths) => {
         setFiling(paths);
         setFilingQuery(search);
         setFilingTarget(null);
         setFilingError(null);
+        setFilingHold(false);
     });
     const endFiling = () => {
         setFiling(null);
@@ -1243,6 +1305,7 @@ export default function Sidebar({
         setFilingTarget(null);
         setFilingError(null);
         setFilingBusy(false);
+        setFilingHold(false);
     };
 
     const filingQ = filingQuery.trim();
@@ -1272,7 +1335,7 @@ export default function Sidebar({
         if (filingTarget.kind === "new") {
             // A new folder has no noes, so no confirm; made and filled in
             // one step, so one undo takes back both.
-            const made = await window.api.moveIntoNewFolder(filing, filingTarget.name);
+            const made = await window.api.moveIntoNewFolder(filing, filingTarget.name, filingHold);
             if ("error" in made) {
                 setFilingError(made.error);
                 setFilingBusy(false);
@@ -1282,7 +1345,7 @@ export default function Sidebar({
             target = made.relativePath;
             result = made;
         } else {
-            result = await guardedMove(filing, target);
+            result = await guardedMove(filing, target, filingHold);
         }
         if (!result) {
             setFilingBusy(false);
@@ -1291,13 +1354,14 @@ export default function Sidebar({
         const { moved, errors } = result;
         const where = target || "Unsorted";
         const madeNew = filingTarget.kind === "new";
+        const held = filingHold ? " · held for a cull" : "";
         endFiling();
         setSearch("");
         if (madeNew) revealNewFolder(target);
         if (errors.length > 0) {
-            setStatus(`Moved ${moved} of ${filing.length} to ${where} · ${errors.join(" · ")}`);
+            setStatus(`Moved ${moved} of ${filing.length} to ${where}${held} · ${errors.join(" · ")}`);
         } else {
-            setStatus(`Moved ${moved} file${moved === 1 ? "" : "s"} to ${where}`);
+            setStatus(`Moved ${moved} file${moved === 1 ? "" : "s"} to ${where}${held}`);
             setTimeout(resetStatus, 2500);
         }
     };
@@ -1518,6 +1582,18 @@ export default function Sidebar({
                                     )}
                                 </div>
                                 {filingError && <p className="px-1 text-[11px] text-red-400">{filingError}</p>}
+                                <label
+                                    className="flex cursor-pointer items-center gap-1.5 px-1 text-xs text-neutral-300"
+                                    title="The new files wait unread (no Model, no measuring) until a cull decides which stay"
+                                >
+                                    <input
+                                        type="checkbox"
+                                        checked={filingHold}
+                                        onChange={(e) => setFilingHold(e.target.checked)}
+                                        className="accent-neutral-300"
+                                    />
+                                    Cull first
+                                </label>
                                 <div className="flex items-center gap-2">
                                     <button
                                         onClick={endFiling}

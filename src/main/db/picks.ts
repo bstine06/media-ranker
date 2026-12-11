@@ -46,7 +46,7 @@ export function getLibraryRanks(): { ranks: [number, number][]; total: number } 
         .prepare(
             `SELECT id, RANK() OVER (ORDER BY elo_score DESC) AS place
              FROM files
-             WHERE status = 'active' AND comparison_count > 0`,
+             WHERE status = 'active' AND held = 0 AND comparison_count > 0`,
         )
         .all() as { id: number; place: number }[];
     return { ranks: rows.map((r) => [r.id, r.place]), total: rows.length };

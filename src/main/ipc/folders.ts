@@ -40,6 +40,7 @@ import {
     renameAsync,
 } from "./context";
 import { pendingAppRenames } from "../watcher";
+import { expectHeld, unexpectHeld } from "../held";
 
 // Collections: reading them, their pictures, creating,
 // renaming, deleting, and moving files into them.
@@ -169,6 +170,7 @@ export function registerFoldersHandlers(): void {
         targetFolder: string,
         enforceNoes = false,
         step?: Step,
+        hold = false,
     ): Promise<{ moved: number; errors: string[] }> => {
             const own = !step;
             const s = step ?? beginStep("");
@@ -228,9 +230,14 @@ export function registerFoldersHandlers(): void {
                             ? path.relative(root, dest)
                             : null;
                         if (incoming) win?.webContents.send("media:incoming", { relativePath: incoming });
+                        // Cull first: what lands here (a file, or a folder
+                        // dropped whole) is held once the watcher adds it.
+                        const destRel = path.relative(root, dest);
+                        if (hold) expectHeld(destRel);
                         try {
                             await moveAcrossVolumes(src, dest);
                         } catch (err) {
+                            if (hold) unexpectHeld(destRel);
                             if (incoming) win?.webContents.send("media:incoming-done", { relativePath: incoming });
                             throw err;
                         }
@@ -297,8 +304,8 @@ export function registerFoldersHandlers(): void {
 
     ipcMain.handle(
         "move-into-folder",
-        (_event, absPaths: string[], targetFolder: string, enforceNoes?: boolean) =>
-            moveIntoFolder(absPaths, targetFolder, enforceNoes === true),
+        (_event, absPaths: string[], targetFolder: string, enforceNoes?: boolean, hold?: boolean) =>
+            moveIntoFolder(absPaths, targetFolder, enforceNoes === true, undefined, hold === true),
     );
 
     // Before a move: the library files that clash with the target folder's
@@ -518,12 +525,13 @@ export function registerFoldersHandlers(): void {
             _event,
             absPaths: string[],
             name: string,
+            hold?: boolean,
         ): Promise<{ relativePath: string; moved: number; errors: string[] } | { error: string }> => {
             const step = beginStep("");
             const made = await makeFolder(name, step);
             if ("error" in made) return made;
             try {
-                const res = await moveIntoFolder(absPaths, made.relativePath, false, step);
+                const res = await moveIntoFolder(absPaths, made.relativePath, false, step, hold === true);
                 return { relativePath: made.relativePath, ...res };
             } finally {
                 const n = step.ops.filter((o) => o.kind === "move").length;

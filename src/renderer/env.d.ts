@@ -180,6 +180,18 @@ declare global {
             loadCullRound: () => Promise<string | null>;
             saveCullRound: (state: string) => Promise<void>;
             clearCullRound: () => Promise<void>;
+            // Cull first (main/held.ts). "" is Unsorted.
+            heldFolders: () => Promise<{ folder: string; count: number }[]>;
+            heldFiles: (folder: string) => Promise<DbFile[]>;
+            loadHeldCull: (folder: string) => Promise<string | null>;
+            saveHeldCull: (folder: string, state: string) => Promise<void>;
+            clearHeldCull: (folder: string) => Promise<void>;
+            getFolderHoldNew: (folder: string) => Promise<boolean>;
+            setFolderHoldNew: (folder: string, on: boolean) => Promise<void>;
+            /** The marked files go, the folder's other held files are
+             *  released (one undo step). Names that couldn't be deleted. */
+            finishHeldCull: (folder: string, deleteIds: number[]) => Promise<string[]>;
+            onHeldChanged: (callback: () => void) => () => void;
             savePassRun: (state: string) => Promise<void>;
             clearPassRun: () => Promise<void>;
             /** What per-tag coverage is worked out from (threshold applied
@@ -350,9 +362,11 @@ declare global {
                 name: string,
             ) => Promise<{ relativePath: string } | { error: string }>;
             /** Makes the folder and moves the files in: one undo step. */
+            /** `hold`: Cull first (the files arrive held, main/held.ts). */
             moveIntoNewFolder: (
                 absPaths: string[],
                 name: string,
+                hold?: boolean,
             ) => Promise<{ relativePath: string; moved: number; errors: string[] } | { error: string }>;
             /** `enforceNoes`: the user agreed to lose own tags the target
              *  folder's noes rule out. */
@@ -360,6 +374,7 @@ declare global {
                 absPaths: string[],
                 targetFolder: string,
                 enforceNoes?: boolean,
+                hold?: boolean,
             ) => Promise<{ moved: number; errors: string[] }>;
             /** Library files that clash with the target's rules: own tags its
              *  noes rule out (`tags`), own noes on tags it gives (`cleared`). */

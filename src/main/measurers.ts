@@ -194,7 +194,7 @@ export function getMeasurerStatus(): {
                 .prepare(
                     `SELECT COUNT(*) AS total, COUNT(m.content_hash) AS done
                      FROM files f LEFT JOIN measurements m ON m.content_hash = f.content_hash AND m.measurer = ?
-                     WHERE f.status = 'active' AND f.media_type IN (${typeList(m.types)})`,
+                     WHERE f.status = 'active' AND f.held = 0 AND f.media_type IN (${typeList(m.types)})`,
                 )
                 .get(m.id, ...m.types) as { total: number; done: number };
             total = c.total;
@@ -403,7 +403,7 @@ function nextJob(): { m: Measurer; hash: string; path: string } | null {
             .prepare(
                 `SELECT f.content_hash AS hash, f.path AS path
                  FROM files f LEFT JOIN measurements m ON m.content_hash = f.content_hash AND m.measurer = ?
-                 WHERE f.status = 'active' AND f.media_type IN (${typeList(m.types)}) AND m.content_hash IS NULL
+                 WHERE f.status = 'active' AND f.held = 0 AND f.media_type IN (${typeList(m.types)}) AND m.content_hash IS NULL
                  ORDER BY f.id LIMIT 1`,
             )
             .get(m.id, ...m.types) as { hash: string; path: string } | undefined;

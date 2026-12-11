@@ -174,17 +174,17 @@ export function previewTagImplication(
         files: count(
             `SELECT COUNT(DISTINCT e.file_id) AS n FROM file_effective_tags e
              JOIN files f ON f.id = e.file_id
-             WHERE e.tag_id = ? AND f.status = 'active'`,
+             WHERE e.tag_id = ? AND f.status = 'active' AND f.held = 0`,
         ),
         ownFiles: count(
             `SELECT COUNT(*) AS n FROM file_tags ft
              JOIN files f ON f.id = ft.file_id
-             WHERE ft.tag_id = ? AND f.status = 'active'`,
+             WHERE ft.tag_id = ? AND f.status = 'active' AND f.held = 0`,
         ),
         ownFolders: count(`SELECT COUNT(*) AS n FROM folder_tags WHERE tag_id = ?`),
     });
     const active = (rows: { file_id: number; tag_id: number }[]) => {
-        const ok = db.prepare(`SELECT 1 FROM files WHERE id = ? AND status = 'active'`);
+        const ok = db.prepare(`SELECT 1 FROM files WHERE id = ? AND status = 'active' AND held = 0`);
         return rows.filter((r) => ok.get(r.file_id));
     };
     const before = measure();

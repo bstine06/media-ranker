@@ -233,7 +233,7 @@ function dropOrphans(): void {
 function scan(): { total: number; done: number; failed: number; jobs: Job[] } {
     const files = getDb()
         .prepare(
-            `SELECT id, path, filename, media_type, content_hash, rotation, crop FROM files WHERE status = 'active' ORDER BY id`,
+            `SELECT id, path, filename, media_type, content_hash, rotation, crop FROM files WHERE status = 'active' AND held = 0 ORDER BY id`,
         )
         .all() as {
         id: number;
@@ -908,7 +908,7 @@ function searchFiles(text: string, given: number[] | null): Promise<SearchRankin
     const words = text.trim().replace(/\s+/g, " ").slice(0, 300);
     const candidates =
         given ??
-        (getDb().prepare(`SELECT id FROM files WHERE status = 'active'`).all() as { id: number }[]).map((r) => r.id);
+        (getDb().prepare(`SELECT id FROM files WHERE status = 'active' AND held = 0`).all() as { id: number }[]).map((r) => r.id);
     const none = { order: candidates, moments: {}, sure: 0, hidden: [] as number[], unread: 0 };
     if (!installed || !root || !index) return Promise.resolve({ ...none, error: "The model isn't ready" });
     if (!words) return Promise.resolve(none);
@@ -1001,7 +1001,7 @@ function similarFiles(fileId: number, candidates: number[] | null): Promise<Mode
     const indexPath = modelDbPath(root);
     let all = candidates;
     if (!all) {
-        all = (getDb().prepare(`SELECT id FROM files WHERE status = 'active'`).all() as { id: number }[]).map((r) => r.id);
+        all = (getDb().prepare(`SELECT id FROM files WHERE status = 'active' AND held = 0`).all() as { id: number }[]).map((r) => r.id);
     }
     return new Promise((resolve) => {
         const p = utilityProcess.fork(path.join(__dirname, "modelLearner.js"), [], {
@@ -1047,7 +1047,7 @@ function findDuplicates(): DuplicateState {
     const lib = root;
     const files = (
         getDb()
-            .prepare(`SELECT id, path, media_type, rotation, crop FROM files WHERE status = 'active'`)
+            .prepare(`SELECT id, path, media_type, rotation, crop FROM files WHERE status = 'active' AND held = 0`)
             .all() as { id: number; path: string; media_type: string; rotation: number; crop: string | null }[]
     ).map((f) => {
         let crop = null;

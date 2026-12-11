@@ -1,3 +1,4 @@
+import { startHeldCull } from "@renderer/lib/heldCull";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useDataVersion, useHistoryVersion } from "@renderer/hooks/useHistoryVersion";
 import type {
@@ -323,6 +324,9 @@ export default function BrowseView({
         if (historyVersion > 0) reload();
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [historyVersion]);
+    // A cull of held files finished (their held marks went).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    useEffect(() => window.api.onHeldChanged(() => reload()), []);
 
     const handleDelete = async () => {
         if (!deleting) return;
@@ -736,6 +740,10 @@ export default function BrowseView({
         const at = new Map(order.map((id, i) => [id, i]));
         return plain.sort((a, b) => (at.get(a.id) ?? Infinity) - (at.get(b.id) ?? Infinity));
     }, [files, sortMode, sortDirection, order, byWords, showLeftOut, noeSet]);
+    // Cull first: the held files in the collection looked at (main/held.ts).
+    const heldHere = looking ? (showUnsorted ? "" : activeFolder) : null;
+    const heldCount = useMemo(() => files.reduce((n, f) => n + (f.held ? 1 : 0), 0), [files]);
+
     // Where the likely matches end (they come first): the line's place.
     const likelyCount = useMemo(() => {
         if (!byWords) return null;
@@ -1304,6 +1312,23 @@ export default function BrowseView({
         {/* Body */}
         <div className="flex flex-1 overflow-hidden">
             <div className="flex flex-1 flex-col overflow-hidden">
+                {heldHere !== null && heldCount > 0 && (
+                    <div className="flex items-center gap-3 border-b border-neutral-800 bg-neutral-900 px-4 py-2 text-xs text-neutral-300">
+                        <span>
+                            {heldCount === 1 ? "1 file held" : `${heldCount} files held`}: not read by the Model or
+                            measured until culled
+                        </span>
+                        <button
+                            onClick={() => {
+                                setView("pass");
+                                startHeldCull(heldHere);
+                            }}
+                            className="rounded bg-neutral-200 px-2.5 py-1 font-medium text-neutral-900 hover:bg-white"
+                        >
+                            Cull them
+                        </button>
+                    </div>
+                )}
                 {files.length > 0 && addingNote && (
                     <div className="flex items-center gap-2 px-4 py-1.5 text-xs text-neutral-400">
                         <span className="h-3 w-3 animate-spin rounded-full border-2 border-neutral-600 border-t-neutral-300" />
@@ -1368,6 +1393,14 @@ export default function BrowseView({
                                         previewOff={fileView != null}
                                     />
 
+                                    {!!file.held && (
+                                        <div
+                                            className="pointer-events-none absolute bottom-1.5 left-1.5 rounded-full bg-black/75 px-1.5 text-[10px] text-neutral-300"
+                                            title="Held for a cull: not read by the Model or measured yet"
+                                        >
+                                            held
+                                        </div>
+                                    )}
                                     {!similar && search && noeSet.has(file.id) && (
                                         <div
                                             className="pointer-events-none absolute bottom-1.5 left-1.5 rounded-full bg-red-900/90 px-1.5 text-[10px] text-red-100"

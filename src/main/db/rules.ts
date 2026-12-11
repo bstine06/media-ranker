@@ -136,7 +136,7 @@ export function previewFolderTag(
             .prepare(
                 `SELECT c.file_id, c.tag_id, f.filename FROM tag_checks c
                  JOIN files f ON f.id = c.file_id
-                 WHERE f.folder_id = ? AND f.status = 'active'
+                 WHERE f.folder_id = ? AND f.status = 'active' AND f.held = 0
                    AND (c.rejected = 1 OR c.passed = 1) AND ${GIVES_C_TAG}
                  ORDER BY f.filename`,
             )
@@ -233,7 +233,7 @@ export function previewFolderNo(
             .prepare(
                 `SELECT ft.file_id, ft.tag_id FROM file_tags ft
                  JOIN files f ON f.id = ft.file_id
-                 WHERE f.folder_id = ? AND f.status = 'active'`,
+                 WHERE f.folder_id = ? AND f.status = 'active' AND f.held = 0`,
             )
             .all(folderId) as { file_id: number; tag_id: number }[];
     const swap = !!db

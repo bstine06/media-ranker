@@ -30,7 +30,7 @@ export function getSearchNoes(text: string): number[] {
     return (getDb()
         .prepare(
             `SELECT m.file_id AS fileId FROM search_marks m JOIN files f ON f.id = m.file_id
-             WHERE m.query = ? AND m.kind = 'no' AND f.status = 'active' ORDER BY m.at DESC`,
+             WHERE m.query = ? AND m.kind = 'no' AND f.status = 'active' AND f.held = 0 ORDER BY m.at DESC`,
         )
         .all(searchKey(text)) as { fileId: number }[]).map((r) => r.fileId);
 }
@@ -104,7 +104,7 @@ export function getTagAnswers(): { tagId: number; yes: number[]; no: number[] }[
     for (const r of db
         .prepare(
             `SELECT DISTINCT e.tag_id AS t, e.file_id AS f FROM file_effective_tags e
-             JOIN files ON files.id = e.file_id WHERE files.status = 'active'`,
+             JOIN files ON files.id = e.file_id WHERE files.status = 'active' AND files.held = 0`,
         )
         .all() as { t: number; f: number }[]) {
         get(r.t).yes.push(r.f);
@@ -115,7 +115,7 @@ export function getTagAnswers(): { tagId: number; yes: number[]; no: number[] }[
                  SELECT file_id, tag_id FROM tag_checks WHERE rejected = 1 OR passed = 1
                  UNION SELECT file_id, tag_id FROM file_derived_noes) c
              JOIN files ON files.id = c.file_id
-             WHERE files.status = 'active' AND NOT EXISTS (
+             WHERE files.status = 'active' AND files.held = 0 AND NOT EXISTS (
                  SELECT 1 FROM file_effective_tags e WHERE e.file_id = c.file_id AND e.tag_id = c.tag_id)`,
         )
         .all() as { t: number; f: number }[]) {

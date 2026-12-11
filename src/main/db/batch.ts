@@ -127,7 +127,7 @@ const undecidedOf = (fileIds: number[], tagId: number): number[] =>
               getDb()
                   .prepare(
                       `SELECT f.id FROM files f
-                       WHERE f.id IN (SELECT value FROM json_each(@ids)) AND f.status = 'active'
+                       WHERE f.id IN (SELECT value FROM json_each(@ids)) AND f.status = 'active' AND f.held = 0
                          AND ${UNDECIDED}`,
                   )
                   .all({ ids: JSON.stringify(fileIds), tagId }) as { id: number }[]
@@ -210,7 +210,7 @@ interface BatchPlan {
 function planBatch(selected: number[], tagIds: number[], mode: "yes" | "no"): BatchPlan[] {
     const present = getDb()
         .prepare(
-            `SELECT id FROM files WHERE status = 'active' AND id IN (SELECT value FROM json_each(?))`,
+            `SELECT id FROM files WHERE status = 'active' AND held = 0 AND id IN (SELECT value FROM json_each(?))`,
         )
         .all(JSON.stringify(selected)) as { id: number }[];
     const ids = present.map((r) => r.id);
@@ -262,7 +262,7 @@ const filesIn = (folderPath: string): number[] =>
         getDb()
             .prepare(
                 `SELECT f.id FROM files f JOIN folders d ON d.id = f.folder_id
-                 WHERE d.path = ? AND f.status = 'active'`,
+                 WHERE d.path = ? AND f.status = 'active' AND f.held = 0`,
             )
             .all(folderPath) as { id: number }[]
     ).map((r) => r.id);
@@ -302,7 +302,7 @@ export function convertFolderRule(folderId: number, tagId: number, kind: "tag" |
     const db = getDb();
     return db.transaction(() => {
         const files = (
-            db.prepare(`SELECT COUNT(*) AS n FROM files WHERE folder_id = ? AND status = 'active'`).get(folderId) as {
+            db.prepare(`SELECT COUNT(*) AS n FROM files WHERE folder_id = ? AND status = 'active' AND held = 0`).get(folderId) as {
                 n: number;
             }
         ).n;
@@ -330,7 +330,7 @@ export function convertFolderRule(folderId: number, tagId: number, kind: "tag" |
 export function countFolderFiles(folderId: number): number {
     return (
         getDb()
-            .prepare(`SELECT COUNT(*) AS n FROM files WHERE folder_id = ? AND status = 'active'`)
+            .prepare(`SELECT COUNT(*) AS n FROM files WHERE folder_id = ? AND status = 'active' AND held = 0`)
             .get(folderId) as { n: number }
     ).n;
 }

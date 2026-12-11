@@ -34,16 +34,18 @@ const stateOf = (clashes: Clash[]): PendingState => ({
  * clash, or cancel. Otherwise it just moves.
  */
 export function useGuardedMove(): {
-    guardedMove: (absPaths: string[], target: string) => Promise<MoveResult | null>;
+    guardedMove: (absPaths: string[], target: string, hold?: boolean) => Promise<MoveResult | null>;
     /** Kept so callers don't change: the dialog now lives app-wide. */
     moveDialog: JSX.Element | null;
 } {
     const { requestChange } = usePendingChange();
 
     const guardedMove = useCallback(
-        async (absPaths: string[], target: string): Promise<MoveResult | null> => {
+        // hold: Cull first (the files arrive held; files already in the
+        // library are never held).
+        async (absPaths: string[], target: string, hold = false): Promise<MoveResult | null> => {
             const clashes = await window.api.previewMoveIntoFolder(absPaths, target);
-            if (clashes.length === 0) return window.api.moveIntoFolder(absPaths, target);
+            if (clashes.length === 0) return window.api.moveIntoFolder(absPaths, target, false, hold);
 
             const total = absPaths.length;
             let result: MoveResult | null = null;
@@ -87,7 +89,7 @@ export function useGuardedMove(): {
                             : `Move ${plural(total, "file")}`;
                     },
                     run: async () => {
-                        result = await window.api.moveIntoFolder(absPaths, target, true);
+                        result = await window.api.moveIntoFolder(absPaths, target, true, hold);
                     },
                 },
                 secondary: {
@@ -101,7 +103,7 @@ export function useGuardedMove(): {
                         const keepers = absPaths.filter((p) => !skip.has(p));
                         result =
                             keepers.length > 0
-                                ? await window.api.moveIntoFolder(keepers, target)
+                                ? await window.api.moveIntoFolder(keepers, target, false, hold)
                                 : { moved: 0, errors: [] };
                     },
                 },
