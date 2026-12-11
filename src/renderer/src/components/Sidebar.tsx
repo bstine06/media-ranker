@@ -75,6 +75,7 @@ function FolderItem({
     node,
     isActive,
     isSelected,
+    inSelection,
     onOpen,
     onToggle,
     folderMetaVersion,
@@ -83,8 +84,11 @@ function FolderItem({
     node: FolderNode;
     /** Looked at in Browse right now. */
     isActive: boolean;
-    /** In the selection (a line on the left edge). */
+    /** Shows as in the selection (a line on the left edge; none while
+     *  everything is selected). */
     isSelected: boolean;
+    /** In the selection (everything selected included). */
+    inSelection: boolean;
     onOpen: () => void;
     onToggle: () => void;
     folderMetaVersion: number;
@@ -109,7 +113,7 @@ function FolderItem({
         >
             <button
                 onClick={(e) => (e.metaKey ? onToggle() : onOpen())}
-                title={`Look at ${node.name} in Browse · ⌘-click: ${isSelected ? "take it out of" : "add it to"} the selection`}
+                title={`Look at ${node.name} in Browse · ⌘-click: ${inSelection ? "take it out of" : "add it to"} the selection`}
                 className={`flex min-w-0 flex-1 items-center rounded-md py-1 pr-1 text-left text-sm transition-colors ${
                     isActive ? "font-medium text-white" : "text-neutral-300 hover:text-white"
                 }`}
@@ -1103,7 +1107,7 @@ export default function Sidebar({
             setTimeout(resetStatus, 2500);
         }
     };
-    const { rootPath, folders, checkedFolders, toggleFolder, activeFolder, setActiveFolder, folderMetaVersion, refreshFolders, setAllChecked, looking, endLook } = useFolders();
+    const { rootPath, folders, checkedFolders, toggleFolder, activeFolder, setActiveFolder, folderMetaVersion, refreshFolders, looking, endLook } = useFolders();
     const { enterPass } = usePass();
     const { showUnsorted, setShowUnsorted } = useFolders();
     const { alwaysShowUnsorted } = useSettings();
@@ -1390,7 +1394,7 @@ export default function Sidebar({
 
     // A collection's name (or All files, Unsorted) is a look in Browse, from
     // any view; the selection stays. ⌘-click adds or takes it out of the
-    // selection; while everything is selected, ⌘-click selects only it.
+    // selection (from everything: all except it).
     const { setOpenFile } = usePendingChange();
     const openInBrowse = (folder: string | null, unsorted = false) => {
         setOpenFile(null);
@@ -1400,10 +1404,7 @@ export default function Sidebar({
     };
     const inBrowse = view === "browse";
     const lookingAt = inBrowse && looking;
-    const toggleInSelection = (path: string) => {
-        if (allSelected) setAllChecked([path]);
-        else toggleFolder(path, [path]);
-    };
+    const toggleInSelection = (path: string) => toggleFolder(path, [path]);
 
     // Settings, the sidebar's width (drag its right edge; remembered).
     const [settingsOpen, setSettingsOpen] = useState(false);
@@ -1716,6 +1717,7 @@ export default function Sidebar({
                                     node={node}
                                     isActive={lookingAt && !showUnsorted && activeFolder === node.relativePath}
                                     isSelected={!allSelected && checkedFolders.has(node.relativePath)}
+                                    inSelection={checkedFolders.has(node.relativePath)}
                                     onOpen={() => openInBrowse(node.relativePath)}
                                     onToggle={() => toggleInSelection(node.relativePath)}
                                     folderMetaVersion={folderMetaVersion}
