@@ -12,6 +12,7 @@ import { initMeasurers } from "./measurers";
 import { createReadStream, existsSync, statSync } from "fs";
 import { previousVersionPath } from "./previousVersion";
 import { initModel } from "./model";
+import { logError, registerErrorLog } from "./errorLog";
 import { library } from "./ipc/context";
 import { registerLibraryHandlers } from "./ipc/library";
 import { registerHistoryHandlers } from "./ipc/history";
@@ -30,6 +31,7 @@ import { registerSubfoldersHandlers } from "./ipc/subfolders";
 import { commitCurrentFilter } from "./filters";
 
 function registerIpcHandlers(): void {
+    registerErrorLog();
     initExports(() => library.rootPath);
     registerLibraryHandlers();
     registerHistoryHandlers();
@@ -196,10 +198,16 @@ const CORS_HEADERS = { "Access-Control-Allow-Origin": "*" };
 // picture go black while the app stays up): written down, so it can be told
 // apart from other blackouts.
 app.on("child-process-gone", (_event, details) => {
-    console.error(`A ${details.type} process stopped: ${details.reason} (exit code ${details.exitCode})`);
+    const text = `A ${details.type} process stopped: ${details.reason} (exit code ${details.exitCode})`;
+    console.error(text);
+    // (Not the ones the app ends itself: the Model's helpers are killed
+    // after each job.)
+    if (details.reason !== "clean-exit" && details.reason !== "killed") logError(text);
 });
 app.on("render-process-gone", (_event, _contents, details) => {
-    console.error(`The window's page stopped: ${details.reason} (exit code ${details.exitCode})`);
+    const text = `The window's page stopped: ${details.reason} (exit code ${details.exitCode})`;
+    console.error(text);
+    logError(text);
 });
 
 app.whenReady().then(() => {

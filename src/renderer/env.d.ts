@@ -20,6 +20,8 @@ export interface FolderNode {
 declare global {
     interface Window {
         api: {
+            /** Writes an entry in the error log (main/errorLog.ts). */
+            logError: (text: string) => void;
             onProcessMessageSent: (
                 callback: (data: { message: string, progress?: [number, number] }) => void,
             ) => () => void;

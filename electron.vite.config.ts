@@ -28,6 +28,9 @@ export default defineConfig({
   renderer: {
     root: 'src/renderer',
     plugins: [react()],
+    // Component names kept through minifying: a crash in the error log
+    // (lib/errorLog.tsx) says which components it was in.
+    esbuild: { keepNames: true },
     resolve: {
       alias: {
         '@renderer': path.resolve(__dirname, 'src/renderer/src')

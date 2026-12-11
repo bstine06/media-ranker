@@ -17,9 +17,13 @@ import { MediaLayerProvider } from "./media/MediaLayer";
 import { ExportsProvider } from "./contexts/ExportsContext";
 import { SubfolderProvider } from "./contexts/SubfolderContext";
 import { CollectionsProvider } from "./contexts/CollectionsContext";
+import { ErrorLogBoundary, startErrorLog } from "./lib/errorLog";
+
+startErrorLog();
 
 ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
+        <ErrorLogBoundary>
         <FolderProvider>
             <TagsProvider>
                 <SettingsProvider>
@@ -51,5 +55,6 @@ ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
                 </SettingsProvider>
             </TagsProvider>
         </FolderProvider>
+        </ErrorLogBoundary>
     </React.StrictMode>,
 );

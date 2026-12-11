@@ -37,7 +37,10 @@ function listen(channel: string, handler: IpcHandler): () => void {
 
 const api = {
     // ── Utility ────────────────────────────────────────────────────────────
-    
+
+    /** Writes an entry in the error log (main/errorLog.ts). */
+    logError: (text: string): void => ipcRenderer.send("log-error", text),
+
     onProcessMessageSent: (
         callback: (data: {
             message: string,

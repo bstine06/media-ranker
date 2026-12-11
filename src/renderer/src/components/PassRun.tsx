@@ -44,6 +44,7 @@ import { folderNoChange } from "@renderer/lib/folderNoChange";
 import { folderTagChange } from "@renderer/lib/folderTagChange";
 import { batchState, folderBatchChange } from "@renderer/lib/batchChange";
 import { plural } from "@renderer/lib/pending";
+import { crumb } from "@renderer/lib/errorLog";
 
 // A Sweep pass, running: one lane that only moves when you step. The
 // current spot (a file, a tag card, or the end card) sits in the middle
@@ -360,20 +361,38 @@ export default function PassRun({
     const [mouseShown, setMouseShown] = useState(true);
     const onFileSpot = useRef(false);
     onFileSpot.current = current?.kind === "file";
+    // The error log (lib/errorLog.tsx): a crash here (too many updates in a
+    // row) came once from stepping fast. If the mouse's show/hide keeps
+    // flipping, what it was decided from goes in the trail.
+    const flips = useRef({ last: true, at: 0, n: 0 });
+    const noteFlip = useCallback((shown: boolean, why: () => string): void => {
+        const f = flips.current;
+        if (shown === f.last) return;
+        const now = performance.now();
+        f.n = now - f.at < 50 ? f.n + 1 : 0;
+        f.last = shown;
+        f.at = now;
+        if (f.n >= 3 && f.n <= 6) crumb(`pass: mouse ${shown ? "shown" : "hidden"} again (flip ${f.n}): ${why()}`);
+    }, []);
     // Glides with the lane on a step; follows the mouse at once.
     const placePointer = useCallback((glide = false) => {
         const el = pointerRef.current;
         const at = mouse.current;
         const edge = rect.current;
-        setMouseShown(
+        const shown =
             !el ||
-                !at ||
-                !onFileSpot.current ||
-                at.x < edge.left ||
-                at.x > edge.right ||
-                at.y < edge.top + el.offsetHeight ||
-                at.y > edge.bottom,
+            !at ||
+            !onFileSpot.current ||
+            at.x < edge.left ||
+            at.x > edge.right ||
+            at.y < edge.top + el.offsetHeight ||
+            at.y > edge.bottom;
+        noteFlip(shown, () =>
+            `mouse ${at ? `${Math.round(at.x)},${Math.round(at.y)}` : "none"} · file spot ${onFileSpot.current} · ` +
+            `edge ${Math.round(edge.left)}–${Math.round(edge.right)} × ${Math.round(edge.top)}–${Math.round(edge.bottom)} · ` +
+            `pointer ${el ? `${el.offsetWidth}×${el.offsetHeight}` : "none"}`,
         );
+        setMouseShown(shown);
         if (!el) return;
         el.style.transition = glide
             ? "left 280ms cubic-bezier(0.25, 0.8, 0.3, 1), top 280ms cubic-bezier(0.25, 0.8, 0.3, 1)"
@@ -389,8 +408,12 @@ export default function PassRun({
             el.style.top = `${Math.min(Math.max(m.y, r.top + el.offsetHeight), r.bottom)}px`;
             el.style.transform = "translate(-50%, -100%)";
         }
-    }, [W]);
+    }, [W, noteFlip]);
     useLayoutEffect(() => placePointer(true));
+    useEffect(() => {
+        if (current) crumb(`pass: at ${current.kind}${keyOfCurrent ? ` ${keyOfCurrent}` : ""}`);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [keyOfCurrent]);
     // A page listener, not React's: the tiles' players are rendered by the
     // media layer, so React's mouse events from them don't come through here
     // (the page's do: they're inside the lane).
