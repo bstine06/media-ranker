@@ -101,7 +101,8 @@ interface MediaPlayerProps {
      *  opening it, first focus, L). */
     livePlay?: string | number | null;
     /** A Live Photo's LIVE tag in the corner: hovering it plays the clip
-     *  again. On by default; off when the view's overlays are hidden. */
+     *  again. On by default; off when the view's overlays are hidden (and
+     *  with it the CROP tag: a crop set, not baked yet). */
     liveTag?: boolean;
     /** Zoomed around the centre until the picture fills the box (no black
      *  bars): Compare's ` toggle. */
@@ -1007,15 +1008,28 @@ export function MediaPlayer({
                     GIF
                 </div>
             )}
-            {clipUrl && liveTag && (
-                // Hovering it plays the clip again.
-                <div
-                    // Bottom left: the top corners hold card pills and the file view's count.
-                    className="absolute bottom-2 left-2 z-[4] rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium tracking-wider text-white/90"
-                    title="Live Photo (hover or L to play)"
-                    onMouseEnter={playLive}
-                >
-                    LIVE
+            {liveTag && (clipUrl || cropRect) && (
+                // Bottom left: the top corners hold card pills and the file
+                // view's count. Above a video's playhead strip.
+                <div className={`absolute left-2 z-[4] flex gap-1 ${isVideo ? "bottom-8" : "bottom-2"}`}>
+                    {clipUrl && (
+                        // Hovering it plays the clip again.
+                        <div
+                            className="rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium tracking-wider text-white/90"
+                            title="Live Photo (hover or L to play)"
+                            onMouseEnter={playLive}
+                        >
+                            LIVE
+                        </div>
+                    )}
+                    {cropRect && (
+                        // A crop set in Sift, not baked into the file yet.
+                        <div
+                            className="pointer-events-none rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-medium tracking-wider text-white/90"
+                        >
+                            CROP
+                        </div>
+                    )}
                 </div>
             )}
 

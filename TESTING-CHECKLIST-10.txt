@@ -610,3 +610,17 @@ PASS: SMALL COPIES OF LARGE PICTURES
 [ ] G on a large photo: the file view shows the full picture (sharp
     when zoomed)
 [ ] Back from the file view: the lane is fine, nothing reloads oddly
+
+CROP TAG (a crop set, not baked)
+[ ] Crop a photo (Edit mode, don't bake): a small CROP tag, bottom left,
+    in the file view
+[ ] The same file shows CROP in Pass, Sweep and Compare
+[ ] Hover zoom on it (Browse, a collection look, the cull review): CROP
+[ ] Browse grid tiles: no CROP tag
+[ ] Cropped video: CROP sits above the playhead strip, not on it
+[ ] Cropped Live Photo: LIVE and CROP side by side, hovering LIVE still
+    plays the clip
+[ ] While editing the crop (Edit mode open): no CROP tag
+[ ] Bake it: the tag is gone everywhere
+[ ] Remove the crop (or ⌘Z it): the tag goes
+[ ] H (hide overlays) in a view: CROP hides with LIVE
