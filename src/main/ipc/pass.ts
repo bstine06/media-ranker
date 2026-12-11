@@ -21,7 +21,7 @@ import {
     setPassNo,
     unansweredInFolder,
 } from "../pass";
-import { fileLabel, filesLabel, tagLabel } from "./context";
+import { fileLabel, tagLabel } from "./context";
 
 // Pass: the files a pass goes through, its noes, the saved run.
 
@@ -70,26 +70,6 @@ export function registerPassHandlers(): void {
             clearPassNo(fileId, tagId),
         ),
     );
-    // A multi card passed (or skipped): one step for its files. The first
-    // file stands for it (Pass steps back to the card on undo).
-    ipcMain.handle("set-pass-noes", (_event, fileIds: number[], tagId: number) => {
-        const ids = Array.isArray(fileIds) ? fileIds.filter((x) => typeof x === "number") : [];
-        if (ids.length === 0) return;
-        return record(
-            `No for ${tagLabel(tagId)} on ${filesLabel(ids)} (pass)`,
-            () => {
-                for (const id of ids) setPassNo(id, tagId);
-            },
-            { kind: "pass-no", fileId: ids[0], tagId },
-        );
-    });
-    ipcMain.handle("clear-pass-noes", (_event, fileIds: number[], tagId: number) => {
-        const ids = Array.isArray(fileIds) ? fileIds.filter((x) => typeof x === "number") : [];
-        if (ids.length === 0) return;
-        return record(`Took back the pass noes for ${tagLabel(tagId)} on ${filesLabel(ids)}`, () => {
-            for (const id of ids) clearPassNo(id, tagId);
-        });
-    });
     ipcMain.handle("get-firm-noes", (_event, tagId: number, fileIds: number[]) =>
         getFirmNoes(tagId, fileIds),
     );

@@ -22,7 +22,6 @@ import {
     type FlashKind,
 } from "@renderer/contexts/TagPointerContext";
 import { useTags } from "@renderer/contexts/TagsContext";
-import { useSettings } from "@renderer/contexts/SettingsContext";
 import { useFileTags, publishFileTags } from "@renderer/hooks/useFileTags";
 import { KEYS, isTyping } from "@renderer/lib/keys";
 import { PointerLabel, MediaFlash } from "./TagPointer";
@@ -63,11 +62,6 @@ import { crumb } from "@renderer/lib/errorLog";
 //   Y  the same, giving the whole collection the tag (⇧Y: the upper tag)
 //   1 / 3  scrub   2  play / pause   hold 4  fast-forward (2–10×, a setting)
 //   R  rotate left   G  file view   K  pin in Compare   F  focus
-//
-// A multicard (lib/passCards): six files least likely to have the tag. E
-// says no to every file on it; a click on one, or Shift with Q W E / A S D
-// (the grid's own layout), pulls it off: it flies to the spot right after
-// the card, to come up next on its own. Space unpacks the whole card.
 
 /** Space on the end card waits this long after it comes up. */
 const END_GUARD_MS = 500;
@@ -85,16 +79,7 @@ const STRIP_PX = 30;
 const itemKey = (run: Run, it: PassItem) =>
     it.kind === "file"
         ? `file-${run.tags[it.t].id}-${it.file.id}`
-        : it.kind === "multi"
-          ? `multi-${run.tags[it.t].id}-${it.card.id}`
-          : `${it.kind}-${run.tags[it.t].id}`;
-
-/** A multi card's shape: a 3 × 2 grid of square cells. */
-const MULTI_ASPECT = 1.5;
-/** Shift + these pull a multi card's file out, by its place in the grid. */
-const PULL_KEYS = ["KeyQ", "KeyW", "KeyE", "KeyA", "KeyS", "KeyD"];
-/** A pulled file's flight to its own spot. */
-const PULL_MS = 340;
+        : `${it.kind}-${run.tags[it.t].id}`;
 
 export default function PassRun({
     active: showing,
@@ -119,7 +104,7 @@ export default function PassRun({
      *  no-ring, the pointer) sit above the flying player, at this opacity. */
     liftFade: { opacity: number; ms: number } | null;
 }): JSX.Element | null {
-    const { run, forward, back, togglePartner, replaceFile, folderRuleAdded, exitRun, pullOut, unpack } = usePass();
+    const { run, forward, back, togglePartner, replaceFile, folderRuleAdded, exitRun } = usePass();
     const { tagMap, refreshTags } = useTags();
     const { requestChange } = usePendingChange();
     const { setTarget, clearTarget, setPassMode, pickingRef, picking } = useTagPointer();
@@ -167,7 +152,7 @@ export default function PassRun({
     );
     const { aspectOf: fileAspect, onShape } = useAspects(laneFiles);
     // The media's own shape; the tile takes the turned one.
-    const aspectOf = (it: PassItem) => (it.kind === "file" ? fileAspect(it.file) : it.kind === "multi" ? MULTI_ASPECT : 1);
+    const aspectOf = (it: PassItem) => (it.kind === "file" ? fileAspect(it.file) : 1);
 
     // ── The tag being passed on, and the pointer ──
     const tagId = run ? (run.tags[run.t]?.tagId ?? null) : null;
@@ -609,44 +594,7 @@ export default function PassRun({
     // A Live Photo plays its clip each time it becomes the current file,
     // and again with L (as in the file view).
     const [liveAgain, setLiveAgain] = useState(0);
-
-    // ── Multi cards: a file pulled off flies to the spot after the card ──
-    const [flying, setFlying] = useState<Set<number>>(new Set());
-    const pull = useCallback(
-        (fileId: number) => {
-            const tr = run?.tags[run.t];
-            // Off a card already passed: its no goes (it comes up again).
-            if (tr && noes[noKey(tr.tagId, fileId)]?.pass) {
-                setNoes((n) => {
-                    const k = noKey(tr.tagId, fileId);
-                    const next = { ...n };
-                    if (n[k]?.hard) next[k] = { hard: true, pass: false };
-                    else delete next[k];
-                    return next;
-                });
-                window.api
-                    .clearPassNo(fileId, tr.tagId)
-                    .then(() => loadNoes(tr.tagId, [fileId]))
-                    .catch(() => {});
-            }
-            setFlying((s) => new Set(s).add(fileId));
-            setTimeout(
-                () =>
-                    setFlying((s) => {
-                        const next = new Set(s);
-                        next.delete(fileId);
-                        return next;
-                    }),
-                PULL_MS + 200,
-            );
-            pullOut(fileId);
-        },
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-        [run, noes, loadNoes, pullOut],
-    );
     // ── Keys ──
-    const pullRef = useRef(pull);
-    pullRef.current = pull;
     const state = useRef({ current, tagId, tagged: !!onFile, upperTag, upperTagged: !!onFileUpper, currentKey });
     state.current = { current, tagId, tagged: !!onFile, upperTag, upperTagged: !!onFileUpper, currentKey };
     const isLastEnd = useRef(false);
@@ -668,63 +616,6 @@ export default function PassRun({
             const asks: { id: number; has: boolean }[] = [];
             if (tagId != null) asks.push({ id: tagId, has: tagged });
             if (upperTag) asks.push({ id: upperTag.id, has: upperTagged });
-            // A multi card: Shift + its grid's keys pull a file out; E no to
-            // all, W skip all, Space unpack.
-            if (current?.kind === "multi") {
-                const onCard = current.files.filter((f): f is DbFile => !!f).map((f) => f.id);
-                if (e.shiftKey) {
-                    const k = PULL_KEYS.indexOf(e.code);
-                    if (k < 0) return;
-                    e.preventDefault();
-                    const f = current.files[k];
-                    if (!e.repeat && f) pullRef.current(f.id);
-                    return;
-                }
-                if (e.code === KEYS.next && tagId != null) {
-                    e.preventDefault();
-                    if (e.repeat) return;
-                    setNoes((n) => {
-                        const next = { ...n };
-                        for (const id of onCard) {
-                            const k = noKey(tagId, id);
-                            next[k] = { hard: n[k]?.hard ?? false, pass: true };
-                        }
-                        return next;
-                    });
-                    window.api
-                        .setPassNoes(onCard, tagId)
-                        .then(() => loadNoes(tagId, onCard))
-                        .catch(() => {});
-                    void forward();
-                    return;
-                }
-                if (e.code === KEYS.middle && tagId != null) {
-                    e.preventDefault();
-                    if (e.repeat) return;
-                    setNoes((n) => {
-                        const next = { ...n };
-                        for (const id of onCard) {
-                            const k = noKey(tagId, id);
-                            if (!n[k]) continue;
-                            if (n[k].hard) next[k] = { hard: true, pass: false };
-                            else delete next[k];
-                        }
-                        return next;
-                    });
-                    window.api
-                        .clearPassNoes(onCard, tagId)
-                        .then(() => loadNoes(tagId, onCard))
-                        .catch(() => {});
-                    setLaneFlash((n) => n + 1);
-                    void forward();
-                    return;
-                }
-                if (e.code === "Space") {
-                    e.preventDefault();
-                    if (!e.repeat) unpack();
-                    return;
-                }
-            }
             switch (e.code) {
                 case KEYS.next:
                     e.preventDefault();
@@ -837,7 +728,7 @@ export default function PassRun({
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [active, forward, back, replaceFile, onInspect, onCompare, pickingRef, loadNoes, toggleUpper, tag, openPeek, exitRun, togglePartner, unpack]);
+    }, [active, forward, back, replaceFile, onInspect, onCompare, pickingRef, loadNoes, toggleUpper, tag, openPeek, exitRun, togglePartner]);
 
     if (!run) return null;
     const liveHint = current?.kind === "file" && current.file.live_ext ? " · L live" : "";
@@ -884,29 +775,17 @@ export default function PassRun({
                                         transition: "filter 200ms ease-out",
                                     }}
                                 >
-                                    {it.kind === "multi" ? (
-                                        <MultiTile
-                                            item={it}
-                                            run={run}
-                                            current={isCurrent}
-                                            active={active && !peek}
-                                            noes={noes}
-                                            onPull={pull}
-                                        />
-                                    ) : (
-                                        <PassTile
-                                            item={it}
-                                            run={run}
-                                            rootPath={rootPath}
-                                            current={isCurrent}
-                                            active={active && !peek}
-                                            still={doubles.has(key)}
-                                            onShape={onShape}
-                                            returning={!!liftFade}
-                                            flyIn={it.kind === "file" && flying.has(it.file.id)}
-                                            liveAgain={liveAgain}
-                                        />
-                                    )}
+                                    <PassTile
+                                        item={it}
+                                        run={run}
+                                        rootPath={rootPath}
+                                        current={isCurrent}
+                                        active={active && !peek}
+                                        still={doubles.has(key)}
+                                        onShape={onShape}
+                                        returning={!!liftFade}
+                                        liveAgain={liveAgain}
+                                    />
                                     {it.kind === "file" && collectionOf(it.file) && (
                                         <CollectionPill
                                             path={collectionOf(it.file)!}
@@ -963,7 +842,7 @@ export default function PassRun({
                     <div
                         ref={pointerRef}
                         className={`pointer-events-none absolute z-20 w-max flex-col items-center whitespace-nowrap ${
-                            (current.kind === "card" && !picking) || current.kind === "multi" ? "hidden" : "flex"
+                            current.kind === "card" && !picking ? "hidden" : "flex"
                         }`}
                     >
                         <PointerLabel
@@ -1052,9 +931,7 @@ export default function PassRun({
                             </span>
                         )}
                         <span className="ml-auto truncate">
-                            {current?.kind === "multi"
-                                ? "Q back · E no to all · W skip all · click or ⇧ Q W E / A S D: pull one out · Space unpack"
-                                : paired
+                            {paired
                                 ? "Q back · Space / V yes · W skip · E no (each missing) · collection: N no, Y yes (lower tag) · ⇧N no, ⇧Y yes (upper tag) · hold 4 fast" + liveHint
                                 : "Q back · Space yes · W skip · E no · N no / Y yes for collection · hold 4 fast" + liveHint}
                         </span>
@@ -1113,7 +990,6 @@ function PassTile({
     returning,
     controlsRef,
     liveAgain,
-    flyIn = false,
 }: {
     item: PassItem;
     run: Run;
@@ -1129,8 +1005,6 @@ function PassTile({
     controlsRef?: React.MutableRefObject<MediaControls | null>;
     /** Bumped by L: the current Live Photo's clip again. */
     liveAgain: number;
-    /** Just pulled off a multi card: its player flies here from its cell. */
-    flyIn?: boolean;
 }): JSX.Element {
     if (item.kind === "file" && still) {
         return <ThumbnailImage contentHash={item.file.content_hash} className="h-full w-full" />;
@@ -1145,7 +1019,7 @@ function PassTile({
             <MediaSpot
                 file={item.file}
                 className="absolute inset-0"
-                arriveMs={returning && current ? INSPECT_OUT_MS : flyIn ? PULL_MS : 0}
+                arriveMs={returning && current ? INSPECT_OUT_MS : 0}
                 player={{
                     disabled: !active,
                     controlsRef: current ? controlsRef : undefined,
@@ -1160,8 +1034,6 @@ function PassTile({
             />
         );
     }
-    // (A multi card has its own tile: MultiTile.)
-    if (item.kind === "multi") return <></>;
     return <PassCard item={item} run={run} current={current} />;
 }
 
@@ -1171,13 +1043,12 @@ function PassCard({
     run,
     current,
 }: {
-    item: Exclude<PassItem, { kind: "file" | "multi" }>;
+    item: Exclude<PassItem, { kind: "file" }>;
     run: Run;
     current: boolean;
 }): JSX.Element {
     const { tagMap } = useTags();
     const { togglePartner } = usePass();
-    const { passGroupNoes: groupNoes } = useSettings();
     if (item.kind === "end") return <EndCard run={run} t={item.t} current={current} />;
     const tr = run.tags[item.t];
     const tag = tagMap.get(tr.tagId);
@@ -1254,15 +1125,6 @@ function PassCard({
                     ? "Space / V = has it · E = a no for each it doesn't have · W = skip"
                     : "Space = has it · E = doesn't · W = skip"}
             </span>
-            {groupNoes && !upper && tr.which === "needs-firm" && (
-                <span className="text-xs text-neutral-500">
-                    {tr.cards && tr.cards.length > 0
-                        ? `Likely noes: ${plural(tr.cards.length, "multicard")} of six further in`
-                        : tr.cardsNote
-                          ? `No multicards: ${tr.cardsNote.charAt(0).toLowerCase()}${tr.cardsNote.slice(1)}`
-                          : "Likely noes come six to a multicard further in"}
-                </span>
-            )}
         </div>
     );
 }
@@ -1271,92 +1133,29 @@ function PassCard({
  *  (no side bars: they blended into the neighbouring tiles) and a badge. A
  *  pair splits them: the top bar for the upper tag, the bottom for the
  *  lower, each badge naming its tag. */
-/**
- * A multi card: six likely noes in a 3 × 2 grid, inset on a faint panel
- * (so a split-screen video never passes for one). The current card's files
- * play (muted); further off, their thumbnails. A pulled-out file leaves its
- * spot empty. Noes show per file (coming back to a passed card).
- */
-function MultiTile({
-    item,
-    run,
-    current,
-    active,
-    noes,
-    onPull,
-}: {
-    item: Extract<PassItem, { kind: "multi" }>;
-    run: Run;
-    current: boolean;
-    active: boolean;
-    noes: Record<string, { hard: boolean; pass: boolean }>;
-    onPull: (fileId: number) => void;
-}): JSX.Element {
-    return (
-        <div className="absolute inset-0 bg-neutral-800/60 p-2">
-            <div className="grid h-full w-full grid-cols-3 grid-rows-2 gap-1.5">
-                {item.files.map((f, k) =>
-                    f ? (
-                        <div
-                            key={f.id}
-                            className={`relative overflow-hidden rounded-sm bg-black ${current ? "cursor-pointer" : ""}`}
-                            title={current ? `Pull this one out (⇧${"QWEASD"[k]})` : undefined}
-                        >
-                            {current ? (
-                                <MediaSpot
-                                    file={f}
-                                    className="absolute inset-0"
-                                    player={{
-                                        disabled: !active,
-                                        muted: true,
-                                        clickToPauseEnabled: false,
-                                        keyboardEnabled: false,
-                                        rotation: f.rotation,
-                                        onClick: () => onPull(f.id),
-                                    }}
-                                />
-                            ) : (
-                                <ThumbnailImage contentHash={f.content_hash} className="h-full w-full object-contain" />
-                            )}
-                            <NoMarks run={run} t={item.t} fileId={f.id} noes={noes} small />
-                        </div>
-                    ) : (
-                        <div key={`empty-${k}`} className="rounded-sm border border-dashed border-neutral-700/70" />
-                    ),
-                )}
-            </div>
-        </div>
-    );
-}
-
 function NoMarks({
     run,
     t,
     fileId,
     noes,
-    small = false,
 }: {
     run: Run;
     t: number;
     fileId: number;
     noes: Record<string, { hard: boolean; pass: boolean }>;
-    /** On a multi card's cell: a smaller badge. */
-    small?: boolean;
 }): JSX.Element | null {
     const { tagMap } = useTags();
     const tr = run.tags[t];
     if (!tr) return null;
     const lowerNo = !!noes[`${tr.tagId}:${fileId}`];
-    const badge = small
-        ? "pointer-events-none absolute left-1 rounded-full bg-black/75 px-1.5 text-[10px] font-medium text-red-300"
-        : "pointer-events-none absolute left-2 rounded-full bg-black/75 px-2 py-0.5 text-[11px] font-medium text-red-300";
+    const badge = "pointer-events-none absolute left-2 rounded-full bg-black/75 px-2 py-0.5 text-[11px] font-medium text-red-300";
     if (tr.upperId == null) {
         if (!lowerNo) return null;
         return (
             <>
                 <div className="pointer-events-none absolute inset-x-0 top-0 h-[3px] bg-red-500" />
                 <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[3px] bg-red-500" />
-                <span className={`${badge} ${small ? "top-1" : "top-2"}`}>⊘ no</span>
+                <span className={`${badge} top-2`}>⊘ no</span>
             </>
         );
     }

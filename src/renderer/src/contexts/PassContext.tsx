@@ -6,19 +6,6 @@ import { useSettings, type SortDirection } from "./SettingsContext";
 import { orderFiles, type PassOrder } from "@renderer/lib/sorts";
 import { findPartner, suggest, tagLefts, type PassKind, type TagLeft } from "@renderer/lib/passSuggest";
 import ConfirmDialog from "@renderer/components/ConfirmDialog";
-import {
-    REGROUP_STEPS,
-    cardAt,
-    groupTail,
-    lockedEnd,
-    normalizeCards,
-    pullOut as pullOutOf,
-    snapToSpot,
-    stepAfter,
-    stepBefore,
-    unpack as unpackOf,
-    type MultiCard,
-} from "@renderer/lib/passCards";
 
 // Pass mode: going through a fixed list of files, one tag at a time,
 // stepping by hand. Here: the lobby (where a run starts) and the run.
@@ -91,11 +78,6 @@ export interface Round {
     batched?: number[];
     /** The list's order (file ids) before anything was dropped. */
     fullOrder?: number[];
-    /** Multi cards (lib/passCards): the Model's likely noes, six to a card.
-     *  A card's files sit together in `files`. */
-    cards?: MultiCard[];
-    /** Why this round has no multi cards (shown on its start card). */
-    cardsNote?: string;
 }
 
 /** `pos` on a round's start card / its end card. */
@@ -211,17 +193,11 @@ async function fromSaved(json: string): Promise<PassRun | null> {
             // The place: as many files in as were kept before it.
             pos = fileIds.slice(0, pos).filter((id) => byId.has(id)).length;
             if (pos >= files.length) pos = CARD;
-            else pos = snapToSpot(files, normalizeCards(files, x.cards), pos);
         }
         // A saved model round (they're gone): its files, as Unanswered.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         const { moments: _m, sinceRank: _s, modelError: _e, modelNote: _n, ...round } = x as any;
-        return {
-            ...round,
-            which: (x.which as string) === "model" ? "needs-firm" : x.which,
-            files,
-            cards: normalizeCards(files, round.cards),
-        };
+        return { ...round, which: (x.which as string) === "model" ? "needs-firm" : x.which, files };
     });
     const { v: _v, ...rest } = saved;
     return { ...rest, tags, t: 0, pos };
@@ -231,8 +207,6 @@ async function fromSaved(json: string): Promise<PassRun | null> {
 export type PassItem =
     | { kind: "card"; t: number }
     | { kind: "file"; t: number; pos: number; file: DbFile }
-    /** A multi card: its slots' files (null: pulled out). */
-    | { kind: "multi"; t: number; pos: number; card: MultiCard; files: (DbFile | null)[] }
     | { kind: "end"; t: number };
 
 /** A pass to start. */
@@ -297,10 +271,6 @@ interface PassContextValue {
      *  leaves the lists, that file too. Or B: these files were answered
      *  for the tag. */
     folderRuleAdded: (fileId: number, batch?: PassBatch) => Promise<void>;
-    /** A file off the current multi card: it comes up right after it. */
-    pullOut: (fileId: number) => void;
-    /** Space on a multi card: its files become single cards. */
-    unpack: () => void;
 }
 
 const PassContext = createContext<PassContextValue>(null as unknown as PassContextValue);
@@ -312,35 +282,24 @@ export function itemAt(run: PassRun, t: number, pos: number): PassItem | null {
     if (pos === CARD) return { kind: "card", t };
     if (pos === END) return { kind: "end", t };
     const file = tr.files[pos];
-    if (!file) return null;
-    const card = cardAt(tr.files, tr.cards, pos);
-    if (card) {
-        const byId = new Map(tr.files.slice(pos, pos + card.slots.length).map((f) => [f.id, f]));
-        return { kind: "multi", t, pos, card, files: card.slots.map((s) => (s == null ? null : (byId.get(s) ?? null))) };
-    }
-    return { kind: "file", t, pos, file };
+    return file ? { kind: "file", t, pos, file } : null;
 }
 
-/** The spot after (t, pos), or null on the last end card. A multi card is
- *  one step. */
+/** The spot after (t, pos), or null on the last end card. */
 export function nextSpot(run: PassRun, t: number, pos: number): [number, number] | null {
     if (pos === END) return t < run.tags.length - 1 ? [t + 1, CARD] : null;
-    const tr = run.tags[t];
-    const n = tr.files.length;
-    const after = pos === CARD ? 0 : stepAfter(tr.files, tr.cards, pos);
-    return after < n ? [t, after] : [t, END];
+    const n = run.tags[t].files.length;
+    return pos + 1 < n ? [t, pos + 1] : [t, END];
 }
 
 /** The spot before (t, pos), or null at the very start. */
 export function prevSpot(run: PassRun, t: number, pos: number): [number, number] | null {
     if (pos === CARD) return t > 0 ? [t - 1, END] : null;
-    const tr = run.tags[t];
     if (pos === END) {
-        const n = tr.files.length;
-        return n > 0 ? [t, snapToSpot(tr.files, tr.cards, n - 1)] : [t, CARD];
+        const n = run.tags[t].files.length;
+        return n > 0 ? [t, n - 1] : [t, CARD];
     }
-    const before = stepBefore(tr.files, tr.cards, pos);
-    return before >= 0 ? [t, before] : [t, CARD];
+    return [t, pos - 1];
 }
 
 const NO_OWN: OwnPass = { tagId: null, upperId: null, which: "needs-firm" };
@@ -350,9 +309,7 @@ export const roundTagIds = slotIds;
 export function PassProvider({ children }: { children: React.ReactNode }): JSX.Element {
     const { activeFilter, tagMap } = useTags();
     const { folderPrefixes, rootPath } = useFolders();
-    const { passOrder, passDirection, passGroupNoes } = useSettings();
-    const groupNoesRef = useRef(passGroupNoes);
-    groupNoesRef.current = passGroupNoes;
+    const { passOrder, passDirection } = useSettings();
     const tagMapRef = useRef(tagMap);
     tagMapRef.current = tagMap;
 
@@ -372,10 +329,6 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
     const [confirmStart, setConfirmStart] = useState<PassStart | null>(null);
     // Ids for the rounds.
     const nextId = useRef(1);
-    // Ids for multi cards, and steps taken in each round since its cards
-    // were last dealt (a regroup every REGROUP_STEPS).
-    const nextCardId = useRef(1);
-    const stepsSince = useRef(new Map<number, number>());
 
     // The unfinished run belongs to the library: a library opening loads
     // its saved one (Pass opens on it, unless it was exited).
@@ -400,7 +353,6 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
                     return;
                 }
                 nextId.current = Math.max(0, ...r.tags.map((x) => x.id)) + 1;
-                nextCardId.current = Math.max(0, ...r.tags.flatMap((x) => (x.cards ?? []).map((c) => c.id))) + 1;
                 setRun(r);
             })
             .catch(() => {})
@@ -486,63 +438,6 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
                     });
                 })
                 .catch(() => {});
-        },
-        [setRun],
-    );
-
-    /** Deals a round's likely noes onto multi cards (lib/passCards), from
-     *  LOCK_AHEAD spots past the current one on: only there does the list
-     *  change, all at once, and only if the run hasn't come close to it
-     *  meanwhile. Only for one tag's own unanswered files, with the
-     *  setting on; the Model answers only for tags it can see. */
-    const grouping = useRef(new Set<number>());
-    const regroup = useCallback(
-        (roundId: number) => {
-            const r = runRef.current;
-            const tr = r?.tags.find((x) => x.id === roundId);
-            if (!r || !tr || !groupNoesRef.current || tr.which !== "needs-firm" || tr.upperId != null) return;
-            if (grouping.current.has(roundId)) return;
-            const ti = r.tags.indexOf(tr);
-            const from = ti < r.t ? -1 : ti === r.t ? lockedEnd(tr.files, tr.cards, r.pos) : 0;
-            if (from < 0 || from >= tr.files.length) return;
-            // The cards there now are dealt again.
-            const ahead = tr.files.slice(from).map((f) => f.id);
-            grouping.current.add(roundId);
-            stepsSince.current.set(roundId, 0);
-            window.api
-                .modelLikelyNoes(tr.tagId, ahead)
-                .then(({ noes, error }) => {
-                    const now = runRef.current;
-                    const x = now?.tags.find((y) => y.id === roundId);
-                    if (!now || !x) return;
-                    if (error || noes.length === 0) {
-                        if (error && x.cardsNote !== error) {
-                            setRun({ ...now, tags: now.tags.map((y) => (y.id === roundId ? { ...y, cardsNote: error } : y)) });
-                        }
-                        return;
-                    }
-                    const xi = now.tags.indexOf(x);
-                    // Still clear of the run: the lane and a few spots past it.
-                    const near = xi < now.t ? Infinity : xi === now.t ? lockedEnd(x.files, x.cards, now.pos, 6 + 5) : 0;
-                    if (near > from) return;
-                    const tail = x.files.slice(from).map((f) => f.id);
-                    if (tail.length !== ahead.length || tail.some((id, k) => id !== ahead[k])) return;
-                    const { order, cards } = groupTail(tail, noes, () => nextCardId.current++);
-                    const byId = new Map(x.files.map((f) => [f.id, f]));
-                    const files = [...x.files.slice(0, from), ...order.map((id) => byId.get(id)!)];
-                    const kept = (x.cards ?? []).filter((c) => c.slots.every((s) => s == null || !tail.includes(s)));
-                    const round: Round = {
-                        ...x,
-                        files,
-                        cards: normalizeCards(files, [...kept, ...cards]),
-                        cardsNote: undefined,
-                        // The new order is the one to come back to.
-                        fullOrder: x.dropped?.length ? x.fullOrder : undefined,
-                    };
-                    setRun({ ...now, tags: now.tags.map((y) => (y.id === roundId ? round : y)) });
-                })
-                .catch(() => {})
-                .finally(() => grouping.current.delete(roundId));
         },
         [setRun],
     );
@@ -651,13 +546,11 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
                         files,
                         fullOrder,
                         dropped: [...wasDropped.filter((f) => ruled.has(f.id)), ...gone],
-                        cards: normalizeCards(files, tr.cards),
                     };
                 });
                 if (!changed) return;
                 // Nothing left of this tag from here on: its end card.
                 if (pos >= 0 && pos >= tags[r.t].files.length) pos = END;
-                if (pos >= 0) pos = snapToSpot(tags[r.t].files, tags[r.t].cards, pos);
                 setRun({ ...r, tags, pos });
             } finally {
                 busy.current = false;
@@ -722,14 +615,13 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
                 setLobby(null);
                 setRunActive(true);
                 offerPartner(round.id);
-                regroup(round.id);
             } catch (err) {
                 console.error("Couldn't start the pass:", err);
             } finally {
                 busy.current = false;
             }
         },
-        [tagMap, folderPrefixes, activeFilter, passOrder, passDirection, makeRound, offerPartner, regroup, setRun],
+        [tagMap, folderPrefixes, activeFilter, passOrder, passDirection, makeRound, offerPartner, setRun],
     );
     const startRun = useCallback(
         async (start: PassStart) => {
@@ -777,12 +669,6 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
                     : r.tags;
             // (What's next is worked out afresh on each arrival at the end.)
             setRun({ ...r, tags, t: next[0], pos: next[1] });
-            // Every so many steps, the cards ahead are dealt again (the
-            // Model has learned from the answers since).
-            const id = r.tags[next[0]].id;
-            const n = (stepsSince.current.get(id) ?? 0) + 1;
-            stepsSince.current.set(id, n);
-            if (n >= REGROUP_STEPS) regroup(id);
             return;
         }
         // The last end card: the next round.
@@ -817,13 +703,12 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
             const tags = [...cur.tags, round];
             setRun({ ...cur, tags, t: tags.length - 1, pos: CARD, done, next: undefined });
             offerPartner(round.id);
-            regroup(round.id);
         } catch (err) {
             console.error("Couldn't go on to the next tag:", err);
         } finally {
             busy.current = false;
         }
-    }, [findNext, makeRound, offerPartner, regroup, setRun]);
+    }, [findNext, makeRound, offerPartner, setRun]);
 
     const back = useCallback(() => {
         const r = runRef.current;
@@ -849,18 +734,16 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
                 ...now,
                 tags: now.tags.map((y) =>
                     y.id === x.id && !y.started
-                        ? { ...y, upperId, files, before, dropped: undefined, fullOrder: undefined, cards: undefined }
+                        ? { ...y, upperId, files, before, dropped: undefined, fullOrder: undefined }
                         : y,
                 ),
             });
-            // A pair has no multi cards; back to one tag, they're dealt again.
-            if (upperId == null) regroup(x.id);
         } catch (err) {
             console.error("Couldn't change the pair:", err);
         } finally {
             busy.current = false;
         }
-    }, [listFor, regroup, setRun]);
+    }, [listFor, setRun]);
 
     // Undoing a pass no, or a tag put on / taken off (Space, V) before
     // moving on: back to that file, but only from the very next spot (2
@@ -899,13 +782,11 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
                     const at = x.files.findIndex((f) => f.path === relativePath);
                     if (at < 0) return x;
                     const files = x.files.filter((_, j) => j !== at);
-                    const cards = normalizeCards(files, x.cards);
                     if (i === r.t && pos >= 0) {
                         if (at < pos) pos -= 1;
                         if (pos >= files.length) pos = files.length - 1;
-                        if (pos >= 0) pos = snapToSpot(files, cards, pos);
                     }
-                    return { ...x, files, cards };
+                    return { ...x, files };
                 });
                 setRun({ ...r, tags, pos });
             }),
@@ -944,28 +825,6 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
         [setRun],
     );
 
-    const pullOut = useCallback(
-        (fileId: number) => {
-            const r = runRef.current;
-            if (!r || busy.current || r.pos < 0) return;
-            const tr = r.tags[r.t];
-            const card = cardAt(tr.files, tr.cards, r.pos);
-            if (!card || !tr.cards) return;
-            const out = pullOutOf(tr.files, tr.cards, card.id, fileId);
-            if (out.files === tr.files) return;
-            setRun({ ...r, tags: r.tags.map((x, i) => (i === r.t ? { ...x, files: out.files, cards: out.cards } : x)) });
-        },
-        [setRun],
-    );
-    const unpack = useCallback(() => {
-        const r = runRef.current;
-        if (!r || busy.current || r.pos < 0) return;
-        const tr = r.tags[r.t];
-        const card = cardAt(tr.files, tr.cards, r.pos);
-        if (!card || !tr.cards) return;
-        setRun({ ...r, tags: r.tags.map((x, i) => (i === r.t ? { ...x, cards: unpackOf(tr.cards!, card.id) } : x)) });
-    }, [setRun]);
-
     const value = useMemo(
         () => ({
             lobby,
@@ -984,10 +843,8 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
             togglePartner,
             replaceFile,
             folderRuleAdded,
-            pullOut,
-            unpack,
         }),
-        [lobby, openLobby, updateOwn, run, runActive, startRun, resumeRun, enterPass, exitRun, loaded, leaveRun, forward, back, togglePartner, replaceFile, folderRuleAdded, pullOut, unpack],
+        [lobby, openLobby, updateOwn, run, runActive, startRun, resumeRun, enterPass, exitRun, loaded, leaveRun, forward, back, togglePartner, replaceFile, folderRuleAdded],
     );
     return (
         <PassContext.Provider value={value}>

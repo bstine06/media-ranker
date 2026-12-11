@@ -81,10 +81,6 @@ interface Settings {
     /** Strip scroll speed, px per second. */
     sweepSpeed: number;
     setSweepSpeed: (speed: number) => void;
-    /** Tag rounds: files the Model is sure are noes come six to a card
-     *  (only for tags it can see). */
-    passGroupNoes: boolean;
-    togglePassGroupNoes: () => void;
     /** Sweep's extra lanes run slightly faster / slower than the top one. */
     sweepVarispeed: boolean;
     toggleSweepVarispeed: () => void;
@@ -177,7 +173,6 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
             setSweepTagId: set("sweepTagId"),
             setSweepSpeed: set("sweepSpeed"),
             toggleSweepVarispeed: toggle("sweepVarispeed"),
-            togglePassGroupNoes: toggle("passGroupNoes"),
             toggleSweepScrubHold: toggle("sweepScrubHold"),
             toggleSweepAllLanes: toggle("sweepAllLanes"),
             setCoverageScope: set("coverageScope"),

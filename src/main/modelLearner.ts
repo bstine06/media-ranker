@@ -30,7 +30,6 @@ import { loadTokenizer } from "./siglipTokenizer";
 import { spawn } from "child_process";
 import { ffmpegBin } from "./imageConvert";
 import { filters, photoPixels, type Shown } from "./modelFrames";
-import { groupCount } from "./modelGroup";
 
 const DIM = 768;
 /** Frames of a no file used (spread over it): more add little. */
@@ -87,12 +86,11 @@ interface LearnMsg {
 const PRIOR = 1.5;
 
 const port = process.parentPort;
-port.on("message", (e: { data: LearnMsg | SimilarMsg | DupMsg | SearchMsg | GroupMsg }) => {
+port.on("message", (e: { data: LearnMsg | SimilarMsg | DupMsg | SearchMsg }) => {
     if (e.data.type === "search") void search(e.data);
     else if (e.data.type === "learn") void learnAll(e.data);
     else if (e.data.type === "similar") similar(e.data);
     else if (e.data.type === "duplicates") void duplicates(e.data);
-    else if (e.data.type === "group") group(e.data);
 });
 
 /** The library's embeddings, read as needed. */
@@ -781,47 +779,5 @@ async function search(msg: SearchMsg): Promise<void> {
         });
     } catch (err) {
         fail(String(err));
-    }
-}
-
-// ── Likely noes (Pass's multicards) ──
-// In:  { type: "group", indexPath, model, yes, no, moments, textVec?,
-//        candidates }
-// Out: { type: "grouped", noes, error? }: the candidates least likely to
-//      have the tag, least likely first; how many by groupCount (the share
-//      of noes among the answers).
-
-interface GroupMsg {
-    type: "group";
-    indexPath: string;
-    model: string;
-    yes: number[];
-    no: number[];
-    moments?: Record<number, number>;
-    textVec?: number[];
-    candidates: number[];
-}
-
-function group(msg: GroupMsg): void {
-    try {
-        const ix = openIndex(msg.indexPath, msg.model);
-        const yes = msg.yes.filter((id) => ix.ok.has(id)).map((id) => ({ ...ix.bagOf(id), moment: msg.moments?.[id] }));
-        const no = msg.no.filter((id) => ix.ok.has(id)).map((id) => spread(ix.bagOf(id).frames, NO_FRAMES));
-        if (yes.length < MIN_EACH || no.length < MIN_EACH) {
-            ix.db.close();
-            port.postMessage({ type: "grouped", noes: [], error: "Too few answers" });
-            return;
-        }
-        const m = learn(yes, no, msg.textVec ? Float32Array.from(msg.textVec) : undefined);
-        const scored: { id: number; s: number }[] = [];
-        for (const id of msg.candidates) {
-            if (ix.ok.has(id)) scored.push({ id, s: best(m, ix.bagOf(id).frames) });
-        }
-        ix.db.close();
-        scored.sort((a, b) => a.s - b.s);
-        const n = groupCount(msg.candidates.length, msg.yes.length, msg.no.length);
-        port.postMessage({ type: "grouped", noes: scored.slice(0, n).map((x) => x.id) });
-    } catch (err) {
-        port.postMessage({ type: "grouped", noes: [], error: String(err) });
     }
 }
