@@ -1603,7 +1603,7 @@ export default function Sidebar({
                                         </button>
                                         {sortMenu && (
                                             <div
-                                                className="absolute right-0 top-full z-40 mt-1 w-56 rounded-md border border-neutral-700 bg-neutral-900 py-1 text-xs shadow-xl"
+                                                className="absolute left-0 top-full z-40 mt-1 w-56 rounded-md border border-neutral-700 bg-neutral-900 py-1 text-xs shadow-xl"
                                                 onMouseDown={(e) => e.stopPropagation()}
                                             >
                                                 {[null, ...dateFields.flatMap((f) => [{ field: f.id, dir: 1 as const }, { field: f.id, dir: -1 as const }])].map(
