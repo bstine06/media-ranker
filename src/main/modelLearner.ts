@@ -30,7 +30,7 @@ import { loadTokenizer } from "./siglipTokenizer";
 import { spawn } from "child_process";
 import { ffmpegBin } from "./imageConvert";
 import { filters, photoPixels, type Shown } from "./modelFrames";
-import { noCutoff } from "./modelCutoff";
+import { groupCount } from "./modelGroup";
 
 const DIM = 768;
 /** Frames of a no file used (spread over it): more add little. */
@@ -784,18 +784,12 @@ async function search(msg: SearchMsg): Promise<void> {
     }
 }
 
-// ── Likely noes (Pass's multi cards) ──
+// ── Likely noes (Pass's multicards) ──
 // In:  { type: "group", indexPath, model, yes, no, moments, textVec?,
-//        candidates, wrong }
-// Out: { type: "grouped", noes, error? }: the candidates it's sure enough
-//      are noes for the tag, surest first.
-//
-// Sure enough: below a cutoff set from its own tests (answers it wasn't
-// shown, as in judge): the highest score where a file below it is a yes
-// about `wrong` of the time. The yes share among unanswered files isn't
-// known, so the answers' own share stands in for it; a yes that scored
-// below the cutoff in testing counts half again (few answers: the cutoff
-// stays careful).
+//        candidates }
+// Out: { type: "grouped", noes, error? }: the candidates least likely to
+//      have the tag, least likely first; how many by groupCount (the share
+//      of noes among the answers).
 
 interface GroupMsg {
     type: "group";
@@ -806,7 +800,6 @@ interface GroupMsg {
     moments?: Record<number, number>;
     textVec?: number[];
     candidates: number[];
-    wrong: number;
 }
 
 function group(msg: GroupMsg): void {
@@ -819,33 +812,15 @@ function group(msg: GroupMsg): void {
             port.postMessage({ type: "grouped", noes: [], error: "Too few answers" });
             return;
         }
-        const prior = msg.textVec ? Float32Array.from(msg.textVec) : undefined;
-        // Its tests: each answer scored by a learning that didn't see it.
-        const folds = Math.min(FOLDS, yes.length, no.length);
-        const yesScores: number[] = [];
-        const noScores: number[] = [];
-        const yi = shuffled(yes.length);
-        const ni = shuffled(no.length);
-        for (let k = 0; k < folds; k++) {
-            const m = learn(
-                yi.filter((_, i) => i % folds !== k).map((i) => yes[i]),
-                ni.filter((_, i) => i % folds !== k).map((i) => no[i]),
-                prior,
-            );
-            yi.forEach((i, j) => j % folds === k && yesScores.push(best(m, yes[i].frames)));
-            ni.forEach((i, j) => j % folds === k && noScores.push(best(m, no[i])));
-        }
-        const cutoff = noCutoff(yesScores, noScores, msg.wrong);
-        const m = learn(yes, no, prior);
+        const m = learn(yes, no, msg.textVec ? Float32Array.from(msg.textVec) : undefined);
         const scored: { id: number; s: number }[] = [];
         for (const id of msg.candidates) {
-            if (!ix.ok.has(id)) continue;
-            const s = best(m, ix.bagOf(id).frames);
-            if (s < cutoff) scored.push({ id, s });
+            if (ix.ok.has(id)) scored.push({ id, s: best(m, ix.bagOf(id).frames) });
         }
         ix.db.close();
         scored.sort((a, b) => a.s - b.s);
-        port.postMessage({ type: "grouped", noes: scored.map((x) => x.id) });
+        const n = groupCount(msg.candidates.length, msg.yes.length, msg.no.length);
+        port.postMessage({ type: "grouped", noes: scored.slice(0, n).map((x) => x.id) });
     } catch (err) {
         port.postMessage({ type: "grouped", noes: [], error: String(err) });
     }

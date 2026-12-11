@@ -186,7 +186,7 @@ export default function PassLobby({
                     </div>
                     <label
                         className="flex cursor-pointer items-center gap-2"
-                        title="Files the Model is sure are noes come six to a card: E says no to all of them, a click pulls one out"
+                        title="The files least likely to have the tag come six to a multicard: E says no to all of them, a click pulls one out"
                     >
                         <input
                             type="checkbox"

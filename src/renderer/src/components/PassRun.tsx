@@ -64,7 +64,7 @@ import { crumb } from "@renderer/lib/errorLog";
 //   1 / 3  scrub   2  play / pause   hold 4  fast-forward (2–10×, a setting)
 //   R  rotate left   G  file view   K  pin in Compare   F  focus
 //
-// A multi card (lib/passCards): six files the Model is sure are noes. E
+// A multicard (lib/passCards): six files least likely to have the tag. E
 // says no to every file on it; a click on one, or Shift with Q W E / A S D
 // (the grid's own layout), pulls it off: it flies to the spot right after
 // the card, to come up next on its own. Space unpacks the whole card.
@@ -1257,10 +1257,10 @@ function PassCard({
             {groupNoes && !upper && tr.which === "needs-firm" && (
                 <span className="text-xs text-neutral-500">
                     {tr.cards && tr.cards.length > 0
-                        ? `Likely noes: ${plural(tr.cards.length, "card")} of six further in`
+                        ? `Likely noes: ${plural(tr.cards.length, "multicard")} of six further in`
                         : tr.cardsNote
-                          ? `Single cards: ${tr.cardsNote.charAt(0).toLowerCase()}${tr.cardsNote.slice(1)}`
-                          : "Likely noes come six to a card further in"}
+                          ? `No multicards: ${tr.cardsNote.charAt(0).toLowerCase()}${tr.cardsNote.slice(1)}`
+                          : "Likely noes come six to a multicard further in"}
                 </span>
             )}
         </div>

@@ -997,17 +997,15 @@ function stopSearch(): void {
     searchProc = null;
 }
 
-/** Pass's multi cards: of these files, the ones the Model is sure enough
- *  are noes for the tag (surest first). Only for a tag "What it can see"
- *  says it sees; learned afresh from its answers each time. */
+/** Pass's multicards: of these files, the ones least likely to have the
+ *  tag (least likely first; how many: modelGroup's groupCount). Only for a
+ *  tag "What it can see" says it sees; learned afresh from its answers
+ *  each time. */
 export interface LikelyNoes {
     noes: number[];
     /** Why there are none (not ready, can't see the tag, …). */
     error?: string;
 }
-/** A multi card should hold a wrong file about once in this many cards. */
-const WRONG_CARDS = 10;
-const CARD_FILES = 6;
 function likelyNoes(tagId: number, candidates: number[]): Promise<LikelyNoes> {
     if (!installed || !root || !index) return Promise.resolve({ noes: [], error: "The Model isn't ready" });
     ensureSkillCache();
@@ -1051,7 +1049,6 @@ function likelyNoes(tagId: number, candidates: number[]): Promise<LikelyNoes> {
                 moments: getTagMoments(tagId),
                 textVec,
                 candidates,
-                wrong: 1 / (WRONG_CARDS * CARD_FILES),
             });
         });
         p.on("message", (msg: { type: string } & LikelyNoes) => {

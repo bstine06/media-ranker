@@ -11,7 +11,6 @@ import {
     unpack,
     type MultiCard,
 } from "@renderer/lib/passCards";
-import { noCutoff } from "../../src/main/modelCutoff";
 
 // Multi cards: six likely noes to a card, one step; pull-outs come right
 // after the card; Space unpacks; grouping deals cards evenly and never
@@ -102,19 +101,5 @@ describe("grouping", () => {
         expect(lockedEnd(files, undefined, -1, 21)).toBe(21);
         const cards: MultiCard[] = [{ id: 1, slots: [5, 6, 7, 8, 9, 10] }];
         expect(lockedEnd(files, cards, 0, 21)).toBe(26);
-    });
-});
-
-describe("how sure", () => {
-    it("the cutoff sits below the noes, clear of tested yeses", () => {
-        const noes = Array.from({ length: 40 }, (_, i) => -4 + i * 0.1);
-        const yes = Array.from({ length: 20 }, (_, i) => 1 + i * 0.1);
-        const cut = noCutoff(yes, noes, 1 / 60);
-        expect(cut).toBeGreaterThan(-4);
-        expect(cut).toBeLessThan(1);
-    });
-    it("no separation: nowhere is sure", () => {
-        const both = Array.from({ length: 20 }, (_, i) => i);
-        expect(noCutoff(both, both, 1 / 60)).toBe(-Infinity);
     });
 });
