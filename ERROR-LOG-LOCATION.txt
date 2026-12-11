@@ -1,8 +1,0 @@
-Sift error log (crashes, with the last keys and Pass steps):
-
-~/Library/Application Support/Sift Media/logs/errors.log
-
-Open it from the prompt:
-! open -e ~/Library/Application\ Support/Sift\ Media/logs/errors.log
-
-The file only exists after the first logged error.
