@@ -336,7 +336,7 @@ export default function ScrollView({
         setZoneNote((m) => ({
             text:
                 zone === "guess"
-                    ? `Guesses from here: past the ${n} likely match${n === 1 ? "" : "es"}`
+                    ? `Weaker matches from here: past the ${n} likely match${n === 1 ? "" : "es"}`
                     : "Back in the likely matches",
             n: (m?.n ?? 0) + 1,
         }));

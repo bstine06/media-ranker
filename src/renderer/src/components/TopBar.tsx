@@ -653,7 +653,11 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
                                   ? "Tags, collections, fields, measurements (words need the Model working)"
                                   : "Tags, collections, fields, measurements (words need the Model)"
                         }
-                        className="min-w-0 flex-1 bg-transparent text-xs text-neutral-200 placeholder-neutral-600 outline-none"
+                        // Words only order Browse: dimmed in the other views.
+                        title={!inBrowse && text ? "Words only sort in Browse" : undefined}
+                        className={`min-w-0 flex-1 bg-transparent text-xs placeholder-neutral-600 outline-none ${
+                            !inBrowse && !boxFocused ? "text-neutral-600" : "text-neutral-200"
+                        }`}
                     />
                     {text && (
                         <button
@@ -1113,17 +1117,17 @@ function TextStatus({
                 Search failed
             </span>
         );
-    const n = search.matches.length - (showLeftOut ? leftOut : 0);
+    const n = search.likely;
     return (
         <span className="shrink-0 text-[11px] text-neutral-600">
-            {n === 0 ? "No clear matches" : `${n} match${n === 1 ? "" : "es"}`}
+            {n === 0 ? "No likely matches" : `${n} likely match${n === 1 ? "" : "es"}`}
             {search.unread > 0 && ` · ${search.unread} not read yet`}
             {leftOut > 0 && (
                 <>
                     {` · ${leftOut} left out as "not this" · `}
                     <button
                         onClick={toggleLeftOut}
-                        title={showLeftOut ? "Leave them out again" : "Put them back in, at the end, marked (N takes a mark off)"}
+                        title={showLeftOut ? "Leave them out again" : "Put them back in Browse, at the end, marked (N takes a mark off)"}
                         className="text-neutral-300 hover:text-neutral-100"
                     >
                         {showLeftOut ? "Hide" : "Show"}

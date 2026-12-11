@@ -579,15 +579,16 @@ export default function BrowseView({
     };
 
     // ── Search (the Model) ──
-    // The words are the app's (the top bar, TagsContext): their likely
-    // matches, from the whole library, narrow every view; here they also
-    // come best first.
+    // The words are the app's (the top bar, TagsContext): they only order
+    // Browse, best match first (files marked "not this" stay out unless
+    // shown), with a line where the likely matches end.
     const {
         textQuery,
         setTextQuery,
         textSearch: search,
         textNoes,
         setTextNo,
+        showLeftOut,
         canSearch,
         recordTextSearch,
     } = useTags();
@@ -722,17 +723,27 @@ export default function BrowseView({
         setFileMenu({ x: e.clientX, y: e.clientY, file });
     };
 
-    // The files come narrowed already (the text's matches are in the
-    // filter); this is only the order: Similar's, else the search's (best
-    // first), else the sort.
-    const order = similar ? (similarResult && !similarResult.error ? similarResult.order : null) : search && !search.error ? search.matches : null;
+    // The files come narrowed by the collections and the filter; this is
+    // the order: Similar's, else the words' (best match first; files the
+    // Model hasn't read at the end), else the sort.
+    const byWords = !similar && !!search && !search.error;
+    const order = similar ? (similarResult && !similarResult.error ? similarResult.order : null) : byWords ? search!.matches : null;
     const moments = similar ? similarResult?.moments : search?.moments;
     const sortedFiles = useMemo(() => {
-        const plain = sortFiles(files, sortMode, sortDirection);
+        const shown = byWords && !showLeftOut && noeSet.size > 0 ? files.filter((f) => !noeSet.has(f.id)) : files;
+        const plain = sortFiles(shown, sortMode, sortDirection);
         if (!order) return plain;
         const at = new Map(order.map((id, i) => [id, i]));
         return plain.sort((a, b) => (at.get(a.id) ?? Infinity) - (at.get(b.id) ?? Infinity));
-    }, [files, sortMode, sortDirection, order]);
+    }, [files, sortMode, sortDirection, order, byWords, showLeftOut, noeSet]);
+    // Where the likely matches end (they come first): the line's place.
+    const likelyCount = useMemo(() => {
+        if (!byWords) return null;
+        const likely = new Set(search!.matches.slice(0, search!.likely));
+        let n = 0;
+        while (n < sortedFiles.length && likely.has(sortedFiles[n].id)) n++;
+        return n;
+    }, [byWords, search, sortedFiles]);
     const sortedFilesRef = useRef(sortedFiles);
     sortedFilesRef.current = sortedFiles;
 
@@ -1040,7 +1051,11 @@ export default function BrowseView({
                         ? { words: search.words, isNo: (id: number) => noeSet.has(id), setNo: setSearchNo }
                         : undefined
                 }
-                progress={{ index: browseScrollIndex + 1, total: sortedFiles.length }}
+                progress={{
+                    index: browseScrollIndex + 1,
+                    total: sortedFiles.length,
+                    sure: likelyCount ?? undefined,
+                }}
             />
         );
     }
@@ -1142,15 +1157,25 @@ export default function BrowseView({
             </div>
             <div className="flex items-center gap-3">
                 <div className="flex gap-1">
+                    {byWords && (
+                        <span
+                            title={`Best match for "${search!.words}" first (clear the words for the sort again)`}
+                            className="flex items-center rounded bg-neutral-700 px-2 py-1 text-xs text-neutral-200"
+                        >
+                            Match
+                        </span>
+                    )}
                     {(Object.keys(SORTS) as SortMode[]).map((mode) => (
                         <button
                             key={mode}
                             onClick={() => setSortMode(mode)}
-                            title={SORTS[mode].title}
+                            title={byWords ? `${SORTS[mode].title} (once the words are cleared)` : SORTS[mode].title}
                             className={`flex items-center gap-1 text-xs rounded px-2 py-1 transition-colors ${
-                                sortMode === mode
+                                sortMode === mode && !byWords
                                     ? "bg-neutral-700 text-neutral-200"
-                                    : "text-neutral-600 hover:text-neutral-400"
+                                    : sortMode === mode
+                                      ? "text-neutral-400 hover:text-neutral-300"
+                                      : "text-neutral-600 hover:text-neutral-400"
                             }`}
                         >
                             <svg
@@ -1303,16 +1328,25 @@ export default function BrowseView({
                         className="flex-1 overflow-y-auto overflow-x-hidden select-none"
                         style={{ scrollbarGutter: "stable" }}
                     >
-                        {sortedFiles.length > 0 && (
+                        {[
+                            { from: 0, to: likelyCount ?? sortedFiles.length },
+                            ...(likelyCount !== null ? [{ from: likelyCount, to: sortedFiles.length }] : []),
+                        ].map((part, p) => (
+                        <Fragment key={p}>
+                        {p === 1 && part.to > part.from && <LikelyLine likely={likelyCount!} />}
+                        {part.to > part.from && (
                         <div
-                            className="grid-media p-4"
+                            className={`grid-media px-4 ${p === 0 ? "pt-4" : ""} ${
+                                p === 0 && likelyCount !== null ? "pb-2" : "pb-4"
+                            }`}
                             style={
                                 {
                                     "--grid-tile-size": `${tileSize}px`,
                                 } as React.CSSProperties
                             }
                         >
-                            {sortedFiles.map((file, i) => {
+                            {sortedFiles.slice(part.from, part.to).map((file, k) => {
+                                const i = part.from + k;
                                 return (
                                 <div
                                     key={file.id}
@@ -1347,6 +1381,8 @@ export default function BrowseView({
                             })}
                         </div>
                         )}
+                        </Fragment>
+                        ))}
                     </div>
                 ) : (
                     <div
@@ -1356,6 +1392,7 @@ export default function BrowseView({
                     >
                         {sortedFiles.map((file, index) => (
                             <Fragment key={file.id}>
+                            {index === likelyCount && <LikelyLine likely={likelyCount} />}
                             <div data-browse-index={index} onContextMenu={(e) => openFileMenu(e, file)}>
                             <BrowseRow
                                 file={file}
@@ -1600,3 +1637,15 @@ function FolderDeleteEffects({
     );
 }
 
+/** Between the likely matches for the words and the weaker ones below. */
+function LikelyLine({ likely }: { likely: number }): JSX.Element {
+    return (
+        <div className="flex items-center gap-3 px-4 py-2 text-[11px] text-neutral-500">
+            <div className="h-px flex-1 bg-neutral-800" />
+            {likely === 0
+                ? "No likely matches · weaker matches below"
+                : `${likely} likely match${likely === 1 ? "" : "es"} above · weaker matches below`}
+            <div className="h-px flex-1 bg-neutral-800" />
+        </div>
+    );
+}

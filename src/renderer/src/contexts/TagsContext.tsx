@@ -30,9 +30,12 @@ export interface TextSearch {
     words: string;
     busy: boolean;
     error?: string;
-    /** The likely matches, best first (plus the "not this" ones at the end
-     *  while they're shown). */
+    /** Every file it read, best match first, without the "not this" ones
+     *  (they come at the end while they're shown). */
     matches: number[];
+    /** How many of `matches` are likely matches (the Model's confidence
+     *  line): the first ones. */
+    likely: number;
     /** Each video's best-matching moment (seconds). */
     moments: Record<number, number>;
     /** Files the Model hasn't read yet (they can't match). */
@@ -50,8 +53,8 @@ interface Tags {
     // builder and applied when it closes.
     /** The applied filter as built: empty groups dropped, may be broken. */
     filter: FilterNode | null;
-    /** What views filter by: `filter` (null when it's broken) AND the text
-     *  search's likely matches, if there are words. */
+    /** What views filter by: `filter`, null when it's broken. (The words
+     *  never narrow: they only order Browse.) */
     activeFilter: FilterNode | null;
     /** filterKey(activeFilter), for effect dependencies. */
     activeFilterKey: string;
@@ -65,8 +68,9 @@ interface Tags {
     resetTags: () => void;
 
     // The bar's words: a text search (the Model) over the whole library.
-    // Only its likely matches count, and they join activeFilter as a files
-    // item, so every view narrows the same way (the rest ANDs with it).
+    // They sort, they don't cut: Browse shows what the collections and the
+    // filter let through, best match first, with a line where the likely
+    // matches end. Other views ignore them.
     /** The words as applied (the bar applies them after a pause). */
     textQuery: string;
     setTextQuery: (text: string) => void;
@@ -296,7 +300,7 @@ export function TagsProvider({ children }: { children: React.ReactNode }) {
     const canSearch = !!modelStatus?.installed && !modelStatus.indexError;
     const [textQuery, setTextQueryState] = useState("");
     const setTextQuery = useCallback((text: string) => setTextQueryState(text.trim().replace(/\s+/g, " ")), []);
-    const [found, setFound] = useState<(TextSearch & { order: number[]; sure: number }) | null>(null);
+    const [found, setFound] = useState<(Omit<TextSearch, "likely"> & { order: number[]; sure: number }) | null>(null);
     const [noesVersion, setNoesVersion] = useState(0);
     const [textNoes, setTextNoes] = useState<number[]>([]);
     const [showLeftOut, setShowLeftOut] = useState(false);
@@ -320,7 +324,7 @@ export function TagsProvider({ children }: { children: React.ReactNode }) {
                     error: r.error,
                     order: r.order,
                     sure: r.sure,
-                    matches: r.error ? [] : r.order.slice(0, r.sure),
+                    matches: r.error ? [] : r.order,
                     moments: r.moments,
                     unread: r.unread,
                 });
@@ -354,14 +358,11 @@ export function TagsProvider({ children }: { children: React.ReactNode }) {
         if (!found) return null;
         const noes = new Set(textNoes);
         const kept = found.matches.filter((id) => !noes.has(id));
-        return { ...found, matches: showLeftOut ? [...kept, ...textNoes] : kept };
+        const likely = found.order.slice(0, found.sure).filter((id) => !noes.has(id)).length;
+        return { ...found, matches: showLeftOut ? [...kept, ...textNoes] : kept, likely };
     }, [found, textNoes, showLeftOut]);
 
-    const activeFilter = useMemo<FilterNode | null>(() => {
-        if (!textSearch) return tagFilter;
-        const files: FilterNode = { kind: "files", ids: textSearch.matches, label: textSearch.words };
-        return tagFilter ? { kind: "group", op: "and", items: [tagFilter, files] } : files;
-    }, [tagFilter, textSearch]);
+    const activeFilter = tagFilter;
     const activeFilterKey = useMemo(() => filterKey(activeFilter), [activeFilter]);
 
     const resetTags = useCallback(() => {
