@@ -155,6 +155,11 @@ export function useEditSession(file: DbFile | null): EditSession {
 
 // ── The crop box ────────────────────────────────────────────────────────────
 
+/** How far in from the crop's edges they can be taken (px); OUT: and out
+ *  past them (where the visible corner squares reach). */
+const GRAB = 40;
+const OUT = 6;
+
 type Handle = "move" | "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 
 const MIN_PX = 16;
@@ -292,8 +297,10 @@ export function CropOverlay({
         window.addEventListener("pointercancel", up);
     };
 
-    const handleCls = "absolute h-3 w-3 rounded-sm border border-neutral-900 bg-white shadow";
-    const edgeCls = "absolute";
+    const handleCls = "pointer-events-none absolute h-3 w-3 rounded-sm border border-neutral-900 bg-white shadow";
+    // The grab zones' depth into the box (px), across and down.
+    const gx = Math.min(GRAB, box.width / 3);
+    const gy = Math.min(GRAB, box.height / 3);
     return (
         <div className="pointer-events-none absolute inset-0 z-10 select-none">
             {/* The dimmed outside: four bands around the box. */}
@@ -319,14 +326,31 @@ export function CropOverlay({
                     <div className="absolute inset-x-0 top-1/3 h-px bg-white/30" />
                     <div className="absolute inset-x-0 top-2/3 h-px bg-white/30" />
                 </div>
-                <div className={`${edgeCls} -top-1.5 left-2 right-2 h-3 cursor-ns-resize`} onPointerDown={onDown("n")} />
-                <div className={`${edgeCls} -bottom-1.5 left-2 right-2 h-3 cursor-ns-resize`} onPointerDown={onDown("s")} />
-                <div className={`${edgeCls} -left-1.5 top-2 bottom-2 w-3 cursor-ew-resize`} onPointerDown={onDown("w")} />
-                <div className={`${edgeCls} -right-1.5 top-2 bottom-2 w-3 cursor-ew-resize`} onPointerDown={onDown("e")} />
-                <div className={`${handleCls} -left-1.5 -top-1.5 cursor-nwse-resize`} onPointerDown={onDown("nw")} />
-                <div className={`${handleCls} -right-1.5 -top-1.5 cursor-nesw-resize`} onPointerDown={onDown("ne")} />
-                <div className={`${handleCls} -left-1.5 -bottom-1.5 cursor-nesw-resize`} onPointerDown={onDown("sw")} />
-                <div className={`${handleCls} -right-1.5 -bottom-1.5 cursor-nwse-resize`} onPointerDown={onDown("se")} />
+                {/* Grab zones: GRAB px in from each edge (a little out too),
+                    so an edge at the top of a full screen, under the menu
+                    bar's reveal, is still easy to take. A small crop keeps
+                    its middle third for moving. */}
+                <div className="absolute cursor-ns-resize" style={{ top: -OUT, left: gx, right: gx, height: gy + OUT }} onPointerDown={onDown("n")} />
+                <div className="absolute cursor-ns-resize" style={{ bottom: -OUT, left: gx, right: gx, height: gy + OUT }} onPointerDown={onDown("s")} />
+                <div className="absolute cursor-ew-resize" style={{ left: -OUT, top: gy, bottom: gy, width: gx + OUT }} onPointerDown={onDown("w")} />
+                <div className="absolute cursor-ew-resize" style={{ right: -OUT, top: gy, bottom: gy, width: gx + OUT }} onPointerDown={onDown("e")} />
+                {(["nw", "ne", "sw", "se"] as const).map((c) => (
+                    <div
+                        key={c}
+                        className={`absolute ${c === "nw" || c === "se" ? "cursor-nwse-resize" : "cursor-nesw-resize"}`}
+                        style={{
+                            [c.includes("n") ? "top" : "bottom"]: -OUT,
+                            [c.includes("w") ? "left" : "right"]: -OUT,
+                            width: gx + OUT,
+                            height: gy + OUT,
+                        }}
+                        onPointerDown={onDown(c)}
+                    >
+                        <div
+                            className={`${handleCls} ${c.includes("n") ? "top-0" : "bottom-0"} ${c.includes("w") ? "left-0" : "right-0"}`}
+                        />
+                    </div>
+                ))}
             </div>
         </div>
     );

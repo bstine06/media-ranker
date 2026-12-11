@@ -624,3 +624,12 @@ CROP TAG (a crop set, not baked)
 [ ] Bake it: the tag is gone everywhere
 [ ] Remove the crop (or ⌘Z it): the tag goes
 [ ] H (hide overlays) in a view: CROP hides with LIVE
+
+CROP EDITOR: BIGGER GRAB ZONES
+[ ] Full screen, crop edge at the very top: grab it ~2 cm below the edge
+    (no need to touch the screen top); the menu bar doesn't drop
+[ ] Each edge: resize cursor about 40 px in; corners: diagonal cursor in
+    a 40 px square, the white squares look as before
+[ ] Middle of the crop still moves it
+[ ] A small crop: edges and corners shrink so the middle third still
+    moves it
