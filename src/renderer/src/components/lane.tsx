@@ -168,6 +168,9 @@ export function useRowGlide(
     currentKey: string,
     layout: Map<string, { x: number; w: number }>,
     W: number,
+    /** Moving the row itself (a pass's auto-scroll): given where the step
+     *  puts the row (px, against rest), true takes it over: no glide. */
+    takeOver?: React.MutableRefObject<((from: number) => boolean) | null>,
 ): void {
     const lastKey = useRef("");
     useLayoutEffect(() => {
@@ -186,6 +189,7 @@ export function useRowGlide(
         const from = m.m41 + W / 2 - (old.x + old.w / 2);
         row.style.transition = "none";
         row.style.transform = `translate3d(${from}px, 0, 0)`;
+        if (takeOver?.current?.(from)) return;
         void row.offsetWidth; // apply it before the glide starts
         row.style.transition = `transform ${GLIDE_MS}ms ${GLIDE_EASE}`;
         row.style.transform = "translate3d(0, 0, 0)";

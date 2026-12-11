@@ -11,7 +11,7 @@ import type { DbFile, DbTagWithCategory } from "@renderer/shared/types/types";
 import { useTags } from "./TagsContext";
 import { useSettings } from "./SettingsContext";
 import { publishFileTags } from "@renderer/hooks/useFileTags";
-import { isTyping } from "@renderer/lib/keys";
+import { isTyping, passScrolling } from "@renderer/lib/keys";
 import { fullCoverage } from "@renderer/lib/fullCoverage";
 import { byTagOrder } from "@renderer/lib/tagGroups";
 import { searchTags } from "@renderer/lib/tagSearch";
@@ -615,6 +615,8 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
         const isHoldKey = (code: string) => code === "Tab" || code === "KeyT";
         const onKey = (e: KeyboardEvent) => {
             if (e.metaKey || e.ctrlKey || e.altKey) return;
+            // A pass's auto-scroll has the keys (any of them stops it).
+            if (passScrolling.on) return;
             if (!pickingRef.current) {
                 // A dialog over the view (Settings, a confirm) keeps its keys.
                 if (isTyping() || document.querySelector("[data-modal]")) return;
@@ -631,6 +633,12 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
                     return;
                 }
                 if (!targetRef.current && !(pass && isHoldKey(e.code))) return;
+                // In a pass, Tab is the run's (auto-scroll): only kept from
+                // the page.
+                if (pass && e.code === "Tab") {
+                    e.preventDefault();
+                    return;
+                }
                 const claim = () => {
                     e.preventDefault();
                     e.stopImmediatePropagation();

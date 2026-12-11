@@ -12,6 +12,8 @@
 //   X audio     H hide (the top bar; the tag pointer; Compare's info;
 //               Sweep's overlay)
 //   S heart: "place this one properly" (lib/heart; a click in Sweep too)
+//   Tab  a pass: auto-scroll on / off (any other key stops it too)
+//   5 / 6  slower / faster: Sweep's lanes, a pass's auto-scroll
 // Space, Tab / Shift+Tab, T, ` and H belong to the tag pointer everywhere it is
 // (contexts/TagPointerContext). Compare has no pointer: there Space picks,
 // and ` zooms every card to fill.
@@ -28,6 +30,10 @@ export const KEYS = {
     playPause: "Digit2",
     scrubForward: "Digit3",
     fastForward: "Digit4",
+    /** A pass: auto-scroll on / off. */
+    autoScroll: "Tab",
+    slower: "Digit5",
+    faster: "Digit6",
     rotate: "KeyR",
     /** Focus: the sidebar (and the undo history) away, in every view
      *  (App); the top bar stays (H hides it). The window's own full screen
@@ -49,6 +55,10 @@ export const KEYS = {
     live: "KeyL",
 } as const;
 /** The same on the arrows and P, for the other hand. */
+/** A pass's auto-scroll is running: it takes every key (any key stops
+ *  it), so the tag pointer stands aside meanwhile. */
+export const passScrolling = { on: false };
+
 export const isScrubBack = (code: string): boolean => code === KEYS.scrubBack || code === "ArrowLeft";
 export const isScrubForward = (code: string): boolean => code === KEYS.scrubForward || code === "ArrowRight";
 export const isPlayPause = (code: string): boolean => code === KEYS.playPause || code === "KeyP";

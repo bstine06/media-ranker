@@ -81,6 +81,9 @@ interface Settings {
     /** Strip scroll speed, px per second. */
     sweepSpeed: number;
     setSweepSpeed: (speed: number) => void;
+    /** A pass's auto-scroll (Tab) top speed, px per second. */
+    passScrollSpeed: number;
+    setPassScrollSpeed: (speed: number) => void;
     /** Sweep's extra lanes run slightly faster / slower than the top one. */
     sweepVarispeed: boolean;
     toggleSweepVarispeed: () => void;
@@ -172,6 +175,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
             setBrowseViewMode: set("browseViewMode"),
             setSweepTagId: set("sweepTagId"),
             setSweepSpeed: set("sweepSpeed"),
+            setPassScrollSpeed: set("passScrollSpeed"),
             toggleSweepVarispeed: toggle("sweepVarispeed"),
             toggleSweepScrubHold: toggle("sweepScrubHold"),
             toggleSweepAllLanes: toggle("sweepAllLanes"),

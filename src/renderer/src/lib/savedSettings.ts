@@ -67,6 +67,7 @@ export function readSettings(saved: Record<string, unknown>) {
         browseViewMode: savedOneOf<ViewMode>("browseViewMode", ["grid", "rows"], "grid"),
         sweepTagId: typeof saved.sweepTagId === "number" ? (saved.sweepTagId as number) : (null as number | null),
         sweepSpeed: savedNum("sweepSpeed", 90, 20, 1000),
+        passScrollSpeed: savedNum("passScrollSpeed", 600, 100, 6000),
         sweepVarispeed: savedBool("sweepVarispeed", false),
         sweepScrubHold: savedBool("sweepScrubHold", false),
         sweepAllLanes: savedBool("sweepAllLanes", false),

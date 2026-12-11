@@ -23,9 +23,10 @@ import {
 } from "@renderer/contexts/TagPointerContext";
 import { useTags } from "@renderer/contexts/TagsContext";
 import { useFileTags, publishFileTags } from "@renderer/hooks/useFileTags";
-import { KEYS, isTyping } from "@renderer/lib/keys";
+import { KEYS, isTyping, passScrolling } from "@renderer/lib/keys";
+import { useSettings } from "@renderer/contexts/SettingsContext";
 import { PointerLabel, MediaFlash } from "./TagPointer";
-import { laneSlot, layoutRow, useAspects, useBoxSize, useRowGlide } from "./lane";
+import { GLIDE_EASE, GLIDE_MS, laneSlot, layoutRow, useAspects, useBoxSize, useRowGlide } from "./lane";
 import { MediaScope, MediaSpot } from "@renderer/media/MediaLayer";
 import type { MediaControls } from "./MediaPlayer";
 import { Liftable } from "@renderer/media/Liftable";
@@ -44,6 +45,8 @@ import { folderTagChange } from "@renderer/lib/folderTagChange";
 import { batchState, folderBatchChange } from "@renderer/lib/batchChange";
 import { plural } from "@renderer/lib/pending";
 import { crumb } from "@renderer/lib/errorLog";
+import { toMediaUrl } from "@renderer/lib/media";
+import { nextScrollSpeed, rolledBack, scrollRamp, type PassedFile } from "@renderer/lib/passScroll";
 
 // A Sweep pass, running: one lane that only moves when you step. The
 // current spot (a file, a tag card, or the end card) sits in the middle
@@ -62,6 +65,11 @@ import { crumb } from "@renderer/lib/errorLog";
 //   Y  the same, giving the whole collection the tag (⇧Y: the upper tag)
 //   1 / 3  scrub   2  play / pause   hold 4  fast-forward (2–10×, a setting)
 //   R  rotate left   G  file view   K  pin in Compare   F  focus
+//   Tab  auto-scroll: the lane moves on by itself (easing up to speed),
+//      each file that goes past the middle a no, as E. 5 / 6 slower /
+//      faster. Tab or any other key stops it, back to the file that was in
+//      the middle half a second before (the noes since taken off again);
+//      it stops by itself at a card.
 
 /** Space on the end card waits this long after it comes up. */
 const END_GUARD_MS = 500;
@@ -69,6 +77,8 @@ const END_GUARD_MS = 500;
 const NEIGHBOURS = 6;
 /** The strip under the lane. */
 const STRIP_PX = 30;
+/** Large pictures' small copies are asked for this many files ahead. */
+const SMALL_AHEAD = 12;
 
 
 /** A step glides the whole strip, like Sweep's moving lane: the tiles sit
@@ -334,7 +344,15 @@ export default function PassRun({
     // A step: the row slides from where it was on screen to rest.
     const rowRef = useRef<HTMLDivElement>(null);
     const keyOfCurrent = current && run ? itemKey(run, current) : "";
-    useRowGlide(rowRef, keyOfCurrent, new Map(placed.map((p) => [itemKey(run!, p.item), { x: p.x, w: p.w }])), W);
+    // Auto-scroll moves the row itself (below).
+    const scrollTakeOver = useRef<((from: number) => boolean) | null>(null);
+    useRowGlide(
+        rowRef,
+        keyOfCurrent,
+        new Map(placed.map((p) => [itemKey(run!, p.item), { x: p.x, w: p.w }])),
+        W,
+        scrollTakeOver,
+    );
 
     // ── The pointer label: follows the mouse, kept on the current spot ──
     const mouse = useRef<{ x: number; y: number } | null>(null);
@@ -594,6 +612,34 @@ export default function PassRun({
     // A Live Photo plays its clip each time it becomes the current file,
     // and again with L (as in the file view).
     const [liveAgain, setLiveAgain] = useState(0);
+    // Stepping past is a firm no for each tag asked about that the file
+    // doesn't have (main skips tagged ones). Returns the tags it newly
+    // said no for (what an auto-scroll rollback takes off again).
+    const noesRef = useRef(noes);
+    noesRef.current = noes;
+    const passNo = useCallback(
+        (file: DbFile): number[] => {
+            const { tagId, tagged, upperTag, upperTagged } = state.current;
+            const asks: { id: number; has: boolean }[] = [];
+            if (tagId != null) asks.push({ id: tagId, has: tagged });
+            if (upperTag) asks.push({ id: upperTag.id, has: upperTagged });
+            const id = file.id;
+            const added: number[] = [];
+            for (const a of asks) {
+                const k = noKey(a.id, id);
+                if (!a.has) {
+                    if (!noesRef.current[k]?.pass) added.push(a.id);
+                    setNoes((n) => ({ ...n, [k]: { hard: n[k]?.hard ?? false, pass: true } }));
+                }
+                window.api
+                    .setPassNo(id, a.id)
+                    .then(() => loadNoes(a.id, [id]))
+                    .catch(() => {});
+            }
+            return added;
+        },
+        [loadNoes],
+    );
     // ── Keys ──
     const state = useRef({ current, tagId, tagged: !!onFile, upperTag, upperTagged: !!onFileUpper, currentKey });
     state.current = { current, tagId, tagged: !!onFile, upperTag, upperTagged: !!onFileUpper, currentKey };
@@ -620,21 +666,7 @@ export default function PassRun({
                 case KEYS.next:
                     e.preventDefault();
                     if (e.repeat || !current) return;
-                    // Stepping past is a firm no for each tag asked about
-                    // that the file doesn't have (main skips tagged ones).
-                    if (file) {
-                        const id = file.id;
-                        for (const a of asks) {
-                            if (!a.has) {
-                                const k = noKey(a.id, id);
-                                setNoes((n) => ({ ...n, [k]: { hard: n[k]?.hard ?? false, pass: true } }));
-                            }
-                            window.api
-                                .setPassNo(id, a.id)
-                                .then(() => loadNoes(a.id, [id]))
-                                .catch(() => {});
-                        }
-                    }
+                    if (file) passNo(file);
                     void forward();
                     break;
                 case KEYS.middle:
@@ -728,7 +760,196 @@ export default function PassRun({
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [active, forward, back, replaceFile, onInspect, onCompare, pickingRef, loadNoes, toggleUpper, tag, openPeek, exitRun, togglePartner]);
+    }, [active, forward, back, replaceFile, onInspect, onCompare, pickingRef, loadNoes, toggleUpper, tag, openPeek, exitRun, togglePartner, passNo]);
+
+    // ── Small copies ahead ──
+    // Large pictures show their smaller copy in the lane (made the first
+    // time it's asked for). The files coming up are asked for now, beyond
+    // the tiles drawn, so no copy is still being made as its file arrives.
+    const askedSmall = useRef(new Set<number>());
+    useEffect(() => {
+        if (!run || !rootPath) return;
+        const files = run.tags[run.t]?.files ?? [];
+        const from = Math.max(0, run.pos + 1);
+        for (const f of files.slice(from, from + SMALL_AHEAD)) {
+            if (f.media_type !== "photo" || askedSmall.current.has(f.id)) continue;
+            askedSmall.current.add(f.id);
+            const img = new Image();
+            img.decoding = "async";
+            img.src = `${toMediaUrl(rootPath, f.path, f.content_hash)}&small`;
+        }
+    }, [run, rootPath]);
+
+    // ── Auto-scroll (Tab) ──
+    // The row moves by itself (drift: px past rest, the current file's
+    // middle that far left of the lane's). Once the middle of the lane is
+    // past the current file's right edge, the file gets its no (as E) and
+    // the run steps on; the row's new rest is taken over without a glide.
+    const { passScrollSpeed, setPassScrollSpeed } = useSettings();
+    const scrollSpeed = useRef(passScrollSpeed);
+    scrollSpeed.current = passScrollSpeed;
+    const [scrolling, setScrolling] = useState(false);
+    const scroll = useRef({
+        on: false,
+        drift: 0,
+        startedAt: 0,
+        last: 0,
+        raf: 0,
+        /** The step asked for, not yet on screen: from where, when. */
+        stepFrom: "",
+        stepAt: 0,
+        /** The files passed (newest last): when, and the noes given. */
+        log: [] as PassedFile[],
+    });
+    const scrollLane = useRef({ curW, currentKey, current });
+    scrollLane.current = { curW, currentKey, current };
+    const setRowAt = (drift: number) => {
+        const row = rowRef.current;
+        if (!row) return;
+        row.style.transition = "none";
+        row.style.transform = `translate3d(${-drift}px, 0, 0)`;
+    };
+    const stopScroll = useCallback(
+        (rollback: boolean) => {
+            const sc = scroll.current;
+            if (!sc.on) return;
+            sc.on = false;
+            passScrolling.on = false;
+            cancelAnimationFrame(sc.raf);
+            setScrolling(false);
+            const undo = rollback ? rolledBack(sc.log, performance.now()) : [];
+            sc.log = [];
+            for (const x of undo) {
+                for (const t of x.tags) {
+                    const k = noKey(t, x.fileId);
+                    setNoes((n) => {
+                        if (!n[k]) return n;
+                        const next = { ...n };
+                        if (n[k].hard) next[k] = { hard: true, pass: false };
+                        else delete next[k];
+                        return next;
+                    });
+                    window.api
+                        .clearPassNo(x.fileId, t)
+                        .then(() => loadNoes(t, [x.fileId]))
+                        .catch(() => {});
+                }
+            }
+            // Back that many (the row glides there from where it is), or
+            // the current file glides back to the middle.
+            if (undo.length > 0) back(undo.length);
+            else {
+                const row = rowRef.current;
+                if (!row) return;
+                row.style.transition = `transform ${GLIDE_MS}ms ${GLIDE_EASE}`;
+                row.style.transform = "translate3d(0, 0, 0)";
+            }
+        },
+        [back, loadNoes],
+    );
+    scrollTakeOver.current = (from: number) => {
+        const sc = scroll.current;
+        if (!sc.on) return false;
+        sc.drift = -from;
+        sc.stepFrom = "";
+        return true;
+    };
+    const startScroll = useCallback(() => {
+        const sc = scroll.current;
+        const row = rowRef.current;
+        if (sc.on || !row || scrollLane.current.current?.kind !== "file") return;
+        // From wherever the row is (a glide may be under way).
+        sc.drift = -new DOMMatrixReadOnly(getComputedStyle(row).transform).m41;
+        setRowAt(sc.drift);
+        sc.on = true;
+        passScrolling.on = true;
+        sc.startedAt = sc.last = performance.now();
+        sc.stepFrom = "";
+        sc.log = [];
+        setScrolling(true);
+        const frame = (now: number) => {
+            if (!sc.on) return;
+            const dt = Math.min(100, Math.max(0, now - sc.last));
+            sc.last = now;
+            sc.drift += (scrollSpeed.current * scrollRamp(now - sc.startedAt) * dt) / 1000;
+            setRowAt(sc.drift);
+            const lane = scrollLane.current;
+            if (lane.current?.kind !== "file") {
+                // At a card: it stops there.
+                stopScroll(false);
+                return;
+            }
+            if (sc.stepFrom === "" && sc.drift > lane.curW / 2) {
+                sc.log.push({ at: now, fileId: lane.current.file.id, tags: passNo(lane.current.file) });
+                sc.stepFrom = lane.currentKey;
+                sc.stepAt = now;
+                void forward();
+            } else if (sc.stepFrom === lane.currentKey && now - sc.stepAt > 250) {
+                // The step didn't happen (the run was busy): again.
+                sc.stepAt = now;
+                void forward();
+            }
+            sc.raf = requestAnimationFrame(frame);
+        };
+        sc.raf = requestAnimationFrame(frame);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [forward, passNo, stopScroll]);
+    // Off screen, or a file open over the lane: it stops where it is.
+    useEffect(() => {
+        if (!active) stopScroll(false);
+    }, [active, stopScroll]);
+    useEffect(
+        () => () => {
+            cancelAnimationFrame(scroll.current.raf);
+            scroll.current.on = false;
+            passScrolling.on = false;
+        },
+        [],
+    );
+    const changeSpeed = useCallback(
+        (faster: boolean) => {
+            const next = nextScrollSpeed(scrollSpeed.current, faster);
+            scrollSpeed.current = next;
+            setPassScrollSpeed(next);
+        },
+        [setPassScrollSpeed],
+    );
+    // Tab starts it; 5 / 6 set its speed any time.
+    useEffect(() => {
+        if (!active) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (scroll.current.on || e.metaKey || e.ctrlKey || e.altKey || isTyping() || pickingRef.current) return;
+            if (document.querySelector("[data-modal]") || peekRef.current) return;
+            if (e.code === KEYS.autoScroll) {
+                e.preventDefault();
+                if (!e.repeat) startScroll();
+            } else if (e.code === KEYS.slower || e.code === KEYS.faster) {
+                e.preventDefault();
+                changeSpeed(e.code === KEYS.faster);
+            }
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [active, startScroll, changeSpeed, pickingRef]);
+    // Running: it has every key first. 5 / 6 change the speed; anything
+    // else stops it (and does nothing more, so nothing lands on the wrong
+    // file), except ⌘ shortcuts, which go on as usual.
+    useEffect(() => {
+        if (!scrolling) return;
+        const onKey = (e: KeyboardEvent) => {
+            if (["Shift", "Meta", "Control", "Alt", "CapsLock"].includes(e.key)) return;
+            if (e.metaKey || e.ctrlKey) {
+                stopScroll(true);
+                return;
+            }
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            if (e.code === KEYS.slower || e.code === KEYS.faster) changeSpeed(e.code === KEYS.faster);
+            else if (!e.repeat) stopScroll(true);
+        };
+        window.addEventListener("keydown", onKey, true);
+        return () => window.removeEventListener("keydown", onKey, true);
+    }, [scrolling, stopScroll, changeSpeed]);
 
     if (!run) return null;
     const liveHint = current?.kind === "file" && current.file.live_ext ? " · L live" : "";
@@ -934,9 +1155,11 @@ export default function PassRun({
                             </span>
                         )}
                         <span className="ml-auto truncate">
-                            {paired
-                                ? "Q back · Space / V yes · W skip · E no (each missing) · collection: N no, Y yes (lower tag) · ⇧N no, ⇧Y yes (upper tag) · hold 4 fast" + liveHint
-                                : "Q back · Space yes · W skip · E no · N no / Y yes for collection · hold 4 fast" + liveHint}
+                            {scrolling
+                                ? `Auto-scroll · ${passScrollSpeed} px/s · 5 slower · 6 faster · any key stops`
+                                : paired
+                                ? "Q back · Space / V yes · W skip · E no (each missing) · collection: N no, Y yes (lower tag) · ⇧N no, ⇧Y yes (upper tag) · hold 4 fast · Tab auto-scroll" + liveHint
+                                : "Q back · Space yes · W skip · E no · N no / Y yes for collection · hold 4 fast · Tab auto-scroll" + liveHint}
                         </span>
                     </div>
                     <div className="h-[3px] bg-neutral-800">
@@ -1033,6 +1256,9 @@ function PassTile({
                     rotation: item.file.rotation,
                     onAspect: (aspect) => onShape(id, aspect),
                     livePlay: item.file.live_ext && current && active ? `${id}:${liveAgain}` : null,
+                    // Large pictures: their smaller copy in the lane (full
+                    // size stuttered fast stepping); the file view, full.
+                    small: !returning,
                 }}
             />
         );

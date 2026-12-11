@@ -261,8 +261,8 @@ interface PassContextValue {
     leaveRun: () => void;
     /** 3 / 2: the next spot; on the last end card, the next round. */
     forward: () => Promise<void>;
-    /** 1: the spot before. */
-    back: () => void;
+    /** 1: the spot before (or this many back: the auto-scroll's rollback). */
+    back: (steps?: number) => void;
     /** V on the start card: the suggested second tag on / off. */
     togglePartner: () => Promise<void>;
     /** Replaces a file's record in the run's lists (e.g. after a turn). */
@@ -710,12 +710,20 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
         }
     }, [findNext, makeRound, offerPartner, setRun]);
 
-    const back = useCallback(() => {
-        const r = runRef.current;
-        if (!r || busy.current) return;
-        const prev = prevSpot(r, r.t, r.pos);
-        if (prev) setRun({ ...r, t: prev[0], pos: prev[1] });
-    }, [setRun]);
+    const back = useCallback(
+        (steps = 1) => {
+            const r = runRef.current;
+            if (!r || busy.current) return;
+            let at: [number, number] = [r.t, r.pos];
+            for (let i = 0; i < steps; i++) {
+                const prev = prevSpot(r, at[0], at[1]);
+                if (!prev) break;
+                at = prev;
+            }
+            if (at[0] !== r.t || at[1] !== r.pos) setRun({ ...r, t: at[0], pos: at[1] });
+        },
+        [setRun],
+    );
 
     const togglePartner = useCallback(async () => {
         const r = runRef.current;

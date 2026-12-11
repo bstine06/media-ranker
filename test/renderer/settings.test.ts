@@ -34,6 +34,7 @@ describe("saved settings", () => {
             browseViewMode: "grid",
             sweepTagId: null,
             sweepSpeed: 90,
+            passScrollSpeed: 600,
             sweepVarispeed: false,
             sweepScrubHold: false,
             sweepAllLanes: false,
@@ -90,6 +91,7 @@ describe("saved settings", () => {
         expect(s.browseViewMode).toBe("grid");
         expect(s.sweepTagId).toBeNull();
         expect(s.sweepSpeed).toBe(90);
+        expect(s.passScrollSpeed).toBe(600);
         expect(s.sidebarWidth).toBe(208);
         expect(s.tagPanelWidth).toBe(288);
     });

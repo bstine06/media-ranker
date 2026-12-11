@@ -558,3 +558,55 @@ LIBRARY SWITCH
 [ ] Switch libraries: Browse, Sweep, sidebar show only the new
     library's files and collections, straight away (no flash of the old)
 [ ] Switch to a folder that's gone: "Library not found" as before
+
+PASS: MULTICARDS GONE
+[ ] A tag round on a tag the Model "can see": only single files, no
+    2×3 groups; the lobby has no "Group likely noes" checkbox
+[ ] Fast E E E E through a round: no crash (errors.log stays quiet)
+
+PASS: PROGRESS BAR COUNTS FOLDER / BATCH ANSWERS
+[ ] N on a collection mid-round, confirm: the counter jumps (e.g. 12 /
+    400 → 50 / 400) and the bar jumps with it; the total stays the same
+[ ] Y on a collection: the same jump
+[ ] N then B (per-file batch): the same jump
+[ ] ⌘Z the folder no: counter and bar slide back
+[ ] A folder answer that takes out the rest of the round: end card, bar
+    full
+
+PASS: AUTO-SCROLL (TAB)
+[ ] Tab on a file: the lane eases into motion (about a second to full
+    speed), then moves steadily
+[ ] Each file that goes past the middle gets the no ring, as with E
+[ ] A file that already has the tag scrolls past without a no
+[ ] 5 / 6 while it runs: slower / faster, smoothly; the strip shows the
+    px/s; the speed survives a restart
+[ ] 5 / 6 while stopped: changes the speed for next time
+[ ] Tab while it runs: stops and slides back to the file that was in the
+    middle about half a second before; that file and the ones after it
+    have no no ring (noes taken off again)
+[ ] Stopped at a slow speed: lands on the same file or one back
+[ ] Space while it runs: stops it, does NOT tag anything; Space again
+    tags the file it stopped on
+[ ] E, Q, W, N, Y, G, R while it runs: each only stops it
+[ ] ⌘Z while it runs: stops it and undoes as usual
+[ ] It reaches the end of the round: stops at the end card, no glitch
+[ ] Paired round (upper tag): passing files gets noes for both tags
+    each is missing
+[ ] Videos play as they pass through the middle, steady speed
+[ ] Tab on the start card or end card: nothing
+[ ] Open a file view mid-scroll is impossible (G stops it first); after
+    stopping, G works as usual
+[ ] Switch to another view while it runs: it stops; coming back, the
+    lane is at rest
+[ ] Tab still does nothing to page focus (no outline jumping around)
+[ ] A collection pill and the pointer label move with the lane, no
+    jitter
+
+PASS: SMALL COPIES OF LARGE PICTURES
+[ ] Fast E E E through a round with large photos (6000 px, HEIC): no
+    hiccup as they arrive
+[ ] _sift/small gets copies for the next dozen photos ahead
+[ ] The lane's copy looks acceptable on your screen (if soft: note it)
+[ ] G on a large photo: the file view shows the full picture (sharp
+    when zoomed)
+[ ] Back from the file view: the lane is fine, nothing reloads oddly
