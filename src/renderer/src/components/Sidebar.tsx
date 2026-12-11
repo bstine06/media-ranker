@@ -95,21 +95,6 @@ function FolderItem({
     const { reports, openFor } = useSubfolders();
     const subfolders = reports.get(node.relativePath);
 
-    const [profileImageHash, setProfileImageHash] = useState<string | null>();
-    const historyVersion = useHistoryVersion();
-
-    useEffect(() => {
-        const load = async () => {
-            try {
-                const folder = await window.api.getFolder(node.relativePath);
-                setProfileImageHash(folder?.profile_image_hash ?? null);
-            } catch {
-                setProfileImageHash(null);
-            }
-        };
-        load();
-    }, [node, folderMetaVersion, historyVersion]);
-
     return (
         <div
             data-folder={node.relativePath}
@@ -129,16 +114,7 @@ function FolderItem({
                     isActive ? "font-medium text-white" : "text-neutral-300 hover:text-white"
                 }`}
             >
-                {profileImageHash ? (
-                    <ThumbnailImage
-                        contentHash={profileImageHash}
-                        className="mr-2 h-6 w-6 shrink-0 rounded-full"
-                    />
-                ) : (
-                    <div className="mr-2 shrink-0 rounded-full bg-neutral-700">
-                        <FolderIcon className="m-1 h-4 w-4 text-neutral-500" />
-                    </div>
-                )}
+                <FolderPicture relativePath={node.relativePath} folderMetaVersion={folderMetaVersion} />
                 <span className="truncate">{node.name}</span>
             </button>
             {subfolders && (
@@ -367,6 +343,42 @@ function StatusRow({
 }
 
 // A choice in the filing panel's list.
+// A folder's picture, or the folder icon if it has none (the folder list,
+// the filing list).
+function FolderPicture({
+    relativePath,
+    folderMetaVersion,
+    small = false,
+}: {
+    relativePath: string;
+    folderMetaVersion: number;
+    small?: boolean;
+}): JSX.Element {
+    const [profileImageHash, setProfileImageHash] = useState<string | null>();
+    const historyVersion = useHistoryVersion();
+    useEffect(() => {
+        const load = async () => {
+            try {
+                const folder = await window.api.getFolder(relativePath);
+                setProfileImageHash(folder?.profile_image_hash ?? null);
+            } catch {
+                setProfileImageHash(null);
+            }
+        };
+        load();
+    }, [relativePath, folderMetaVersion, historyVersion]);
+    return profileImageHash ? (
+        <ThumbnailImage
+            contentHash={profileImageHash}
+            className={`${small ? "mr-1.5 h-5 w-5" : "mr-2 h-6 w-6"} shrink-0 rounded-full`}
+        />
+    ) : (
+        <div className={`${small ? "mr-1.5" : "mr-2"} shrink-0 rounded-full bg-neutral-700`}>
+            <FolderIcon className={`${small ? "m-0.5" : "m-1"} h-4 w-4 text-neutral-500`} />
+        </div>
+    );
+}
+
 function FilingRow({
     selected,
     onClick,
@@ -1483,7 +1495,12 @@ export default function Sidebar({
                                             selected={filingTarget?.kind === "folder" && filingTarget.path === n.relativePath}
                                             onClick={() => setFilingTarget({ kind: "folder", path: n.relativePath })}
                                         >
-                                            {n.name}
+                                            <FolderPicture
+                                                relativePath={n.relativePath}
+                                                folderMetaVersion={folderMetaVersion}
+                                                small
+                                            />
+                                            <span className="truncate">{n.name}</span>
                                         </FilingRow>
                                     ))}
                                     {filingOfferCreate && (
