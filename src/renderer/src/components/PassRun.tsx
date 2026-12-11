@@ -733,8 +733,11 @@ export default function PassRun({
     if (!run) return null;
     const liveHint = current?.kind === "file" && current.file.live_ext ? " · L live" : "";
     const tr = run.tags[run.t];
-    const total = tr.files.length;
-    const done = run.pos === END ? total : Math.max(0, run.pos);
+    // Files a folder or batch answer took out (always ahead of here) count
+    // as done, so the bar jumps instead of the round shrinking.
+    const batched = tr.dropped?.length ?? 0;
+    const total = tr.files.length + batched;
+    const done = run.pos === END ? total : Math.max(0, run.pos) + batched;
     const ended = run.pos === END;
 
     return (
@@ -927,7 +930,7 @@ export default function PassRun({
                         )}
                         {!ended && (
                             <span className="tabular-nums text-neutral-300">
-                                {Math.max(0, run.pos + 1)} / {total}
+                                {Math.max(0, run.pos + 1) + batched} / {total}
                             </span>
                         )}
                         <span className="ml-auto truncate">
