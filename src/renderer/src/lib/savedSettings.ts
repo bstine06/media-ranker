@@ -77,6 +77,8 @@ export function readSettings(saved: Record<string, unknown>) {
             "alphabetical",
         ),
         passDirection: savedOneOf<SortDirection>("passDirection", ["up", "down"], "down"),
+        // Tag rounds: the Model's likely noes come six to a card.
+        passGroupNoes: savedBool("passGroupNoes", true),
         // Measurers switched on (main/measurers.ts), by folder name.
         measurersOn: Array.isArray(saved.measurersOn)
             ? (saved.measurersOn as unknown[]).filter((s): s is string => typeof s === "string")

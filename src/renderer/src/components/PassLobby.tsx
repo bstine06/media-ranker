@@ -58,7 +58,7 @@ export default function PassLobby({
     const unfinished = run && isUnfinished(run) ? run : null;
     const { tagMap, activeFilter } = useTags();
     const { folderPrefixes } = useFolders();
-    const { passOrder, setPassOrder, passDirection, setPassDirection } = useSettings();
+    const { passOrder, setPassOrder, passDirection, setPassDirection, passGroupNoes, togglePassGroupNoes } = useSettings();
     const dataVersion = useDataVersion();
 
     const on = active && !!lobby;
@@ -184,6 +184,19 @@ export default function PassLobby({
                             </button>
                         )}
                     </div>
+                    <label
+                        className="flex cursor-pointer items-center gap-2"
+                        title="Files the Model is sure are noes come six to a card: E says no to all of them, a click pulls one out"
+                    >
+                        <input
+                            type="checkbox"
+                            checked={passGroupNoes}
+                            onChange={togglePassGroupNoes}
+                            className="accent-neutral-300"
+                        />
+                        <span className="text-neutral-300">Group likely noes</span>
+                        <span className="text-neutral-500">only for tags the Model can see</span>
+                    </label>
                 </div>
 
                 {coverage &&

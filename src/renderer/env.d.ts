@@ -167,6 +167,10 @@ declare global {
             setPassNo: (fileId: number, tagId: number) => Promise<void>;
             /** Sweep pass: 2 (skip) clears a pass no. */
             clearPassNo: (fileId: number, tagId: number) => Promise<void>;
+            /** A multi card passed: a no on each of its files (one undo step). */
+            setPassNoes: (fileIds: number[], tagId: number) => Promise<void>;
+            /** A multi card skipped: no pass noes on its files (one step). */
+            clearPassNoes: (fileIds: number[], tagId: number) => Promise<void>;
             /** Sweep pass: which of these files have a firm no for the tag
              *  (untagged only), hard (removed by hand) and/or pass. */
             getFirmNoes: (
@@ -483,6 +487,10 @@ declare global {
                 fileId: number,
                 candidates: number[] | null,
             ) => Promise<{ order: number[]; moments: Record<number, number>; error?: string }>;
+            /** Pass's multi cards: of these files, the ones the Model is sure
+             *  are noes for the tag, surest first (none for a tag it can't
+             *  see, with why). */
+            modelLikelyNoes: (tagId: number, candidates: number[]) => Promise<{ noes: number[]; error?: string }>;
             modelDuplicates: () => Promise<import("./src/shared/types/types").DuplicateState>;
             modelFindDuplicates: () => Promise<import("./src/shared/types/types").DuplicateState>;
             modelStopDuplicates: () => Promise<void>;

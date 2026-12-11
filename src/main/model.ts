@@ -659,33 +659,37 @@ let learning: Map<number, string> | null = null;
 
 const sendSkills = () => BrowserWindow.getAllWindows()[0]?.webContents.send("model:skills", skills);
 
+/** The saved results for this library, read once it's open. */
+function ensureSkillCache(): void {
+    if (!root || !index || skillRoot === root) return;
+    learner?.kill();
+    skillCache = new Map();
+    skillRoot = root;
+    try {
+        for (const r of index.prepare(`SELECT * FROM skills WHERE model = ?`).all(MODEL_ID) as {
+            tag_id: number;
+            key: string;
+            description: string | null;
+            yes: number;
+            no: number;
+            result: string;
+        }[]) {
+            skillCache.set(r.tag_id, {
+                key: r.key,
+                description: r.description,
+                yes: r.yes,
+                no: r.no,
+                result: JSON.parse(r.result),
+            });
+        }
+    } catch (err) {
+        console.error("Model: saved results:", err);
+    }
+}
+
 function learnTags(force = false): SkillsState {
     if (!installed || !root || !index) return { list: [], done: true, checking: null };
-    if (skillRoot !== root) {
-        learner?.kill();
-        skillCache = new Map();
-        skillRoot = root;
-        try {
-            for (const r of index.prepare(`SELECT * FROM skills WHERE model = ?`).all(MODEL_ID) as {
-                tag_id: number;
-                key: string;
-                description: string | null;
-                yes: number;
-                no: number;
-                result: string;
-            }[]) {
-                skillCache.set(r.tag_id, {
-                    key: r.key,
-                    description: r.description,
-                    yes: r.yes,
-                    no: r.no,
-                    result: JSON.parse(r.result),
-                });
-            }
-        } catch (err) {
-            console.error("Model: saved results:", err);
-        }
-    }
+    ensureSkillCache();
     const read = new Set(
         (index.prepare(`SELECT file_id FROM items WHERE model = ? AND error IS NULL AND frames > 0`).all(MODEL_ID) as {
             file_id: number;
@@ -993,6 +997,70 @@ function stopSearch(): void {
     searchProc = null;
 }
 
+/** Pass's multi cards: of these files, the ones the Model is sure enough
+ *  are noes for the tag (surest first). Only for a tag "What it can see"
+ *  says it sees; learned afresh from its answers each time. */
+export interface LikelyNoes {
+    noes: number[];
+    /** Why there are none (not ready, can't see the tag, …). */
+    error?: string;
+}
+/** A multi card should hold a wrong file about once in this many cards. */
+const WRONG_CARDS = 10;
+const CARD_FILES = 6;
+function likelyNoes(tagId: number, candidates: number[]): Promise<LikelyNoes> {
+    if (!installed || !root || !index) return Promise.resolve({ noes: [], error: "The Model isn't ready" });
+    ensureSkillCache();
+    if (skillCache.get(tagId)?.result.verdict !== "sees") {
+        return Promise.resolve({ noes: [], error: "The Model can't see this tag yet" });
+    }
+    const a = getTagAnswers().find((t) => t.tagId === tagId);
+    if (!a) return Promise.resolve({ noes: [], error: "No answers" });
+    const info = getDb()
+        .prepare(`SELECT name, description, description_off FROM tags WHERE id = ?`)
+        .get(tagId) as { name: string; description: string | null; description_off: number } | undefined;
+    const description = info ? (tagDescription(info) ?? undefined) : undefined;
+    const textVec = description ? textVecFor(description) : undefined;
+    const indexPath = modelDbPath(root);
+    return new Promise((resolve) => {
+        const p = utilityProcess.fork(path.join(__dirname, "modelLearner.js"), [], {
+            serviceName: "Model learner",
+            stdio: "inherit",
+        });
+        let settled = false;
+        const done = (r: LikelyNoes) => {
+            if (settled) return;
+            settled = true;
+            p.kill();
+            resolve(r);
+        };
+        p.on("spawn", () => {
+            if (p.pid) {
+                try {
+                    setPriority(p.pid, 10);
+                } catch {
+                    /* runs at the usual priority */
+                }
+            }
+            p.postMessage({
+                type: "group",
+                indexPath,
+                model: MODEL_ID,
+                yes: a.yes,
+                no: a.no,
+                moments: getTagMoments(tagId),
+                textVec,
+                candidates,
+                wrong: 1 / (WRONG_CARDS * CARD_FILES),
+            });
+        });
+        p.on("message", (msg: { type: string } & LikelyNoes) => {
+            if (msg.type === "grouped") done({ noes: msg.noes, error: msg.error });
+        });
+        p.on("exit", () => done({ noes: [], error: "The learner stopped" }));
+    });
+}
+
 /** Find similar: these files (null: every file read), most like the file
  *  first, the file itself at the top. */
 function similarFiles(fileId: number, candidates: number[] | null): Promise<ModelRanking> {
@@ -1166,6 +1234,9 @@ export function initModel(): void {
     ipcMain.handle("model:search-history-clear", () => clearSearchHistory());
     ipcMain.handle("model:similar", (_e, fileId: number, candidates: number[] | null) =>
         similarFiles(fileId, candidates),
+    );
+    ipcMain.handle("model:likely-noes", (_e, tagId: number, candidates: number[]) =>
+        likelyNoes(Number(tagId), Array.isArray(candidates) ? candidates.filter((x) => typeof x === "number") : []),
     );
     ipcMain.handle("model:duplicates", () => dup);
     ipcMain.handle("model:find-duplicates", () => findDuplicates());

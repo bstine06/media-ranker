@@ -389,6 +389,10 @@ const api = {
         ipcRenderer.invoke("unanswered-in-folder", folderRelPath, tagId),
     setPassNo: (fileId: number, tagId: number): Promise<void> =>
         ipcRenderer.invoke("set-pass-no", fileId, tagId),
+    setPassNoes: (fileIds: number[], tagId: number): Promise<void> =>
+        ipcRenderer.invoke("set-pass-noes", fileIds, tagId),
+    clearPassNoes: (fileIds: number[], tagId: number): Promise<void> =>
+        ipcRenderer.invoke("clear-pass-noes", fileIds, tagId),
     clearPassNo: (fileId: number, tagId: number): Promise<void> =>
         ipcRenderer.invoke("clear-pass-no", fileId, tagId),
     getFirmNoes: (
@@ -590,6 +594,9 @@ const api = {
     modelSetPaused: (paused: boolean): Promise<void> => ipcRenderer.invoke("model:set-paused", paused),
     modelSetFast: (fast: boolean): Promise<void> => ipcRenderer.invoke("model:set-fast", fast),
     modelSweepOpen: (open: boolean): Promise<void> => ipcRenderer.invoke("model:sweep-open", open),
+    /** Pass's multi cards: the files the Model is sure are noes for the tag. */
+    modelLikelyNoes: (tagId: number, candidates: number[]): Promise<{ noes: number[]; error?: string }> =>
+        ipcRenderer.invoke("model:likely-noes", tagId, candidates),
     modelSimilar: (fileId: number, candidates: number[] | null): Promise<ModelRanking> =>
         ipcRenderer.invoke("model:similar", fileId, candidates),
     modelDuplicates: (): Promise<DuplicateState> => ipcRenderer.invoke("model:duplicates"),
