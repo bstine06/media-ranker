@@ -45,9 +45,13 @@ export default function App(): JSX.Element {
     const [welcomeMessage, setWelcomeMessage] = useState<string | null>(null);
     const [isFullscreen, setIsFullscreen] = useState(false);
     // Focus (F, in every view): the sidebar and the undo history away, till
-    // F again. A docked pending change stays (it waits on an answer). The
-    // window's own full screen is separate: the green button's alone.
+    // F again; the top bar stays. A docked pending change stays (it waits on
+    // an answer). The window's own full screen is separate: the green
+    // button's alone.
     const [focus, setFocus] = useState(false);
+    // H, in every view: the top bar away too (with whatever H hides in the
+    // view itself: the tag pointer, Compare's info, Sweep's overlay).
+    const [barHidden, setBarHidden] = useState(false);
     const { pickingRef } = useTagPointer();
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
@@ -56,8 +60,19 @@ export default function App(): JSX.Element {
             e.preventDefault();
             setFocus((f) => !f);
         };
+        // Capture: the views' own H handlers claim the key, so this goes
+        // first and leaves it to them.
+        const onHide = (e: KeyboardEvent) => {
+            if (e.code !== KEYS.hide || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+            if (isTyping() || pickingRef.current || document.querySelector("[data-modal]")) return;
+            setBarHidden((h) => !h);
+        };
         window.addEventListener("keydown", onKey);
-        return () => window.removeEventListener("keydown", onKey);
+        window.addEventListener("keydown", onHide, true);
+        return () => {
+            window.removeEventListener("keydown", onKey);
+            window.removeEventListener("keydown", onHide, true);
+        };
     }, [pickingRef]);
 
     const { setStatus, resetStatus } = useStatus();
@@ -238,7 +253,7 @@ export default function App(): JSX.Element {
                 )}
 
                 <main className="flex flex-1 flex-col overflow-hidden bg-neutral-950 min-w-0">
-                    {!focus && shown && MEDIA_VIEWS.has(shown) && <TopBar view={shown} />}
+                    {!barHidden && shown && MEDIA_VIEWS.has(shown) && <TopBar view={shown} />}
                     <div
                         className={
                             shown === "browse"

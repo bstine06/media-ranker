@@ -9,7 +9,8 @@
 //               hold 4: fast-forward (lib/fastForward)
 //   R rotate    F focus (the sidebar away, every view)    G file view
 //   C the file view's folder    K pin in Compare
-//   X audio     H hide (the tag pointer; Compare's info; Sweep's overlay)
+//   X audio     H hide (the top bar; the tag pointer; Compare's info;
+//               Sweep's overlay)
 //   S heart: "place this one properly" (lib/heart; a click in Sweep too)
 // Space, Tab / Shift+Tab, T, ` and H belong to the tag pointer everywhere it is
 // (contexts/TagPointerContext). Compare has no pointer: there Space picks,
@@ -29,8 +30,12 @@ export const KEYS = {
     fastForward: "Digit4",
     rotate: "KeyR",
     /** Focus: the sidebar (and the undo history) away, in every view
-     *  (App). The window's own full screen is the green button's. */
+     *  (App); the top bar stays (H hides it). The window's own full screen
+     *  is the green button's. */
     focus: "KeyF",
+    /** Hide, in every view: the top bar (App), and the view's own extras
+     *  (the tag pointer, Compare's info, Sweep's overlay). */
+    hide: "KeyH",
     /** The file view: to the file's folder (as clicking it). */
     folder: "KeyC",
     lensLeft: "KeyQ",

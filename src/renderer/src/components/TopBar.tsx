@@ -171,7 +171,7 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
         window.addEventListener("mousedown", onDown, true);
         return () => window.removeEventListener("mousedown", onDown, true);
     }, []);
-    // Another view, or the bar hidden (Focus, an admin view).
+    // Another view, or the bar hidden (H, an admin view).
     useEffect(() => () => commitRef.current(), [view]);
 
     // ── The box: the words, applied after a pause ──
