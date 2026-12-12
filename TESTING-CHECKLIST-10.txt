@@ -663,3 +663,13 @@ COLOR SEARCH (FIND SIMILAR: LOOKS · PALETTE · LAYOUT)
 [ ] An edited (baked) file is read again (new colors)
 [ ] Switch libraries mid-reading: the other library's colors.db is used,
     no errors
+
+── Pass auto-scroll: no jerk at each file ──
+[ ] Big library, Browse left on All files, then a Pass with Tab
+    auto-scroll: the lane moves smoothly past every file, from the start
+    and still 500+ files in
+[ ] Same with a tag filter on in Browse first
+[ ] After the pass, back to Browse: the grid shows what changed (noes,
+    files the filter now leaves out), no stale tiles
+[ ] Browse with a file open (file view), off to Pass and back: the file
+    view is as it was

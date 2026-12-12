@@ -33,6 +33,7 @@ import { KEYS, isTyping } from "@renderer/lib/keys";
 import ConfirmDialog from "@renderer/components/ConfirmDialog";
 import { usePin } from "@renderer/contexts/PinContext";
 import { useSimilarRequest, type SimilarMode } from "@renderer/contexts/SimilarRequestContext";
+import { Frozen } from "@renderer/lib/Frozen";
 
 // ─── BrowseView ───────────────────────────────────────────────────────────────
 
@@ -449,10 +450,12 @@ export default function BrowseView({
     // in Tag Manager, a file tagged anywhere) can change which files match:
     // reload the list. Not while a file is open here, or tagging it could
     // pull it out from under you; that waits until the file view closes.
+    // Nor while Browse is hidden (each no in a pass): that waits until
+    // it shows again.
     const staleFilterList = useRef(false);
     useEffect(() => {
         if (dataVersion === 0 || !activeFilter) return;
-        if (browseScrollIndex !== null) {
+        if (browseScrollIndex !== null || !active) {
             staleFilterList.current = true;
             return;
         }
@@ -460,11 +463,11 @@ export default function BrowseView({
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [dataVersion]);
     useEffect(() => {
-        if (browseScrollIndex !== null || !staleFilterList.current) return;
+        if (!active || browseScrollIndex !== null || !staleFilterList.current) return;
         staleFilterList.current = false;
         if (activeFilter) reload();
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [browseScrollIndex === null]);
+    }, [browseScrollIndex === null, active]);
     // A fresh load (other folder or filter) makes any pending reload moot.
     useEffect(() => {
         staleFilterList.current = false;
@@ -1357,7 +1360,9 @@ export default function BrowseView({
                         {addingNote}
                     </div>
                 )}
-                {files.length === 0 ? (
+                {/* Hidden: the grid isn't redrawn for changes made elsewhere
+                    (a pass's auto-scroll stalled on it at every file). */}
+                <Frozen frozen={!active} render={() => (files.length === 0 ? (
                     <div className="flex flex-1 items-center justify-center gap-2 text-neutral-600 text-sm">
                         {addingNote ? (
                             <>
@@ -1462,7 +1467,7 @@ export default function BrowseView({
                             </Fragment>
                         ))}
                     </div>
-                )}
+                ))} />
             </div>
 
             {/* The collection looked at: picture, name, fields, facts, folder tags */}
