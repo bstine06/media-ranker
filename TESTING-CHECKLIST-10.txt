@@ -719,3 +719,31 @@ Doubts split in two (yeses, then noes)
 [ ] The bottom hint line matches each half's keys
 [ ] A tag with only yes doubts (or only no): just that half's card
 [ ] A Doubts run saved before this update resumes as one mixed round
+
+Model Suggestions + Doubts as cards (Pass lobby)
+[ ] After the update the Model view checks every tag again once (to make
+    suggestions); results for tags it sees come in at the end of the check
+[ ] Lobby: a "Model" heading with one Strict · Normal · Loose switch; its
+    counts are doubts + suggestions together
+[ ] Below it two cards side by side, Doubts and Suggestions, looking like
+    Most unanswered / Almost done (border, heading, hover)
+[ ] Each card: up to 3 tags, most first, "N doubts" / "N suggested" and a
+    coverage bar under each
+[ ] Switching Strict / Normal / Loose changes both cards' tags and counts
+[ ] A card with nothing at the level reads "None at this level."
+[ ] No Model (or nothing to show at any level): no Model heading, no cards
+[ ] Click the Suggestions card: start card "Unanswered, but looks like a
+    yes", "N files · likeliest first"; normal keys (Space yes, E no)
+[ ] The files there really look like the tag, the likeliest first
+[ ] Answering one: it doesn't come up in Suggestions again
+[ ] End card: "E continue to <next tag>" with "N to look at" and its bar;
+    the next tag is the card's next one (most suggested left)
+[ ] Click a tag lower on a card: starts there; the ones above it don't
+    come up in that run
+[ ] Click the Doubts card: the yeses half, then the noes half, then on to
+    the next tag's halves (each tag once)
+[ ] Last tag done: "Nothing left in Doubts" / "Nothing left in Suggestions"
+[ ] Resume line names the run "· Doubts" / "· Suggestions"
+[ ] Own pass: menu has Suggestions; "N suggested" and the switch beside it;
+    Start goes through that tag's suggestions
+[ ] The collection / tag filter selection limits the suggestions

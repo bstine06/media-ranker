@@ -36,7 +36,7 @@ import {
     tagDescription,
 } from "./db";
 import type { TagSkill } from "./modelLearner";
-import type { Doubt } from "./doubtMath";
+import type { Doubt, Suggestion } from "./doubtMath";
 import { modelDbPath } from "./libraryDir";
 export type { TagSkill } from "./modelLearner";
 
@@ -714,9 +714,28 @@ export function tagsWithDoubts(): number[] {
     return [...skillCache].filter(([, c]) => c.result.verdict === "sees" && c.result.doubts?.length).map(([id]) => id);
 }
 
-/** The results the renderer gets: doubts stay here (tagDoubts). */
+/** A tag's files without an answer the Model thinks should have it (from
+ *  its last check; [] if it can't see the tag). Pass's Suggestions
+ *  (suggestions.ts) keeps the ones still unanswered. */
+export function tagSuggestions(tagId: number): Suggestion[] {
+    if (!installed) return [];
+    loadSkills();
+    const r = skillCache.get(tagId)?.result;
+    return r?.verdict === "sees" ? (r.suggestions ?? []) : [];
+}
+
+/** Tags with suggestions (Pass's lobby lists them). */
+export function tagsWithSuggestions(): number[] {
+    if (!installed) return [];
+    loadSkills();
+    return [...skillCache]
+        .filter(([, c]) => c.result.verdict === "sees" && c.result.suggestions?.length)
+        .map(([id]) => id);
+}
+
+/** The results the renderer gets: doubts and suggestions stay here. */
 const shown = (r: TagSkill): TagSkill => {
-    const { doubts: _, ...rest } = r;
+    const { doubts: _, suggestions: _s, ...rest } = r;
     return rest;
 };
 
@@ -766,6 +785,8 @@ function learnTags(force = false): SkillsState {
         if (!c) return true;
         // Checked before doubts were kept: once more, for them.
         if (c.result.doubts === undefined) return true;
+        // And before suggestions were.
+        if (c.result.suggestions === undefined) return true;
         if (c.key === t.key) return false;
         if (force || c.description !== t.descKey) return true;
         const n = changed(t, c);

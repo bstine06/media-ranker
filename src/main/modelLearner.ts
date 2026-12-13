@@ -23,6 +23,11 @@
 // most of the noes (or a no that looks more like it than most of the
 // yeses) may be a slip. Only for tags it can see.
 //
+// And its suggestions: for a tag it can see, a learning from every answer
+// guesses the files without one, and those that look more like the tag
+// than most yeses do (doubtMath.ts) are kept. Those files are read once
+// for all such tags, after the checks, so those tags' results come last.
+//
 // In:  { type: "learn", indexPath, model, tags: [{ id, yes, no, moments,
 //        description?, textVec? }], textModel, tokenizer }
 // Out: { type: "text", text, vec } per description it had to read (for main
@@ -35,7 +40,7 @@ import { loadTokenizer } from "./siglipTokenizer";
 import { spawn } from "child_process";
 import { ffmpegBin } from "./imageConvert";
 import { filters, photoPixels, type Shown } from "./modelFrames";
-import { doubtsOf, type Doubt } from "./doubtMath";
+import { doubtsOf, suggestionsOf, type Doubt, type Suggestion } from "./doubtMath";
 
 const DIM = 768;
 /** Frames of a no file used (spread over it): more add little. */
@@ -64,6 +69,10 @@ export interface TagSkill {
     /** Answers it doubts, the likeliest slip first (tags it sees; [] for
      *  others). Missing: checked before doubts were kept. */
     doubts?: Doubt[];
+    /** Files without an answer it thinks should have the tag, likeliest
+     *  first (tags it sees; [] for others). Missing: checked before
+     *  suggestions were kept. */
+    suggestions?: Suggestion[];
 }
 
 /** A file's frames (in time order) and their times; a yes's moment. */
@@ -121,7 +130,10 @@ function openIndex(indexPath: string, model: string) {
         }
         return b;
     };
-    return { db, ok, bagOf };
+    /** A file's frames, not kept (for files read once). */
+    const framesOf = (id: number): Float32Array[] =>
+        cache.get(id)?.frames ?? (frameQuery.all(id) as { vec: Buffer }[]).map((r) => fromHalf(r.vec));
+    return { db, ok, bagOf, framesOf };
 }
 
 async function learnAll(msg: LearnMsg): Promise<void> {
@@ -146,6 +158,8 @@ async function learnAll(msg: LearnMsg): Promise<void> {
             /* learns those tags without their descriptions */
         }
     }
+    // Tags it sees wait for their suggestions.
+    const seen: { result: TagSkill; m: Learned; yesGuesses: number[]; answered: Set<number> }[] = [];
     for (const t of msg.tags) {
         port.postMessage({ type: "checking", id: t.id });
         const yesIds = t.yes.filter((id) => ix.ok.has(id));
@@ -153,14 +167,34 @@ async function learnAll(msg: LearnMsg): Promise<void> {
         const yes = yesIds.map((id) => ({ ...ix.bagOf(id), moment: t.moments?.[id] }));
         const no = noIds.map((id) => spread(ix.bagOf(id).frames, NO_FRAMES));
         const prior = t.textVec ? Float32Array.from(t.textVec) : t.description ? texts.get(t.description) : undefined;
-        port.postMessage({ type: "tag", result: judge(t.id, yes, no, prior, yesIds, noIds) });
+        const { result, yesGuesses } = judge(t.id, yes, no, prior, yesIds, noIds);
+        if (result.verdict !== "sees") {
+            port.postMessage({ type: "tag", result: { ...result, suggestions: [] } });
+            continue;
+        }
+        seen.push({ result, m: learn(yes, no, prior), yesGuesses, answered: new Set([...t.yes, ...t.no]) });
+    }
+    if (seen.length > 0) {
+        // Every file without an answer for one of them, read once.
+        const guesses = seen.map(() => [] as [number, number][]);
+        for (const id of ix.ok) {
+            const want = seen.flatMap((x, k) => (x.answered.has(id) ? [] : [k]));
+            if (want.length === 0) continue;
+            const frames = ix.framesOf(id);
+            if (frames.length === 0) continue;
+            for (const k of want) guesses[k].push([id, best(seen[k].m, frames)]);
+        }
+        seen.forEach((x, k) =>
+            port.postMessage({ type: "tag", result: { ...x.result, suggestions: suggestionsOf(guesses[k], x.yesGuesses) } }),
+        );
     }
     ix.db.close();
     port.postMessage({ type: "end" });
 }
 
 /** Learns the tag on most answers, guesses the rest, five times over.
- *  `yesIds` / `noIds`: the files of `yes` / `no`, in order (for doubts). */
+ *  `yesIds` / `noIds`: the files of `yes` / `no`, in order (for doubts).
+ *  Also the yeses' guesses (for suggestions). */
 function judge(
     id: number,
     yes: Bag[],
@@ -168,9 +202,11 @@ function judge(
     prior: Float32Array | undefined,
     yesIds: number[],
     noIds: number[],
-): TagSkill {
+): { result: TagSkill; yesGuesses: number[] } {
     const base = { id, yes: yes.length, no: no.length };
-    if (yes.length < MIN_EACH || no.length < MIN_EACH) return { ...base, verdict: "more", auc: null, doubts: [] };
+    if (yes.length < MIN_EACH || no.length < MIN_EACH) {
+        return { result: { ...base, verdict: "more", auc: null, doubts: [] }, yesGuesses: [] };
+    }
     const folds = Math.min(FOLDS, yes.length, no.length);
     const yesScores: number[] = [];
     const noScores: number[] = [];
@@ -204,7 +240,7 @@ function judge(
     const verdict =
         low >= SEES ? "sees" : high < SEES && yes.length >= MIN_CANT && no.length >= MIN_CANT ? "cant" : "more";
     const doubts = verdict === "sees" ? doubtsOf(yesGuess, noGuess) : [];
-    return { ...base, verdict, auc, doubts };
+    return { result: { ...base, verdict, auc, doubts }, yesGuesses: yesScores };
 }
 
 interface Learned {

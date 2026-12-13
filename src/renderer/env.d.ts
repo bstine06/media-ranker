@@ -135,8 +135,8 @@ declare global {
                 folderPrefixes: string[] | null,
                 filter: FilterNode | null,
                 slot: { tagId: number; upperId: number | null },
-                which: "needs-firm" | "recheck" | "all" | "model" | "doubts",
-                /** Doubts: how sure the Model must be. */
+                which: "needs-firm" | "recheck" | "all" | "model" | "doubts" | "suggested",
+                /** Doubts and Suggestions: how sure the Model must be. */
                 level?: "strict" | "normal" | "loose",
                 /** Doubts: only the yeses, or only the noes. */
                 side?: "yes" | "no",
@@ -146,12 +146,18 @@ declare global {
                 folderPrefixes: string[] | null,
                 filter: FilterNode | null,
                 slots: { tagId: number; upperId: number | null }[],
-                which: "needs-firm" | "recheck" | "all" | "model" | "doubts",
+                which: "needs-firm" | "recheck" | "all" | "model" | "doubts" | "suggested",
                 level?: "strict" | "normal" | "loose",
             ) => Promise<number[]>;
             /** Pass's Doubts: tags with doubts still standing in the
              *  scope, counted per level (starts checking tags that need it). */
             getDoubtTags: (
+                folderPrefixes: string[] | null,
+                filter: FilterNode | null,
+            ) => Promise<{ tagId: number; strict: number; normal: number; loose: number }[]>;
+            /** Pass's Suggestions: tags with suggested files still
+             *  unanswered in the scope, counted per level. */
+            getSuggestTags: (
                 folderPrefixes: string[] | null,
                 filter: FilterNode | null,
             ) => Promise<{ tagId: number; strict: number; normal: number; loose: number }[]>;
@@ -161,13 +167,13 @@ declare global {
             prunePassList: (
                 slot: { tagId: number; upperId: number | null },
                 fileIds: number[],
-                which: "needs-firm" | "recheck" | "all" | "model" | "doubts",
+                which: "needs-firm" | "recheck" | "all" | "model" | "doubts" | "suggested",
             ) => Promise<number[]>;
             /** Pass: of these files, the ones a folder no takes out of it. */
             passFolderRuled: (
                 slot: { tagId: number; upperId: number | null },
                 fileIds: number[],
-                which: "needs-firm" | "recheck" | "all" | "model" | "doubts",
+                which: "needs-firm" | "recheck" | "all" | "model" | "doubts" | "suggested",
             ) => Promise<number[]>;
             /** Pass setup: the first candidate worth pairing with the tag. */
             findPassPartner: (

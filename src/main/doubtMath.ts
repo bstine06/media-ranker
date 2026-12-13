@@ -4,7 +4,9 @@
 // that never saw it; an answer whose guess sides with the other answer may
 // be a slip: a yes guessed lower than most noes, a no higher than most
 // yeses. How far it sides with the other answer is `d`, and the lobby's
-// Strict · Normal · Loose decide how far is enough to ask again.
+// Strict · Normal · Loose decide how far is enough to ask again. The same
+// bars pick Suggestions: unanswered files that look as much like the tag as
+// a doubted no does.
 
 /** An answer the Model doubts. `d`: the share of the other side's answers
  *  that look more like this answer's side than it does (0.9 for a yes:
@@ -43,6 +45,30 @@ export function doubtsOf(yes: [number, number][], no: [number, number][]): Doubt
         const [lo, eq] = below(ys, s);
         const d = (lo + eq / 2) / ys.length;
         if (d >= min) out.push({ fileId, side: "no", d });
+    }
+    out.sort((a, b) => b.d - a.d);
+    return out.slice(0, DOUBT_MAX).map((x) => ({ ...x, d: Math.round(x.d * 1000) / 1000 }));
+}
+
+/** A file without an answer that the Model thinks should have the tag
+ *  (Pass's Suggestions). `d`: the share of the yeses it looks more like
+ *  the tag than, as for a doubted no (0.9: more than 90% of them). */
+export interface Suggestion {
+    fileId: number;
+    d: number;
+}
+
+/** Of these unanswered files, each with its guess, the ones that look
+ *  like a yes, measured against the yeses' held-out guesses. Likeliest
+ *  first, from Loose's bar up. */
+export function suggestionsOf(guesses: [number, number][], yesGuesses: number[]): Suggestion[] {
+    if (yesGuesses.length === 0) return [];
+    const ys = [...yesGuesses].sort((a, b) => a - b);
+    const out: Suggestion[] = [];
+    for (const [fileId, s] of guesses) {
+        const [lo, eq] = below(ys, s);
+        const d = (lo + eq / 2) / ys.length;
+        if (d >= DOUBT_BAR.loose) out.push({ fileId, d });
     }
     out.sort((a, b) => b.d - a.d);
     return out.slice(0, DOUBT_MAX).map((x) => ({ ...x, d: Math.round(x.d * 1000) / 1000 }));

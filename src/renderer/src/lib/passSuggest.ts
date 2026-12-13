@@ -5,9 +5,19 @@ import { fullCoverage } from "./fullCoverage";
 // cards, and what comes next in a suggested run), and a second tag to answer
 // along with one. Always about unanswered files: the aim is every tag at 100%.
 
-export type PassKind = "unanswered" | "almost" | "rare";
+export type PassKind = "unanswered" | "almost" | "rare" | ModelKind;
+/** The Model's runs: its doubts, or its suggestions (tags with the most to
+ *  look at first, at the doubtLevel setting). */
+export type ModelKind = "doubts" | "suggested";
+export const isModelKind = (k: PassKind | null): k is ModelKind => k === "doubts" || k === "suggested";
 
-const NAMES: Record<PassKind, string> = { unanswered: "Most unanswered", almost: "Almost done", rare: "Rare" };
+const NAMES: Record<PassKind, string> = {
+    unanswered: "Most unanswered",
+    almost: "Almost done",
+    rare: "Rare",
+    doubts: "Doubts",
+    suggested: "Suggestions",
+};
 /** The lobby's cards. (Rare isn't offered any more: a run saved from it
  *  still resumes.) */
 export const KINDS: [PassKind, string][] = [
@@ -27,6 +37,40 @@ export interface TagLeft {
     left: number;
     libraryLeft: number;
     libraryYes: number;
+    /** A Model run's next tag: its files to look at. */
+    count?: number;
+}
+
+/** A tag's answers in a scope (and the library), any tag. */
+export function leftOf(tag: { id: number; name: string }, here: TagCoverageRaw, library: TagCoverageRaw): TagLeft {
+    const h = here.tags.find((t) => t.tagId === tag.id);
+    const l = library.tags.find((t) => t.tagId === tag.id);
+    return {
+        id: tag.id,
+        name: tag.name,
+        yes: h?.yes ?? 0,
+        no: h?.firmNo ?? 0,
+        files: here.files,
+        left: here.files - (h ? h.yes + h.firmNo : 0),
+        libraryLeft: library.files - (l ? l.yes + l.firmNo : 0),
+        libraryYes: l?.yes ?? 0,
+    };
+}
+
+/** A Model kind's tags here with something at this level, most first. */
+export async function modelTags(
+    kind: ModelKind,
+    scope: { folderPrefixes: string[] | null; filter: FilterNode | null },
+    level: "strict" | "normal" | "loose",
+): Promise<{ tagId: number; count: number }[]> {
+    const rows = await (kind === "doubts" ? window.api.getDoubtTags : window.api.getSuggestTags)(
+        scope.folderPrefixes,
+        scope.filter,
+    );
+    return rows
+        .map((r) => ({ tagId: r.tagId, count: r[level] }))
+        .filter((r) => r.count > 0)
+        .sort((a, b) => b.count - a.count);
 }
 
 /** (Only the tags meant for full coverage.) */
@@ -51,6 +95,8 @@ export function tagLefts(tags: Iterable<DbTagWithCategory>, here: TagCoverageRaw
 
 /** The kind's tags, the first one first. */
 export function suggest(kind: PassKind, lefts: TagLeft[]): TagLeft[] {
+    // (The Model's kinds come from modelTags.)
+    if (isModelKind(kind)) return [];
     const open = lefts.filter((x) => x.left > 0);
     const by = (f: (a: TagLeft, b: TagLeft) => number) => (a: TagLeft, b: TagLeft) =>
         f(a, b) || a.name.localeCompare(b.name);

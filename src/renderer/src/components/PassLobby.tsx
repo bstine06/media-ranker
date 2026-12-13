@@ -7,7 +7,16 @@ import { useFolders } from "@renderer/contexts/FolderContext";
 import { useSettings } from "@renderer/contexts/SettingsContext";
 import { useDataVersion } from "@renderer/hooks/useHistoryVersion";
 import { filterKey } from "@renderer/lib/tagFilters";
-import { KINDS, kindName, suggest, tagLefts, type PassKind, type TagLeft } from "@renderer/lib/passSuggest";
+import {
+    KINDS,
+    kindName,
+    leftOf,
+    suggest,
+    tagLefts,
+    type ModelKind,
+    type PassKind,
+    type TagLeft,
+} from "@renderer/lib/passSuggest";
 import { SORTS, type PassOrder } from "@renderer/lib/sorts";
 import type { SortMode } from "@renderer/browse/types/browserTypes";
 import { ScopeSummary } from "./ScopeSummary";
@@ -41,6 +50,11 @@ const WHICH: [PassWhich, string, string][] = [
         "Doubts",
         "Answers the Model thinks may be slips, likeliest first. Only tags it can see; an answer looked at here isn't doubted again.",
     ],
+    [
+        "suggested",
+        "Suggestions",
+        "Unanswered files the Model thinks should have the tag, likeliest first. Only tags it can see.",
+    ],
 ];
 
 type DoubtLevel = "strict" | "normal" | "loose";
@@ -49,7 +63,8 @@ const LEVELS: [DoubtLevel, string][] = [
     ["normal", "Normal"],
     ["loose", "Loose"],
 ];
-/** A tag's doubts still standing here, per level. */
+/** A tag's doubts still standing here (or its suggestions still
+ *  unanswered), per level. */
 type DoubtRow = { tagId: number } & Record<DoubtLevel, number>;
 
 /** Tags shown on a card. */
@@ -84,12 +99,18 @@ export default function PassLobby({
     const [checked, setChecked] = useState(0);
     useEffect(() => window.api.onModelSkills((x) => x.done && setChecked((n) => n + 1)), []);
     const [doubts, setDoubts] = useState<DoubtRow[]>([]);
+    // ── Suggestions: tags with unanswered files the Model thinks have it ──
+    const [suggested, setSuggested] = useState<DoubtRow[]>([]);
     useEffect(() => {
         if (!on) return;
         let gone = false;
         window.api
             .getDoubtTags(folderPrefixes, activeFilter)
             .then((rows) => !gone && setDoubts(rows.filter((r) => tagMap.has(r.tagId))))
+            .catch(() => {});
+        window.api
+            .getSuggestTags(folderPrefixes, activeFilter)
+            .then((rows) => !gone && setSuggested(rows.filter((r) => tagMap.has(r.tagId))))
             .catch(() => {});
         return () => {
             gone = true;
@@ -127,11 +148,12 @@ export default function PassLobby({
     const ownUpper = lobby?.upperId != null ? tagMap.get(lobby.upperId) : undefined;
     const [pairing, setPairing] = useState(false);
     const [passCount, setCount] = useState<number | undefined>(undefined);
-    const ownDoubts = ownTag ? doubts.find((r) => r.tagId === ownTag.id) : undefined;
-    const count = which === "doubts" ? (ownDoubts?.[doubtLevel] ?? 0) : passCount;
+    const modelRows = which === "doubts" ? doubts : which === "suggested" ? suggested : null;
+    const ownDoubts = ownTag && modelRows ? modelRows.find((r) => r.tagId === ownTag.id) : undefined;
+    const count = modelRows ? (ownDoubts?.[doubtLevel] ?? 0) : passCount;
     useEffect(() => {
         setCount(undefined);
-        if (!on || !ownTag || which === "doubts") return;
+        if (!on || !ownTag || which === "doubts" || which === "suggested") return;
         let gone = false;
         window.api
             .getPassCounts(folderPrefixes, activeFilter, [{ tagId: ownTag.id, upperId: ownUpper?.id ?? null }], which)
@@ -240,8 +262,8 @@ export default function PassLobby({
                             <KindCard
                                 key={kind}
                                 title={title}
-                                kind={kind}
                                 list={suggest(kind, lefts).slice(0, PREVIEW)}
+                                detail={(x) => kindDetail(kind, x)}
                                 onStart={(tag, skip) =>
                                     void startRun({ kind, tagId: tag.id, upperId: null, which: "needs-firm", skip })
                                 }
@@ -252,12 +274,16 @@ export default function PassLobby({
 
                 <CullSection active={on} scopeKey={scopeKey} dataVersion={dataVersion} onStart={onStartCull} />
 
-                <DoubtsSection
-                    rows={doubts}
-                    onStart={(tagId) =>
-                        void startRun({ kind: null, tagId, upperId: null, which: "doubts", skip: [] })
-                    }
-                />
+                {coverage && (
+                    <ModelSection
+                        doubts={doubts}
+                        suggested={suggested}
+                        coverage={coverage}
+                        onStart={(kind, tagId, skip) =>
+                            void startRun({ kind, tagId, upperId: null, which: kind, skip })
+                        }
+                    />
+                )}
 
                 {/* Your own: one tag, maybe a second. */}
                 <div className="flex flex-col gap-2">
@@ -315,7 +341,7 @@ export default function PassLobby({
                         {ownTag && (
                             <>
                                 <WhichMenu value={which} count={count} onChange={(w) => updateOwn({ which: w })} />
-                                {which === "doubts" && <DoubtLevelSwitch counts={ownDoubts} />}
+                                {modelRows && <DoubtLevelSwitch counts={ownDoubts} />}
                                 <button
                                     onClick={() => {
                                         setPairing(false);
@@ -340,42 +366,51 @@ export default function PassLobby({
     );
 }
 
-/** Doubts: each tag with answers the Model thinks may be slips, at the
- *  chosen level (Strict · Normal · Loose, with what each would bring); a
- *  click goes through that tag's. Nothing shows while there are none. */
-function DoubtsSection({ rows, onStart }: { rows: DoubtRow[]; onStart: (tagId: number) => void }): JSX.Element | null {
+/** The Model's cards: Doubts (answers it thinks may be slips) and
+ *  Suggestions (unanswered files it thinks have the tag), as the suggested
+ *  runs' cards, under one Strict · Normal · Loose switch. Tags with the
+ *  most to look at first. Nothing shows while there are none at any level. */
+function ModelSection({
+    doubts,
+    suggested,
+    coverage,
+    onStart,
+}: {
+    doubts: DoubtRow[];
+    suggested: DoubtRow[];
+    coverage: { here: TagCoverageRaw; library: TagCoverageRaw };
+    onStart: (kind: ModelKind, tagId: number, skip: number[]) => void;
+}): JSX.Element | null {
     const { tagMap } = useTags();
     const { doubtLevel } = useSettings();
-    if (rows.length === 0) return null;
-    const total = (level: DoubtLevel) => rows.reduce((n, r) => n + r[level], 0);
-    const shown = rows.filter((r) => r[doubtLevel] > 0).sort((a, b) => b[doubtLevel] - a[doubtLevel]);
+    if (doubts.length === 0 && suggested.length === 0) return null;
+    const all = [...doubts, ...suggested];
+    const total = (level: DoubtLevel) => all.reduce((n, r) => n + r[level], 0);
+    const lefts = (rows: DoubtRow[]): TagLeft[] =>
+        rows
+            .filter((r) => r[doubtLevel] > 0 && tagMap.has(r.tagId))
+            .sort((a, b) => b[doubtLevel] - a[doubtLevel])
+            .slice(0, PREVIEW)
+            .map((r) => ({ ...leftOf(tagMap.get(r.tagId)!, coverage.here, coverage.library), count: r[doubtLevel] }));
+    const card = (kind: ModelKind, rows: DoubtRow[], one: string, many: string) => (
+        <KindCard
+            title={kindName(kind)}
+            list={lefts(rows)}
+            detail={(x) => `${num(x.count ?? 0)} ${x.count === 1 ? one : many}`}
+            empty="None at this level."
+            onStart={(tag, skip) => onStart(kind, tag.id, skip)}
+        />
+    );
     return (
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                <span className={heading}>Doubts</span>
+                <span className={heading}>Model</span>
                 <DoubtLevelSwitch counts={{ strict: total("strict"), normal: total("normal"), loose: total("loose") }} />
             </div>
-            <p className="text-neutral-500">Answers the Model thinks may be slips, likeliest first.</p>
-            {shown.length === 0 ? (
-                <p className="text-neutral-500">None at this level.</p>
-            ) : (
-                <div className="flex flex-wrap gap-x-5 gap-y-2">
-                    {shown.map((r) => {
-                        const tag = tagMap.get(r.tagId);
-                        if (!tag) return null;
-                        return (
-                            <button
-                                key={r.tagId}
-                                onClick={() => onStart(r.tagId)}
-                                className="-mx-2 flex items-center gap-2 rounded-md px-2 py-1 hover:bg-neutral-800"
-                            >
-                                <TagRef name={tag.name} />
-                                <span className="tabular-nums text-neutral-400">{num(r[doubtLevel])}</span>
-                            </button>
-                        );
-                    })}
-                </div>
-            )}
+            <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(16rem, 1fr))" }}>
+                {card("doubts", doubts, "doubt", "doubts")}
+                {card("suggested", suggested, "suggested", "suggested")}
+            </div>
         </div>
     );
 }
@@ -405,20 +440,28 @@ function DoubtLevelSwitch({ counts }: { counts: Record<DoubtLevel, number> | und
  *  tag, with that one (those above it are passed over). */
 function KindCard({
     title,
-    kind,
     list,
+    detail,
+    empty,
     onStart,
 }: {
     title: string;
-    kind: PassKind;
     list: TagLeft[];
+    /** A tag's line beside its name. */
+    detail: (x: TagLeft) => string;
+    /** Shown when there are no tags; without it, no card. */
+    empty?: string;
     onStart: (tag: TagLeft, skip: number[]) => void;
 }): JSX.Element | null {
-    if (list.length === 0) return null;
-    const detail = (x: TagLeft) =>
-        kind === "rare"
-            ? `${num(x.left)} left - Only ${files(x.libraryYes)} ${x.libraryYes === 1 ? "has" : "have"} this tag`
-            : `${num(x.left)} left`;
+    if (list.length === 0) {
+        if (!empty) return null;
+        return (
+            <div className="flex flex-col gap-1 rounded-lg border border-neutral-800 bg-neutral-900 p-4">
+                <span className={`${heading} pb-1`}>{title}</span>
+                <span className="py-2 text-neutral-500">{empty}</span>
+            </div>
+        );
+    }
     return (
         <div
             role="button"
@@ -448,6 +491,12 @@ function KindCard({
         </div>
     );
 }
+
+/** A suggested run's tag line. */
+const kindDetail = (kind: PassKind, x: TagLeft) =>
+    kind === "rare"
+        ? `${num(x.left)} left - Only ${files(x.libraryYes)} ${x.libraryYes === 1 ? "has" : "have"} this tag`
+        : `${num(x.left)} left`;
 
 /** Your own pass's count, which is also its setting: "840 unanswered ▾". */
 function WhichMenu({
@@ -480,7 +529,9 @@ function WhichMenu({
               ? `${n} to recheck`
               : value === "doubts"
                 ? `${n} doubt${count === 1 ? "" : "s"}`
-                : `${n} · full audit`;
+                : value === "suggested"
+                  ? `${n} suggested`
+                  : `${n} · full audit`;
     const open = () => {
         const r = ref.current?.getBoundingClientRect();
         // Kept on screen (it's about this tall and wide).

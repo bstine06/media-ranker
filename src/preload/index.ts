@@ -11,7 +11,7 @@ import type { DuplicateState, ModelRanking, ModelStatus, SearchRanking, SkillsSt
 import type { ColorRanking } from "@main/colors";
 
 /** Which files a pass goes through (main/pass.ts). */
-type PassWhichArg = "needs-firm" | "recheck" | "all" | "model" | "doubts";
+type PassWhichArg = "needs-firm" | "recheck" | "all" | "model" | "doubts" | "suggested";
 
 export interface FolderNode {
     name: string;
@@ -368,7 +368,7 @@ const api = {
         filter: FilterNode | null,
         slot: { tagId: number; upperId: number | null },
         which: PassWhichArg,
-        /** Doubts: Strict, Normal or Loose. */
+        /** Doubts and Suggestions: Strict, Normal or Loose. */
         level?: "strict" | "normal" | "loose",
         /** Doubts: only the yeses, or only the noes. */
         side?: "yes" | "no",
@@ -386,6 +386,12 @@ const api = {
         filter: FilterNode | null,
     ): Promise<{ tagId: number; strict: number; normal: number; loose: number }[]> =>
         ipcRenderer.invoke("pass:doubt-tags", folderPrefixes, filter),
+    /** Tags with suggested files still unanswered, counted per level. */
+    getSuggestTags: (
+        folderPrefixes: string[] | null,
+        filter: FilterNode | null,
+    ): Promise<{ tagId: number; strict: number; normal: number; loose: number }[]> =>
+        ipcRenderer.invoke("pass:suggest-tags", folderPrefixes, filter),
     markDoubtChecked: (fileId: number, tagId: number): Promise<void> =>
         ipcRenderer.invoke("pass:doubt-checked", fileId, tagId),
     prunePassList: (

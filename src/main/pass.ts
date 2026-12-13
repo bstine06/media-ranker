@@ -8,11 +8,14 @@
 // folder no, a no carried through a link). "all" (full audit): every file
 // in scope. "doubts": answers the Model doubts (db/doubts.ts, listed by
 // ipc/pass.ts); here it's as "recheck" (a pass can change only those).
+// "suggested": unanswered files the Model thinks should have the tag
+// (suggestionFiles below); here it's as "needs-firm".
 import { getDb, scopeSql } from "./db";
 import type { DbFile } from "./db";
 import type { FilterNode } from "./tagFilter";
+import { DOUBT_BAR, type Suggestion } from "./doubtMath";
 
-export type PassWhich = "needs-firm" | "recheck" | "all" | "model" | "doubts";
+export type PassWhich = "needs-firm" | "recheck" | "all" | "model" | "doubts" | "suggested";
 
 // Needs a firm answer for the tag; takes the tag id three times
 // (positional). A no from the folder, or implied by another of the file's
@@ -311,4 +314,40 @@ export function getCullFiles(folderPrefixes: string[] | null, filter: FilterNode
              ORDER BY f.elo_score ASC, f.id ASC`,
         )
         .all(...scope.params) as DbFile[];
+}
+
+/** Of a tag's suggestions, the files in the scope still without an answer
+ *  (as Unanswered), from `bar` up, likeliest first. */
+export function suggestionFiles(
+    folderPrefixes: string[] | null,
+    filter: FilterNode | null,
+    tagId: number,
+    suggestions: Suggestion[],
+    bar: number,
+): DbFile[] {
+    const kept = suggestions.filter((x) => x.d >= bar);
+    if (kept.length === 0) return [];
+    const scope = scopeSql(folderPrefixes, filter);
+    const rows = getDb()
+        .prepare(
+            `SELECT f.* FROM files f
+             WHERE ${scope.sql} AND f.id IN (SELECT value FROM json_each(?)) AND ${NEEDS_FIRM}`,
+        )
+        .all(...scope.params, JSON.stringify(kept.map((x) => x.fileId)), tagId, tagId, tagId) as DbFile[];
+    const byId = new Map(rows.map((f) => [f.id, f]));
+    return kept.flatMap((x) => byId.get(x.fileId) ?? []);
+}
+
+/** How many of a tag's suggestions are still unanswered in the scope, per
+ *  level. */
+export function suggestionCounts(
+    folderPrefixes: string[] | null,
+    filter: FilterNode | null,
+    tagId: number,
+    suggestions: Suggestion[],
+): { strict: number; normal: number; loose: number } {
+    const open = suggestionFiles(folderPrefixes, filter, tagId, suggestions, DOUBT_BAR.loose);
+    const d = new Map(suggestions.map((x) => [x.fileId, x.d]));
+    const at = (bar: number) => open.filter((f) => (d.get(f.id) ?? 0) >= bar).length;
+    return { strict: at(DOUBT_BAR.strict), normal: at(DOUBT_BAR.normal), loose: at(DOUBT_BAR.loose) };
 }

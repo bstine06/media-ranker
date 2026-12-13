@@ -19,19 +19,21 @@ import {
     prunePassList,
     savePassRun,
     setPassNo,
+    suggestionCounts,
+    suggestionFiles,
     unansweredInFolder,
 } from "../pass";
 import { fileLabel, tagLabel } from "./context";
 import { doubtCounts, doubtFiles, markDoubtChecked } from "../db";
 import { DOUBT_BAR, type DoubtLevel } from "../doubtMath";
-import { checkTags, tagDoubts, tagsWithDoubts } from "../model";
+import { checkTags, tagDoubts, tagsWithDoubts, tagSuggestions, tagsWithSuggestions } from "../model";
 
 // Pass: the files a pass goes through, its noes, the saved run.
 
 export function registerPassHandlers(): void {
     // -- Sweep pass mode
     const passWhich = (w: unknown): PassWhich =>
-        w === "all" || w === "recheck" || w === "doubts" ? w : "needs-firm";
+        w === "all" || w === "recheck" || w === "doubts" || w === "suggested" ? w : "needs-firm";
     const doubtBar = (level: unknown): number => DOUBT_BAR[(level as DoubtLevel) in DOUBT_BAR ? (level as DoubtLevel) : "normal"];
     const passSlot = (s: PassSlot): PassSlot => ({
         tagId: Number(s?.tagId),
@@ -39,7 +41,7 @@ export function registerPassHandlers(): void {
     });
     // Doubts (the lower tag's; `level`: Strict, Normal or Loose; `side`:
     // only the yeses or the noes) come in the Model's order, likeliest
-    // slip first.
+    // slip first. Suggestions (`level` too) likeliest yes first.
     ipcMain.handle(
         "get-pass-files",
         (
@@ -57,6 +59,9 @@ export function registerPassHandlers(): void {
                 const half = side === "yes" || side === "no" ? side : undefined;
                 return doubtFiles(folderPrefixes, validateFilter(filter), s.tagId, tagDoubts(s.tagId), doubtBar(level), half);
             }
+            if (w === "suggested") {
+                return suggestionFiles(folderPrefixes, validateFilter(filter), s.tagId, tagSuggestions(s.tagId), doubtBar(level));
+            }
             return getPassFiles(folderPrefixes, validateFilter(filter), s, w);
         },
     );
@@ -72,6 +77,13 @@ export function registerPassHandlers(): void {
                     (s) => doubtFiles(folderPrefixes, validateFilter(filter), s.tagId, tagDoubts(s.tagId), doubtBar(level)).length,
                 );
             }
+            if (w === "suggested") {
+                return slots.map(passSlot).map(
+                    (s) =>
+                        suggestionFiles(folderPrefixes, validateFilter(filter), s.tagId, tagSuggestions(s.tagId), doubtBar(level))
+                            .length,
+                );
+            }
             return getPassCounts(folderPrefixes, validateFilter(filter), slots.map(passSlot), w);
         },
     );
@@ -83,6 +95,15 @@ export function registerPassHandlers(): void {
         const f = validateFilter(filter);
         return tagsWithDoubts()
             .map((tagId) => ({ tagId, ...doubtCounts(folderPrefixes, f, tagId, tagDoubts(tagId)) }))
+            .filter((x) => x.loose > 0);
+    });
+    // The lobby's Suggestions: each tag with suggested files still
+    // unanswered in the scope, counted per level (checks as above).
+    ipcMain.handle("pass:suggest-tags", (_event, folderPrefixes: string[] | null, filter: unknown) => {
+        checkTags();
+        const f = validateFilter(filter);
+        return tagsWithSuggestions()
+            .map((tagId) => ({ tagId, ...suggestionCounts(folderPrefixes, f, tagId, tagSuggestions(tagId)) }))
             .filter((x) => x.loose > 0);
     });
     // An answer given or kept in a Doubts round: not doubted again.

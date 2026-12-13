@@ -1370,9 +1370,13 @@ function PassCard({
                     {tr.side === "yes" ? "Tagged, but looks like a no" : "Marked no, but looks like a yes"}
                 </span>
             )}
+            {tr.which === "suggested" && (
+                <span className="text-xl font-medium text-neutral-100">Unanswered, but looks like a yes</span>
+            )}
             <span className="text-base text-neutral-300 tabular-nums">
                 {left.toLocaleString()} file{left === 1 ? "" : "s"}
                 {tr.which === "doubts" && " · doubts, likeliest first"}
+                {tr.which === "suggested" && " · likeliest first"}
             </span>
             {partner && tr.partner && (
                 <button
@@ -1561,7 +1565,11 @@ function EndCard({ run, t, current }: { run: Run; t: number; current: boolean })
                     <span className="flex flex-wrap items-center justify-center gap-2">
                         {key("E")} continue to <TagRef name={nextTag.name} />
                         {last && run.next && (
-                            <span className="tabular-nums text-neutral-500">{run.next.left.toLocaleString()} left</span>
+                            <span className="tabular-nums text-neutral-500">
+                                {run.next.count != null
+                                    ? `${run.next.count.toLocaleString()} to look at`
+                                    : `${run.next.left.toLocaleString()} left`}
+                            </span>
                         )}
                     </span>
                     {last && run.next && (

@@ -4,7 +4,16 @@ import { useTags } from "./TagsContext";
 import { useFolders } from "./FolderContext";
 import { useSettings, type SortDirection } from "./SettingsContext";
 import { orderFiles, type PassOrder } from "@renderer/lib/sorts";
-import { findPartner, suggest, tagLefts, type PassKind, type TagLeft } from "@renderer/lib/passSuggest";
+import {
+    findPartner,
+    isModelKind,
+    leftOf,
+    modelTags,
+    suggest,
+    tagLefts,
+    type PassKind,
+    type TagLeft,
+} from "@renderer/lib/passSuggest";
 import ConfirmDialog from "@renderer/components/ConfirmDialog";
 
 // Pass mode: going through a fixed list of files, one tag at a time,
@@ -21,9 +30,11 @@ import ConfirmDialog from "@renderer/components/ConfirmDialog";
  *  for the tag: yes, hard no, pass no), Recheck (those plus files answered
  *  by hand; skips what a rule decides), Full audit (all: every file), or
  *  Doubts (answers the Model thinks may be slips, likeliest first; how
- *  sure it must be is the doubtLevel setting, read when the list is made).
+ *  sure it must be is the doubtLevel setting, read when the list is made),
+ *  or Suggestions (unanswered files the Model thinks should have the tag,
+ *  likeliest first, by the same setting).
  *  (Model rounds are gone: a saved one resumes as Unanswered.) */
-export type PassWhich = "needs-firm" | "recheck" | "all" | "doubts";
+export type PassWhich = "needs-firm" | "recheck" | "all" | "doubts" | "suggested";
 
 /** A round's tag (the lower one, Space) and optionally a second (the upper
  *  one, V), answered together. */
@@ -414,8 +425,8 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
                 doubtLevelRef.current,
                 side,
             );
-            // Doubts come likeliest first.
-            return which === "doubts" ? found : orderFiles(found, r.order, r.direction);
+            // Doubts and suggestions come likeliest first.
+            return which === "doubts" || which === "suggested" ? found : orderFiles(found, r.order, r.direction);
         },
         [],
     );
@@ -443,6 +454,18 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
         [listFor],
     );
 
+    /** A tag's rounds: Doubts are the yeses, then the noes (a half with
+     *  none is left out; both empty, the yeses' cards say so). */
+    const roundsFor = useCallback(
+        async (r: Pick<PassRun, "scope" | "order" | "direction">, slot: PassSlot, which: PassWhich): Promise<Round[]> => {
+            if (which !== "doubts") return [await makeRound(r, slot, which)];
+            const both = await Promise.all([makeRound(r, slot, which, "yes"), makeRound(r, slot, which, "no")]);
+            const some = both.filter((x) => x.files.length > 0);
+            return some.length > 0 ? some : [both[0]];
+        },
+        [makeRound],
+    );
+
     /** Looks for a second tag to offer on a round's start card. */
     const offerPartner = useCallback(
         (roundId: number) => {
@@ -468,6 +491,20 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
      *  files that weren't in the round. */
     const findNext = useCallback(async (r: PassRun): Promise<TagLeft | null> => {
         if (!r.kind) return null;
+        if (isModelKind(r.kind)) {
+            // The Model's: the tag with the most to look at that hasn't had its turn.
+            const done = new Set([...r.done, ...r.tags.map((x) => x.tagId)]);
+            const rows = (await modelTags(r.kind, r.scope, doubtLevelRef.current)).filter(
+                (x) => !done.has(x.tagId) && tagMapRef.current.has(x.tagId),
+            );
+            const row = rows.find((x) => x.tagId === r.next?.id) ?? rows[0];
+            if (!row) return null;
+            const [here, library] = await Promise.all([
+                window.api.getTagCoverage(r.scope.folderPrefixes, r.scope.filter),
+                window.api.getTagCoverage(),
+            ]);
+            return { ...leftOf(tagMapRef.current.get(row.tagId)!, here, library), count: row.count };
+        }
         const [here, library] = await Promise.all([
             window.api.getTagCoverage(r.scope.folderPrefixes, r.scope.filter),
             window.api.getTagCoverage(),
@@ -630,18 +667,7 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
                     direction: passDirection,
                 };
                 const slot = { tagId: start.tagId, upperId };
-                // Doubts: the yeses, then the noes (a half with none is
-                // left out; both empty, the yeses' cards say so).
-                const rounds =
-                    start.which === "doubts"
-                        ? await Promise.all([
-                              makeRound(base, slot, "doubts", "yes"),
-                              makeRound(base, slot, "doubts", "no"),
-                          ]).then((both) => {
-                              const some = both.filter((x) => x.files.length > 0);
-                              return some.length > 0 ? some : [both[0]];
-                          })
-                        : [await makeRound(base, slot, start.which)];
+                const rounds = await roundsFor(base, slot, start.which);
                 const round = rounds[0];
                 ruleSpots.current = [];
                 setRun({ ...base, kind: start.kind, tags: rounds, t: 0, pos: CARD, done: start.skip });
@@ -655,7 +681,7 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
                 busy.current = false;
             }
         },
-        [tagMap, folderPrefixes, activeFilter, passOrder, passDirection, makeRound, offerPartner, setRun],
+        [tagMap, folderPrefixes, activeFilter, passOrder, passDirection, roundsFor, offerPartner, setRun],
     );
     const startRun = useCallback(
         async (start: PassStart) => {
@@ -715,7 +741,8 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
                 if (now) setRun({ ...now, next: null });
                 return;
             }
-            const round = await makeRound(r, { tagId: tag.id, upperId: null }, "needs-firm");
+            const which: PassWhich = r.kind === "doubts" || r.kind === "suggested" ? r.kind : "needs-firm";
+            const rounds = await roundsFor(r, { tagId: tag.id, upperId: null }, which);
             const now = runRef.current;
             if (!now || isUnfinished(now) || now.exited) return;
             const last = now.tags[now.tags.length - 1];
@@ -734,15 +761,15 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
             }
             const cur = runRef.current;
             if (!cur || isUnfinished(cur) || cur.exited) return;
-            const tags = [...cur.tags, round];
-            setRun({ ...cur, tags, t: tags.length - 1, pos: CARD, done, next: undefined });
-            offerPartner(round.id);
+            const tags = [...cur.tags, ...rounds];
+            setRun({ ...cur, tags, t: cur.tags.length, pos: CARD, done, next: undefined });
+            offerPartner(rounds[0].id);
         } catch (err) {
             console.error("Couldn't go on to the next tag:", err);
         } finally {
             busy.current = false;
         }
-    }, [findNext, makeRound, offerPartner, setRun]);
+    }, [findNext, roundsFor, offerPartner, setRun]);
 
     const back = useCallback(
         (steps = 1) => {
