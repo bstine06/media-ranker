@@ -171,6 +171,15 @@ export default function PassRun({
     const upperId = run ? (run.tags[run.t]?.upperId ?? null) : null;
     const upperTag = upperId != null ? (tagMap.get(upperId) ?? null) : null;
     const paired = upperTag != null;
+    // A Doubts round: each answer given or kept here is looked at (the
+    // Model won't doubt it again).
+    const doubtRound = run?.tags[run.t]?.which === "doubts";
+    const doubtRef = useRef({ doubtRound, tagId });
+    doubtRef.current = { doubtRound, tagId };
+    const markChecked = useCallback((fileId: number) => {
+        const { doubtRound, tagId } = doubtRef.current;
+        if (doubtRound && tagId != null) window.api.markDoubtChecked(fileId, tagId).catch(() => {});
+    }, []);
     useEffect(() => {
         if (!active) return;
         setPassMode({ tagId });
@@ -197,18 +206,20 @@ export default function PassRun({
             file: currentFile,
             ownPointer: true,
             // Space: the lower tag (a pair's bottom edge).
-            onFlash: (kind) =>
+            onFlash: (kind) => {
+                if (kind !== "denied") markChecked(currentFile.id);
                 setTileFlash((f) => ({
                     key,
                     kind,
                     n: (f?.n ?? 0) + 1,
                     edges: pairedRef.current ? "bottom" : "both",
-                })),
+                }));
+            },
             anchorY: () => pointerRef.current?.getBoundingClientRect().top ?? null,
         };
         setTarget(t);
         return () => clearTarget(t);
-    }, [active, currentFile, currentKey, setTarget, clearTarget]);
+    }, [active, currentFile, currentKey, setTarget, clearTarget, markChecked]);
 
     const { tags: fileTags } = useFileTags(currentFile?.id ?? null);
     const onFile = tag ? (fileTags as (DbTag & { inherited?: boolean })[]).find((x) => x.id === tag.id) : undefined;
@@ -618,31 +629,35 @@ export default function PassRun({
     const noesRef = useRef(noes);
     noesRef.current = noes;
     const passNo = useCallback(
-        (file: DbFile): number[] => {
+        (file: DbFile, after?: () => void): number[] => {
             const { tagId, tagged, upperTag, upperTagged } = state.current;
             const asks: { id: number; has: boolean }[] = [];
             if (tagId != null) asks.push({ id: tagId, has: tagged });
             if (upperTag) asks.push({ id: upperTag.id, has: upperTagged });
             const id = file.id;
             const added: number[] = [];
+            const writes: Promise<unknown>[] = [];
             for (const a of asks) {
                 const k = noKey(a.id, id);
                 if (!a.has) {
                     if (!noesRef.current[k]?.pass) added.push(a.id);
                     setNoes((n) => ({ ...n, [k]: { hard: n[k]?.hard ?? false, pass: true } }));
                 }
-                window.api
-                    .setPassNo(id, a.id)
-                    .then(() => loadNoes(a.id, [id]))
-                    .catch(() => {});
+                writes.push(
+                    window.api
+                        .setPassNo(id, a.id)
+                        .then(() => loadNoes(a.id, [id]))
+                        .catch(() => {}),
+                );
             }
+            if (after) void Promise.all(writes).then(after);
             return added;
         },
         [loadNoes],
     );
     // ── Keys ──
-    const state = useRef({ current, tagId, tagged: !!onFile, upperTag, upperTagged: !!onFileUpper, currentKey });
-    state.current = { current, tagId, tagged: !!onFile, upperTag, upperTagged: !!onFileUpper, currentKey };
+    const state = useRef({ current, tagId, tag, tagged: !!onFile, upperTag, upperTagged: !!onFileUpper, currentKey });
+    state.current = { current, tagId, tag, tagged: !!onFile, upperTag, upperTagged: !!onFileUpper, currentKey };
     const isLastEnd = useRef(false);
     isLastEnd.current = !!run && !isUnfinished(run);
     const arrivedAt = useRef(0);
@@ -656,7 +671,8 @@ export default function PassRun({
         const onKey = (e: KeyboardEvent) => {
             if (e.metaKey || e.ctrlKey || e.altKey || isTyping() || pickingRef.current) return;
             if (document.querySelector("[data-modal]")) return;
-            const { current, tagId, tagged, upperTag, upperTagged, currentKey } = state.current;
+            const { current, tagId, tag, tagged, upperTag, upperTagged, currentKey } = state.current;
+            const { doubtRound } = doubtRef.current;
             const file = current?.kind === "file" ? current.file : null;
             // The tags this stretch asks about, and whether the file has each.
             const asks: { id: number; has: boolean }[] = [];
@@ -666,7 +682,24 @@ export default function PassRun({
                 case KEYS.next:
                     e.preventDefault();
                     if (e.repeat || !current) return;
-                    if (file) passNo(file);
+                    if (file && doubtRound && tagged && tagId != null) {
+                        // Doubts: E on a file with the tag takes it off (a
+                        // no, as taking a tag off always is).
+                        const t = tag;
+                        const id = file.id;
+                        if (t) {
+                            const k = noKey(tagId, id);
+                            setNoes((n) => ({ ...n, [k]: { hard: true, pass: n[k]?.pass ?? false } }));
+                            window.api
+                                .removeTag(id, t.name)
+                                .then((next) => {
+                                    publishFileTags(id, next);
+                                    markChecked(id);
+                                    return loadNoes(tagId, [id]);
+                                })
+                                .catch(() => {});
+                        }
+                    } else if (file) passNo(file, doubtRound ? () => markChecked(file.id) : undefined);
                     void forward();
                     break;
                 case KEYS.middle:
@@ -760,7 +793,7 @@ export default function PassRun({
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
-    }, [active, forward, back, replaceFile, onInspect, onCompare, pickingRef, loadNoes, toggleUpper, tag, openPeek, exitRun, togglePartner, passNo]);
+    }, [active, forward, back, replaceFile, onInspect, onCompare, pickingRef, loadNoes, toggleUpper, tag, openPeek, exitRun, togglePartner, passNo, markChecked]);
 
     // ── Small copies ahead ──
     // Large pictures show their smaller copy in the lane (made the first
@@ -1317,6 +1350,7 @@ function PassCard({
             )}
             <span className="text-base text-neutral-300 tabular-nums">
                 {left.toLocaleString()} file{left === 1 ? "" : "s"}
+                {tr.which === "doubts" && " · doubts, likeliest first"}
             </span>
             {partner && tr.partner && (
                 <button

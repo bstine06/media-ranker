@@ -84,6 +84,9 @@ interface Settings {
     /** A pass's auto-scroll (Tab) top speed, px per second. */
     passScrollSpeed: number;
     setPassScrollSpeed: (speed: number) => void;
+    /** Pass's Doubts: Strict, Normal or Loose. */
+    doubtLevel: "strict" | "normal" | "loose";
+    setDoubtLevel: (level: "strict" | "normal" | "loose") => void;
     /** Sweep's extra lanes run slightly faster / slower than the top one. */
     sweepVarispeed: boolean;
     toggleSweepVarispeed: () => void;
@@ -176,6 +179,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
             setSweepTagId: set("sweepTagId"),
             setSweepSpeed: set("sweepSpeed"),
             setPassScrollSpeed: set("passScrollSpeed"),
+            setDoubtLevel: set("doubtLevel"),
             toggleSweepVarispeed: toggle("sweepVarispeed"),
             toggleSweepScrubHold: toggle("sweepScrubHold"),
             toggleSweepAllLanes: toggle("sweepAllLanes"),

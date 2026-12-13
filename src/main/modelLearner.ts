@@ -18,6 +18,11 @@
 // strongly with few answers and less as answers come in. With no yes or no
 // no at all, the description alone orders the files.
 //
+// Checking itself also gives its doubts: each answer's guess comes from a
+// learning that never saw it, so a yes that looks less like the tag than
+// most of the noes (or a no that looks more like it than most of the
+// yeses) may be a slip. Only for tags it can see.
+//
 // In:  { type: "learn", indexPath, model, tags: [{ id, yes, no, moments,
 //        description?, textVec? }], textModel, tokenizer }
 // Out: { type: "text", text, vec } per description it had to read (for main
@@ -30,6 +35,7 @@ import { loadTokenizer } from "./siglipTokenizer";
 import { spawn } from "child_process";
 import { ffmpegBin } from "./imageConvert";
 import { filters, photoPixels, type Shown } from "./modelFrames";
+import { doubtsOf, type Doubt } from "./doubtMath";
 
 const DIM = 768;
 /** Frames of a no file used (spread over it): more add little. */
@@ -55,6 +61,9 @@ export interface TagSkill {
     updating?: boolean;
     /** Answers changed since this result (not enough to check again yet). */
     newSince?: number;
+    /** Answers it doubts, the likeliest slip first (tags it sees; [] for
+     *  others). Missing: checked before doubts were kept. */
+    doubts?: Doubt[];
 }
 
 /** A file's frames (in time order) and their times; a yes's moment. */
@@ -139,30 +148,53 @@ async function learnAll(msg: LearnMsg): Promise<void> {
     }
     for (const t of msg.tags) {
         port.postMessage({ type: "checking", id: t.id });
-        const yes = t.yes.filter((id) => ix.ok.has(id)).map((id) => ({ ...ix.bagOf(id), moment: t.moments?.[id] }));
-        const no = t.no.filter((id) => ix.ok.has(id)).map((id) => spread(ix.bagOf(id).frames, NO_FRAMES));
+        const yesIds = t.yes.filter((id) => ix.ok.has(id));
+        const noIds = t.no.filter((id) => ix.ok.has(id));
+        const yes = yesIds.map((id) => ({ ...ix.bagOf(id), moment: t.moments?.[id] }));
+        const no = noIds.map((id) => spread(ix.bagOf(id).frames, NO_FRAMES));
         const prior = t.textVec ? Float32Array.from(t.textVec) : t.description ? texts.get(t.description) : undefined;
-        port.postMessage({ type: "tag", result: judge(t.id, yes, no, prior) });
+        port.postMessage({ type: "tag", result: judge(t.id, yes, no, prior, yesIds, noIds) });
     }
     ix.db.close();
     port.postMessage({ type: "end" });
 }
 
-/** Learns the tag on most answers, guesses the rest, five times over. */
-function judge(id: number, yes: Bag[], no: Float32Array[][], prior?: Float32Array): TagSkill {
+/** Learns the tag on most answers, guesses the rest, five times over.
+ *  `yesIds` / `noIds`: the files of `yes` / `no`, in order (for doubts). */
+function judge(
+    id: number,
+    yes: Bag[],
+    no: Float32Array[][],
+    prior: Float32Array | undefined,
+    yesIds: number[],
+    noIds: number[],
+): TagSkill {
     const base = { id, yes: yes.length, no: no.length };
-    if (yes.length < MIN_EACH || no.length < MIN_EACH) return { ...base, verdict: "more", auc: null };
+    if (yes.length < MIN_EACH || no.length < MIN_EACH) return { ...base, verdict: "more", auc: null, doubts: [] };
     const folds = Math.min(FOLDS, yes.length, no.length);
     const yesScores: number[] = [];
     const noScores: number[] = [];
+    // Each answer's guess, by file (from the learning that didn't see it).
+    const yesGuess: [number, number][] = [];
+    const noGuess: [number, number][] = [];
     const yi = shuffled(yes.length);
     const ni = shuffled(no.length);
     for (let k = 0; k < folds; k++) {
         const trainYes = yi.filter((_, i) => i % folds !== k).map((i) => yes[i]);
         const trainNo = ni.filter((_, i) => i % folds !== k).map((i) => no[i]);
         const m = learn(trainYes, trainNo, prior);
-        yi.forEach((i, j) => j % folds === k && yesScores.push(best(m, yes[i].frames)));
-        ni.forEach((i, j) => j % folds === k && noScores.push(best(m, no[i])));
+        yi.forEach((i, j) => {
+            if (j % folds !== k) return;
+            const s = best(m, yes[i].frames);
+            yesScores.push(s);
+            yesGuess.push([yesIds[i], s]);
+        });
+        ni.forEach((i, j) => {
+            if (j % folds !== k) return;
+            const s = best(m, no[i]);
+            noScores.push(s);
+            noGuess.push([noIds[i], s]);
+        });
     }
     const auc = aucOf(yesScores, noScores);
     // How sure: the usual error of this measure for these counts.
@@ -171,7 +203,8 @@ function judge(id: number, yes: Bag[], no: Float32Array[][], prior?: Float32Arra
     const high = auc + 1.64 * se;
     const verdict =
         low >= SEES ? "sees" : high < SEES && yes.length >= MIN_CANT && no.length >= MIN_CANT ? "cant" : "more";
-    return { ...base, verdict, auc };
+    const doubts = verdict === "sees" ? doubtsOf(yesGuess, noGuess) : [];
+    return { ...base, verdict, auc, doubts };
 }
 
 interface Learned {

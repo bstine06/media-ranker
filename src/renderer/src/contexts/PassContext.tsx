@@ -19,9 +19,11 @@ import ConfirmDialog from "@renderer/components/ConfirmDialog";
 
 /** Which files a pass goes through: Unanswered (needs-firm: no firm answer
  *  for the tag: yes, hard no, pass no), Recheck (those plus files answered
- *  by hand; skips what a rule decides), or Full audit (all: every file).
+ *  by hand; skips what a rule decides), Full audit (all: every file), or
+ *  Doubts (answers the Model thinks may be slips, likeliest first; how
+ *  sure it must be is the doubtLevel setting, read when the list is made).
  *  (Model rounds are gone: a saved one resumes as Unanswered.) */
-export type PassWhich = "needs-firm" | "recheck" | "all";
+export type PassWhich = "needs-firm" | "recheck" | "all" | "doubts";
 
 /** A round's tag (the lower one, Space) and optionally a second (the upper
  *  one, V), answered together. */
@@ -309,7 +311,9 @@ export const roundTagIds = slotIds;
 export function PassProvider({ children }: { children: React.ReactNode }): JSX.Element {
     const { activeFilter, tagMap } = useTags();
     const { folderPrefixes, rootPath } = useFolders();
-    const { passOrder, passDirection } = useSettings();
+    const { passOrder, passDirection, doubtLevel } = useSettings();
+    const doubtLevelRef = useRef(doubtLevel);
+    doubtLevelRef.current = doubtLevel;
     const tagMapRef = useRef(tagMap);
     tagMapRef.current = tagMap;
 
@@ -397,8 +401,10 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
             r.scope.filter,
             { tagId: slot.tagId, upperId: slot.upperId },
             which,
+            doubtLevelRef.current,
         );
-        return orderFiles(found, r.order, r.direction);
+        // Doubts come likeliest first.
+        return which === "doubts" ? found : orderFiles(found, r.order, r.direction);
     }, []);
 
     const makeRound = useCallback(

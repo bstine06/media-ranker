@@ -10,6 +10,9 @@ import type { CollectionRank, SettleStats } from "@main/scores";
 import type { DuplicateState, ModelRanking, ModelStatus, SearchRanking, SkillsState } from "@main/model";
 import type { ColorRanking } from "@main/colors";
 
+/** Which files a pass goes through (main/pass.ts). */
+type PassWhichArg = "needs-firm" | "recheck" | "all" | "model" | "doubts";
+
 export interface FolderNode {
     name: string;
     relativePath: string;
@@ -364,23 +367,34 @@ const api = {
         folderPrefixes: string[] | null,
         filter: FilterNode | null,
         slot: { tagId: number; upperId: number | null },
-        which: "needs-firm" | "recheck" | "all" | "model",
-    ) => ipcRenderer.invoke("get-pass-files", folderPrefixes, filter, slot, which),
+        which: PassWhichArg,
+        /** Doubts: Strict, Normal or Loose. */
+        level?: "strict" | "normal" | "loose",
+    ) => ipcRenderer.invoke("get-pass-files", folderPrefixes, filter, slot, which, level),
     getPassCounts: (
         folderPrefixes: string[] | null,
         filter: FilterNode | null,
         slots: { tagId: number; upperId: number | null }[],
-        which: "needs-firm" | "recheck" | "all" | "model",
-    ) => ipcRenderer.invoke("get-pass-counts", folderPrefixes, filter, slots, which),
+        which: PassWhichArg,
+        level?: "strict" | "normal" | "loose",
+    ) => ipcRenderer.invoke("get-pass-counts", folderPrefixes, filter, slots, which, level),
+    /** Tags with doubts still standing, counted per level. */
+    getDoubtTags: (
+        folderPrefixes: string[] | null,
+        filter: FilterNode | null,
+    ): Promise<{ tagId: number; strict: number; normal: number; loose: number }[]> =>
+        ipcRenderer.invoke("pass:doubt-tags", folderPrefixes, filter),
+    markDoubtChecked: (fileId: number, tagId: number): Promise<void> =>
+        ipcRenderer.invoke("pass:doubt-checked", fileId, tagId),
     prunePassList: (
         slot: { tagId: number; upperId: number | null },
         fileIds: number[],
-        which: "needs-firm" | "recheck" | "all" | "model",
+        which: PassWhichArg,
     ): Promise<number[]> => ipcRenderer.invoke("prune-pass-list", slot, fileIds, which),
     passFolderRuled: (
         slot: { tagId: number; upperId: number | null },
         fileIds: number[],
-        which: "needs-firm" | "recheck" | "all" | "model",
+        which: PassWhichArg,
     ): Promise<number[]> => ipcRenderer.invoke("pass-folder-ruled", slot, fileIds, which),
     findPassPartner: (
         folderPrefixes: string[] | null,

@@ -673,3 +673,33 @@ COLOR SEARCH (FIND SIMILAR: LOOKS · PALETTE · LAYOUT)
     files the filter now leaves out), no stale tiles
 [ ] Browse with a file open (file view), off to Pass and back: the file
     view is as it was
+
+── Doubts (the Model flags answers that may be slips) ──
+[ ] Model installed: opening Pass starts checking tags in the background
+    (the first time, every tag once, to work out its doubts); the Model
+    view shows it checking
+[ ] Once done, the lobby shows a DOUBTS section: tags with a count each,
+    and Strict · Normal · Loose with a total beside each
+[ ] Switching Strict / Normal / Loose: the counts change, the choice is
+    remembered after a restart
+[ ] Strict finds fewer than Normal, Normal fewer than Loose
+[ ] Only tags the Model can see ("What it can see") get doubts
+[ ] No doubts anywhere (or no Model): the section isn't there
+[ ] Click a tag in Doubts: a round starts, its card says "doubts,
+    likeliest first"; files come worst first (not in the lobby's order)
+[ ] A tagged file in Doubts: the label shows the tag on it
+[ ] A no file in Doubts: the red ring shows
+[ ] Space on a tagged file: the "already" flash; E then moves on. Back in
+    the lobby, that file isn't doubted any more
+[ ] E on a tagged file: the tag comes off, the red ring shows (a no), the
+    lane moves on; ⌘Z puts the tag back
+[ ] Space on a no file: the tag goes on; that file isn't doubted again
+[ ] E on a no file: stays a no, moves on; not doubted again
+[ ] An answer looked at, then changed elsewhere (Browse, another pass):
+    it can be doubted again after the next check
+[ ] A file whose crop is baked after being looked at: can be doubted again
+[ ] Own pass: tag picked, menu → Doubts: the count reads "N doubts" and
+    the Strict · Normal · Loose switch sits beside it; Start goes through
+    that tag's doubts
+[ ] Files a folder or another tag decides never come up in Doubts
+[ ] The collection / tag filter selection limits which doubts show

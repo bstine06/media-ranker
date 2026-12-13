@@ -863,4 +863,18 @@ function runMigrations(db: Database.Database): void {
             updated_at TEXT    NOT NULL DEFAULT (datetime('now'))
         );
     `);
+
+    // Migration 21: answers looked at again in a Doubts round (db/doubts.ts):
+    // the answer then (1 yes, 0 no) and the file's content. While both
+    // still hold, the Model doesn't doubt that answer again. Not
+    // undo-tracked: undoing the answer changes it, which is enough.
+    db.exec(`
+        CREATE TABLE IF NOT EXISTS doubt_checks (
+            file_id      INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+            tag_id       INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+            answer       INTEGER NOT NULL,
+            content_hash TEXT    NOT NULL,
+            PRIMARY KEY (file_id, tag_id)
+        );
+    `);
 }

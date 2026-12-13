@@ -35,6 +35,7 @@ describe("saved settings", () => {
             sweepTagId: null,
             sweepSpeed: 90,
             passScrollSpeed: 600,
+            doubtLevel: "normal",
             sweepVarispeed: false,
             sweepScrubHold: false,
             sweepAllLanes: false,
@@ -92,6 +93,7 @@ describe("saved settings", () => {
         expect(s.sweepTagId).toBeNull();
         expect(s.sweepSpeed).toBe(90);
         expect(s.passScrollSpeed).toBe(600);
+        expect(s.doubtLevel).toBe("normal");
         expect(s.sidebarWidth).toBe(208);
         expect(s.tagPanelWidth).toBe(288);
     });

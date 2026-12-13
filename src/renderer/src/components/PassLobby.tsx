@@ -36,7 +36,21 @@ const WHICH: [PassWhich, string, string][] = [
         "Unanswered files, plus tags and noes set by hand. Skips files a folder or another tag decides.",
     ],
     ["all", "Full audit", "Every file, including those a folder or another tag decides."],
+    [
+        "doubts",
+        "Doubts",
+        "Answers the Model thinks may be slips, likeliest first. Only tags it can see; an answer looked at here isn't doubted again.",
+    ],
 ];
+
+type DoubtLevel = "strict" | "normal" | "loose";
+const LEVELS: [DoubtLevel, string][] = [
+    ["strict", "Strict"],
+    ["normal", "Normal"],
+    ["loose", "Loose"],
+];
+/** A tag's doubts still standing here, per level. */
+type DoubtRow = { tagId: number } & Record<DoubtLevel, number>;
 
 /** Tags shown on a card. */
 const PREVIEW = 3;
@@ -58,11 +72,30 @@ export default function PassLobby({
     const unfinished = run && isUnfinished(run) ? run : null;
     const { tagMap, activeFilter } = useTags();
     const { folderPrefixes } = useFolders();
-    const { passOrder, setPassOrder, passDirection, setPassDirection } = useSettings();
+    const { passOrder, setPassOrder, passDirection, setPassDirection, doubtLevel } = useSettings();
     const dataVersion = useDataVersion();
 
     const on = active && !!lobby;
     const scopeKey = JSON.stringify([folderPrefixes, filterKey(activeFilter)]);
+
+    // ── Doubts: tags with answers the Model thinks may be slips ──
+    // Asking also starts checking tags that need it; when that's done the
+    // list is read again.
+    const [checked, setChecked] = useState(0);
+    useEffect(() => window.api.onModelSkills((x) => x.done && setChecked((n) => n + 1)), []);
+    const [doubts, setDoubts] = useState<DoubtRow[]>([]);
+    useEffect(() => {
+        if (!on) return;
+        let gone = false;
+        window.api
+            .getDoubtTags(folderPrefixes, activeFilter)
+            .then((rows) => !gone && setDoubts(rows.filter((r) => tagMap.has(r.tagId))))
+            .catch(() => {});
+        return () => {
+            gone = true;
+        };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [on, scopeKey, dataVersion, checked, tagMap.size]);
 
     // ── What's answered, here and in the library ──
     const [coverage, setCoverage] = useState<{ here: TagCoverageRaw; library: TagCoverageRaw } | null>(null);
@@ -93,10 +126,12 @@ export default function PassLobby({
     const which: PassWhich = (lobby?.which as string) === "model" ? "needs-firm" : (lobby?.which ?? "needs-firm");
     const ownUpper = lobby?.upperId != null ? tagMap.get(lobby.upperId) : undefined;
     const [pairing, setPairing] = useState(false);
-    const [count, setCount] = useState<number | undefined>(undefined);
+    const [passCount, setCount] = useState<number | undefined>(undefined);
+    const ownDoubts = ownTag ? doubts.find((r) => r.tagId === ownTag.id) : undefined;
+    const count = which === "doubts" ? (ownDoubts?.[doubtLevel] ?? 0) : passCount;
     useEffect(() => {
         setCount(undefined);
-        if (!on || !ownTag) return;
+        if (!on || !ownTag || which === "doubts") return;
         let gone = false;
         window.api
             .getPassCounts(folderPrefixes, activeFilter, [{ tagId: ownTag.id, upperId: ownUpper?.id ?? null }], which)
@@ -217,6 +252,13 @@ export default function PassLobby({
 
                 <CullSection active={on} scopeKey={scopeKey} dataVersion={dataVersion} onStart={onStartCull} />
 
+                <DoubtsSection
+                    rows={doubts}
+                    onStart={(tagId) =>
+                        void startRun({ kind: null, tagId, upperId: null, which: "doubts", skip: [] })
+                    }
+                />
+
                 {/* Your own: one tag, maybe a second. */}
                 <div className="flex flex-col gap-2">
                     <span className={heading}>Your own</span>
@@ -273,6 +315,7 @@ export default function PassLobby({
                         {ownTag && (
                             <>
                                 <WhichMenu value={which} count={count} onChange={(w) => updateOwn({ which: w })} />
+                                {which === "doubts" && <DoubtLevelSwitch counts={ownDoubts} />}
                                 <button
                                     onClick={() => {
                                         setPairing(false);
@@ -294,6 +337,67 @@ export default function PassLobby({
                 </div>
             </div>
         </div>
+    );
+}
+
+/** Doubts: each tag with answers the Model thinks may be slips, at the
+ *  chosen level (Strict · Normal · Loose, with what each would bring); a
+ *  click goes through that tag's. Nothing shows while there are none. */
+function DoubtsSection({ rows, onStart }: { rows: DoubtRow[]; onStart: (tagId: number) => void }): JSX.Element | null {
+    const { tagMap } = useTags();
+    const { doubtLevel } = useSettings();
+    if (rows.length === 0) return null;
+    const total = (level: DoubtLevel) => rows.reduce((n, r) => n + r[level], 0);
+    const shown = rows.filter((r) => r[doubtLevel] > 0).sort((a, b) => b[doubtLevel] - a[doubtLevel]);
+    return (
+        <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <span className={heading}>Doubts</span>
+                <DoubtLevelSwitch counts={{ strict: total("strict"), normal: total("normal"), loose: total("loose") }} />
+            </div>
+            <p className="text-neutral-500">Answers the Model thinks may be slips, likeliest first.</p>
+            {shown.length === 0 ? (
+                <p className="text-neutral-500">None at this level.</p>
+            ) : (
+                <div className="flex flex-wrap gap-x-5 gap-y-2">
+                    {shown.map((r) => {
+                        const tag = tagMap.get(r.tagId);
+                        if (!tag) return null;
+                        return (
+                            <button
+                                key={r.tagId}
+                                onClick={() => onStart(r.tagId)}
+                                className="-mx-2 flex items-center gap-2 rounded-md px-2 py-1 hover:bg-neutral-800"
+                            >
+                                <TagRef name={tag.name} />
+                                <span className="tabular-nums text-neutral-400">{num(r[doubtLevel])}</span>
+                            </button>
+                        );
+                    })}
+                </div>
+            )}
+        </div>
+    );
+}
+
+/** How sure the Model must be to doubt an answer; each with its count. */
+function DoubtLevelSwitch({ counts }: { counts: Record<DoubtLevel, number> | undefined }): JSX.Element {
+    const { doubtLevel, setDoubtLevel } = useSettings();
+    return (
+        <span className="flex items-center gap-0.5 rounded bg-neutral-900 p-0.5">
+            {LEVELS.map(([level, name]) => (
+                <button
+                    key={level}
+                    onClick={() => setDoubtLevel(level)}
+                    className={`rounded px-2 py-0.5 ${
+                        level === doubtLevel ? "bg-neutral-700 text-white" : "text-neutral-400 hover:text-neutral-200"
+                    }`}
+                >
+                    {name}
+                    <span className="ml-1.5 tabular-nums text-neutral-400">{num(counts?.[level] ?? 0)}</span>
+                </button>
+            ))}
+        </span>
     );
 }
 
@@ -374,7 +478,9 @@ function WhichMenu({
             ? `${n} unanswered`
             : value === "recheck"
               ? `${n} to recheck`
-              : `${n} · full audit`;
+              : value === "doubts"
+                ? `${n} doubt${count === 1 ? "" : "s"}`
+                : `${n} · full audit`;
     const open = () => {
         const r = ref.current?.getBoundingClientRect();
         // Kept on screen (it's about this tall and wide).

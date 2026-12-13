@@ -68,6 +68,8 @@ export function readSettings(saved: Record<string, unknown>) {
         sweepTagId: typeof saved.sweepTagId === "number" ? (saved.sweepTagId as number) : (null as number | null),
         sweepSpeed: savedNum("sweepSpeed", 90, 20, 1000),
         passScrollSpeed: savedNum("passScrollSpeed", 600, 100, 6000),
+        // How sure the Model must be to doubt an answer (Pass's Doubts).
+        doubtLevel: savedOneOf<"strict" | "normal" | "loose">("doubtLevel", ["strict", "normal", "loose"], "normal"),
         sweepVarispeed: savedBool("sweepVarispeed", false),
         sweepScrubHold: savedBool("sweepScrubHold", false),
         sweepAllLanes: savedBool("sweepAllLanes", false),

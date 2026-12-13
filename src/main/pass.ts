@@ -6,12 +6,13 @@
 // own no, pass no): every file whose answer can be changed in a pass, so
 // it skips files a rule decides (the tag from the folder or another tag, a
 // folder no, a no carried through a link). "all" (full audit): every file
-// in scope.
+// in scope. "doubts": answers the Model doubts (db/doubts.ts, listed by
+// ipc/pass.ts); here it's as "recheck" (a pass can change only those).
 import { getDb, scopeSql } from "./db";
 import type { DbFile } from "./db";
 import type { FilterNode } from "./tagFilter";
 
-export type PassWhich = "needs-firm" | "recheck" | "all" | "model";
+export type PassWhich = "needs-firm" | "recheck" | "all" | "model" | "doubts";
 
 // Needs a firm answer for the tag; takes the tag id three times
 // (positional). A no from the folder, or implied by another of the file's
@@ -47,7 +48,7 @@ function needsSql(slot: PassSlot, which: PassWhich = "needs-firm"): { sql: strin
     if (which === "all") return null;
     // A saved model round (they're gone) goes through the unanswered files.
     if (which === "model") which = "needs-firm";
-    const [cond, uses] = which === "recheck" ? [NOT_RULED, 2] : [NEEDS_FIRM, 3];
+    const [cond, uses] = which === "recheck" || which === "doubts" ? [NOT_RULED, 2] : [NEEDS_FIRM, 3];
     const ids = (id: number) => Array<number>(uses).fill(id);
     if (slot.upperId == null || slot.upperId === slot.tagId) {
         return { sql: cond, params: ids(slot.tagId) };

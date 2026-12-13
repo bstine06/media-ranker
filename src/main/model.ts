@@ -36,6 +36,7 @@ import {
     tagDescription,
 } from "./db";
 import type { TagSkill } from "./modelLearner";
+import type { Doubt } from "./doubtMath";
 import { modelDbPath } from "./libraryDir";
 export type { TagSkill } from "./modelLearner";
 
@@ -659,33 +660,69 @@ let learning: Map<number, string> | null = null;
 
 const sendSkills = () => BrowserWindow.getAllWindows()[0]?.webContents.send("model:skills", skills);
 
+/** The saved results of this library, read once per library. */
+function loadSkills(): void {
+    if (!root || !index || skillRoot === root) return;
+    learner?.kill();
+    skillCache = new Map();
+    skillRoot = root;
+    try {
+        for (const r of index.prepare(`SELECT * FROM skills WHERE model = ?`).all(MODEL_ID) as {
+            tag_id: number;
+            key: string;
+            description: string | null;
+            yes: number;
+            no: number;
+            result: string;
+        }[]) {
+            skillCache.set(r.tag_id, {
+                key: r.key,
+                description: r.description,
+                yes: r.yes,
+                no: r.no,
+                result: JSON.parse(r.result),
+            });
+        }
+    } catch (err) {
+        console.error("Model: saved results:", err);
+    }
+}
+
+/** A tag's answers the Model doubts (from its last check; [] if it can't
+ *  see the tag or hasn't checked it). Pass's Doubts round (db/doubts.ts)
+ *  keeps the ones still standing. */
+export function tagDoubts(tagId: number): Doubt[] {
+    if (!installed) return [];
+    loadSkills();
+    const r = skillCache.get(tagId)?.result;
+    return r?.verdict === "sees" ? (r.doubts ?? []) : [];
+}
+
+/** Starts checking any tag that needs it, in the background (doubts come
+ *  from the checks; "model:skills" says when each is done). A check under
+ *  way carries on: asked often (each answer in a pass), it would otherwise
+ *  start over each time. */
+export function checkTags(): void {
+    if (learner) return;
+    learnTags(false);
+}
+
+/** Tags with doubts (Pass's lobby lists them). */
+export function tagsWithDoubts(): number[] {
+    if (!installed) return [];
+    loadSkills();
+    return [...skillCache].filter(([, c]) => c.result.verdict === "sees" && c.result.doubts?.length).map(([id]) => id);
+}
+
+/** The results the renderer gets: doubts stay here (tagDoubts). */
+const shown = (r: TagSkill): TagSkill => {
+    const { doubts: _, ...rest } = r;
+    return rest;
+};
+
 function learnTags(force = false): SkillsState {
     if (!installed || !root || !index) return { list: [], done: true, checking: null };
-    if (skillRoot !== root) {
-        learner?.kill();
-        skillCache = new Map();
-        skillRoot = root;
-        try {
-            for (const r of index.prepare(`SELECT * FROM skills WHERE model = ?`).all(MODEL_ID) as {
-                tag_id: number;
-                key: string;
-                description: string | null;
-                yes: number;
-                no: number;
-                result: string;
-            }[]) {
-                skillCache.set(r.tag_id, {
-                    key: r.key,
-                    description: r.description,
-                    yes: r.yes,
-                    no: r.no,
-                    result: JSON.parse(r.result),
-                });
-            }
-        } catch (err) {
-            console.error("Model: saved results:", err);
-        }
-    }
+    loadSkills();
     const read = new Set(
         (index.prepare(`SELECT file_id FROM items WHERE model = ? AND error IS NULL AND frames > 0`).all(MODEL_ID) as {
             file_id: number;
@@ -727,6 +764,8 @@ function learnTags(force = false): SkillsState {
     const needsCheck = (t: (typeof tags)[number]) => {
         const c = skillCache.get(t.id);
         if (!c) return true;
+        // Checked before doubts were kept: once more, for them.
+        if (c.result.doubts === undefined) return true;
         if (c.key === t.key) return false;
         if (force || c.description !== t.descKey) return true;
         const n = changed(t, c);
@@ -742,9 +781,9 @@ function learnTags(force = false): SkillsState {
         tags.flatMap((t) => {
             const c = skillCache.get(t.id);
             if (!c) return [];
-            if (c.key === t.key) return [c.result];
-            if (staleIds.has(t.id) && learning?.has(t.id)) return [{ ...c.result, updating: true }];
-            return [{ ...c.result, newSince: changed(t, c) || undefined }];
+            if (c.key === t.key) return [shown(c.result)];
+            if (staleIds.has(t.id) && learning?.has(t.id)) return [{ ...shown(c.result), updating: true }];
+            return [{ ...shown(c.result), newSince: changed(t, c) || undefined }];
         });
     // Already checking exactly these: carry on.
     if (

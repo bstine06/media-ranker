@@ -22,28 +22,62 @@ import {
     unansweredInFolder,
 } from "../pass";
 import { fileLabel, tagLabel } from "./context";
+import { doubtCounts, doubtFiles, markDoubtChecked } from "../db";
+import { DOUBT_BAR, type DoubtLevel } from "../doubtMath";
+import { checkTags, tagDoubts, tagsWithDoubts } from "../model";
 
 // Pass: the files a pass goes through, its noes, the saved run.
 
 export function registerPassHandlers(): void {
     // -- Sweep pass mode
-    const passWhich = (w: unknown): PassWhich => (w === "all" || w === "recheck" ? w : "needs-firm");
+    const passWhich = (w: unknown): PassWhich =>
+        w === "all" || w === "recheck" || w === "doubts" ? w : "needs-firm";
+    const doubtBar = (level: unknown): number => DOUBT_BAR[(level as DoubtLevel) in DOUBT_BAR ? (level as DoubtLevel) : "normal"];
     const passSlot = (s: PassSlot): PassSlot => ({
         tagId: Number(s?.tagId),
         upperId: s?.upperId == null ? null : Number(s.upperId),
     });
+    // Doubts (the lower tag's; `level`: Strict, Normal or Loose) come in
+    // the Model's order, likeliest slip first.
     ipcMain.handle(
         "get-pass-files",
-        (_event, folderPrefixes: string[] | null, filter: unknown, slot: PassSlot, which: unknown) =>
-            getPassFiles(folderPrefixes, validateFilter(filter), passSlot(slot), passWhich(which)),
+        (_event, folderPrefixes: string[] | null, filter: unknown, slot: PassSlot, which: unknown, level?: unknown) => {
+            const s = passSlot(slot);
+            const w = passWhich(which);
+            if (w === "doubts") {
+                return doubtFiles(folderPrefixes, validateFilter(filter), s.tagId, tagDoubts(s.tagId), doubtBar(level));
+            }
+            return getPassFiles(folderPrefixes, validateFilter(filter), s, w);
+        },
     );
     ipcMain.handle("get-cull-files", (_event, folderPrefixes: string[] | null, filter: unknown) =>
         getCullFiles(folderPrefixes, validateFilter(filter)),
     );
     ipcMain.handle(
         "get-pass-counts",
-        (_event, folderPrefixes: string[] | null, filter: unknown, slots: PassSlot[], which: unknown) =>
-            getPassCounts(folderPrefixes, validateFilter(filter), slots.map(passSlot), passWhich(which)),
+        (_event, folderPrefixes: string[] | null, filter: unknown, slots: PassSlot[], which: unknown, level?: unknown) => {
+            const w = passWhich(which);
+            if (w === "doubts") {
+                return slots.map(passSlot).map(
+                    (s) => doubtFiles(folderPrefixes, validateFilter(filter), s.tagId, tagDoubts(s.tagId), doubtBar(level)).length,
+                );
+            }
+            return getPassCounts(folderPrefixes, validateFilter(filter), slots.map(passSlot), w);
+        },
+    );
+    // The lobby's Doubts: each tag with doubts still standing in the scope,
+    // counted per level. Starts checking tags that need it (in the
+    // background; "model:skills" says when there's more).
+    ipcMain.handle("pass:doubt-tags", (_event, folderPrefixes: string[] | null, filter: unknown) => {
+        checkTags();
+        const f = validateFilter(filter);
+        return tagsWithDoubts()
+            .map((tagId) => ({ tagId, ...doubtCounts(folderPrefixes, f, tagId, tagDoubts(tagId)) }))
+            .filter((x) => x.loose > 0);
+    });
+    // An answer given or kept in a Doubts round: not doubted again.
+    ipcMain.handle("pass:doubt-checked", (_event, fileId: number, tagId: number) =>
+        markDoubtChecked(Number(fileId), Number(tagId)),
     );
     ipcMain.handle("prune-pass-list", (_event, slot: PassSlot, fileIds: number[], which: unknown) =>
         prunePassList(passSlot(slot), fileIds, passWhich(which)),

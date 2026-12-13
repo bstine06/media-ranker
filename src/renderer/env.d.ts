@@ -135,26 +135,37 @@ declare global {
                 folderPrefixes: string[] | null,
                 filter: FilterNode | null,
                 slot: { tagId: number; upperId: number | null },
-                which: "needs-firm" | "recheck" | "all" | "model",
+                which: "needs-firm" | "recheck" | "all" | "model" | "doubts",
+                /** Doubts: how sure the Model must be. */
+                level?: "strict" | "normal" | "loose",
             ) => Promise<DbFile[]>;
             /** Sweep pass: how many files each slot's pass would have (in order). */
             getPassCounts: (
                 folderPrefixes: string[] | null,
                 filter: FilterNode | null,
                 slots: { tagId: number; upperId: number | null }[],
-                which: "needs-firm" | "recheck" | "all" | "model",
+                which: "needs-firm" | "recheck" | "all" | "model" | "doubts",
+                level?: "strict" | "normal" | "loose",
             ) => Promise<number[]>;
+            /** Pass's Doubts: tags with doubts still standing in the
+             *  scope, counted per level (starts checking tags that need it). */
+            getDoubtTags: (
+                folderPrefixes: string[] | null,
+                filter: FilterNode | null,
+            ) => Promise<{ tagId: number; strict: number; normal: number; loose: number }[]>;
+            /** A Doubts round's answer, given or kept: not doubted again. */
+            markDoubtChecked: (fileId: number, tagId: number) => Promise<void>;
             /** Sweep pass: these files (order kept) that the pass still keeps. */
             prunePassList: (
                 slot: { tagId: number; upperId: number | null },
                 fileIds: number[],
-                which: "needs-firm" | "recheck" | "all" | "model",
+                which: "needs-firm" | "recheck" | "all" | "model" | "doubts",
             ) => Promise<number[]>;
             /** Pass: of these files, the ones a folder no takes out of it. */
             passFolderRuled: (
                 slot: { tagId: number; upperId: number | null },
                 fileIds: number[],
-                which: "needs-firm" | "recheck" | "all" | "model",
+                which: "needs-firm" | "recheck" | "all" | "model" | "doubts",
             ) => Promise<number[]>;
             /** Pass setup: the first candidate worth pairing with the tag. */
             findPassPartner: (

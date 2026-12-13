@@ -18,3 +18,4 @@ export * from "./coverage";
 export * from "./modelData";
 export * from "./files";
 export * from "./exports";
+export * from "./doubts";
