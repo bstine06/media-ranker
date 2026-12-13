@@ -138,6 +138,8 @@ declare global {
                 which: "needs-firm" | "recheck" | "all" | "model" | "doubts",
                 /** Doubts: how sure the Model must be. */
                 level?: "strict" | "normal" | "loose",
+                /** Doubts: only the yeses, or only the noes. */
+                side?: "yes" | "no",
             ) => Promise<DbFile[]>;
             /** Sweep pass: how many files each slot's pass would have (in order). */
             getPassCounts: (

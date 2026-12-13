@@ -37,15 +37,25 @@ export function registerPassHandlers(): void {
         tagId: Number(s?.tagId),
         upperId: s?.upperId == null ? null : Number(s.upperId),
     });
-    // Doubts (the lower tag's; `level`: Strict, Normal or Loose) come in
-    // the Model's order, likeliest slip first.
+    // Doubts (the lower tag's; `level`: Strict, Normal or Loose; `side`:
+    // only the yeses or the noes) come in the Model's order, likeliest
+    // slip first.
     ipcMain.handle(
         "get-pass-files",
-        (_event, folderPrefixes: string[] | null, filter: unknown, slot: PassSlot, which: unknown, level?: unknown) => {
+        (
+            _event,
+            folderPrefixes: string[] | null,
+            filter: unknown,
+            slot: PassSlot,
+            which: unknown,
+            level?: unknown,
+            side?: unknown,
+        ) => {
             const s = passSlot(slot);
             const w = passWhich(which);
             if (w === "doubts") {
-                return doubtFiles(folderPrefixes, validateFilter(filter), s.tagId, tagDoubts(s.tagId), doubtBar(level));
+                const half = side === "yes" || side === "no" ? side : undefined;
+                return doubtFiles(folderPrefixes, validateFilter(filter), s.tagId, tagDoubts(s.tagId), doubtBar(level), half);
             }
             return getPassFiles(folderPrefixes, validateFilter(filter), s, w);
         },

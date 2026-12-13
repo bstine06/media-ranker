@@ -69,6 +69,19 @@ describe("a Doubts round's files", () => {
         expect(doubtCounts(null, null, cat, doubts)).toEqual({ strict: 1, normal: 2, loose: 3 });
     });
 
+    it("one half: only the yeses, or only the noes", () => {
+        const a = addFile("a.jpg");
+        const b = addFile("b.jpg");
+        const c = addFile("c.jpg");
+        addTagToFile(a.id, cat);
+        setPassNo(b.id, cat);
+        addTagToFile(c.id, cat);
+        const doubts = [doubt(b.id, "no", 0.95), doubt(a.id, "yes", 0.8), doubt(c.id, "yes", 0.6)];
+        const half = (side: "yes" | "no") => doubtFiles(null, null, cat, doubts, DOUBT_BAR.loose, side).map((f) => f.id);
+        expect(half("yes")).toEqual([a.id, c.id]);
+        expect(half("no")).toEqual([b.id]);
+    });
+
     it("an answer changed since isn't doubted (a yes taken off, a no turned yes)", () => {
         const a = addFile("a.jpg");
         const b = addFile("b.jpg");

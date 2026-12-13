@@ -32,15 +32,17 @@ const UNCHECKED = `
                   AND k.content_hash = f.content_hash)`;
 
 /** Of these doubts, the files still standing in the scope, as the doubts
- *  are ordered (likeliest slip first), from `bar` up. */
+ *  are ordered (likeliest slip first), from `bar` up; with `side`, only
+ *  its answers (the yeses, or the noes). */
 export function doubtFiles(
     folderPrefixes: string[] | null,
     filter: FilterNode | null,
     tagId: number,
     doubts: Doubt[],
     bar: number,
+    side?: "yes" | "no",
 ): DbFile[] {
-    const kept = doubts.filter((x) => x.d >= bar);
+    const kept = doubts.filter((x) => x.d >= bar && (!side || x.side === side));
     const standing = standingIds(folderPrefixes, filter, tagId, kept);
     const files = new Map<number, DbFile>();
     if (standing.size > 0) {

@@ -173,9 +173,12 @@ export default function PassRun({
     const paired = upperTag != null;
     // A Doubts round: each answer given or kept here is looked at (the
     // Model won't doubt it again).
+    // Its half: the yeses (Space keeps the tag, E takes it off, each moving
+    // on) or the noes (keys as ever). Unset: both, mixed (saved before).
     const doubtRound = run?.tags[run.t]?.which === "doubts";
-    const doubtRef = useRef({ doubtRound, tagId });
-    doubtRef.current = { doubtRound, tagId };
+    const doubtSide = doubtRound ? (run?.tags[run.t]?.side ?? null) : null;
+    const doubtRef = useRef({ doubtRound, doubtSide, tagId });
+    doubtRef.current = { doubtRound, doubtSide, tagId };
     const markChecked = useCallback((fileId: number) => {
         const { doubtRound, tagId } = doubtRef.current;
         if (doubtRound && tagId != null) window.api.markDoubtChecked(fileId, tagId).catch(() => {});
@@ -215,11 +218,20 @@ export default function PassRun({
                     edges: pairedRef.current ? "bottom" : "both",
                 }));
             },
+            // Doubts' yeses: Space keeps the tag (looked at) and moves on.
+            onSpace: () => {
+                const { doubtRound, doubtSide } = doubtRef.current;
+                if (!doubtRound || doubtSide === "no" || !state.current.tagged) return false;
+                markChecked(currentFile.id);
+                setTileFlash((f) => ({ key, kind: "on", n: (f?.n ?? 0) + 1, edges: "both" }));
+                void forward();
+                return true;
+            },
             anchorY: () => pointerRef.current?.getBoundingClientRect().top ?? null,
         };
         setTarget(t);
         return () => clearTarget(t);
-    }, [active, currentFile, currentKey, setTarget, clearTarget, markChecked]);
+    }, [active, currentFile, currentKey, setTarget, clearTarget, markChecked, forward]);
 
     const { tags: fileTags } = useFileTags(currentFile?.id ?? null);
     const onFile = tag ? (fileTags as (DbTag & { inherited?: boolean })[]).find((x) => x.id === tag.id) : undefined;
@@ -672,7 +684,7 @@ export default function PassRun({
             if (e.metaKey || e.ctrlKey || e.altKey || isTyping() || pickingRef.current) return;
             if (document.querySelector("[data-modal]")) return;
             const { current, tagId, tag, tagged, upperTag, upperTagged, currentKey } = state.current;
-            const { doubtRound } = doubtRef.current;
+            const { doubtRound, doubtSide } = doubtRef.current;
             const file = current?.kind === "file" ? current.file : null;
             // The tags this stretch asks about, and whether the file has each.
             const asks: { id: number; has: boolean }[] = [];
@@ -682,9 +694,10 @@ export default function PassRun({
                 case KEYS.next:
                     e.preventDefault();
                     if (e.repeat || !current) return;
-                    if (file && doubtRound && tagged && tagId != null) {
-                        // Doubts: E on a file with the tag takes it off (a
-                        // no, as taking a tag off always is).
+                    if (file && doubtRound && doubtSide !== "no" && tagged && tagId != null) {
+                        // Doubts' yeses: E on a file with the tag takes it
+                        // off (a no, as taking a tag off always is). In the
+                        // noes, E after Space moves on, as ever.
                         const t = tag;
                         const id = file.id;
                         if (t) {
@@ -1190,6 +1203,10 @@ export default function PassRun({
                         <span className="ml-auto truncate">
                             {scrolling
                                 ? `Auto-scroll · ${passScrollSpeed} px/s · 5 slower · 6 faster · any key stops`
+                                : doubtSide === "yes"
+                                ? "Q back · Space keep the tag · E take it off · W skip · hold 4 fast · Tab auto-scroll" + liveHint
+                                : doubtSide === "no"
+                                ? "Q back · Space tag it · E next (keeps the no) · W skip · hold 4 fast · Tab auto-scroll" + liveHint
                                 : paired
                                 ? "Q back · Space / V yes · W skip · E no (each missing) · collection: N no, Y yes (lower tag) · ⇧N no, ⇧Y yes (upper tag) · hold 4 fast · Tab auto-scroll" + liveHint
                                 : "Q back · Space yes · W skip · E no · N no / Y yes for collection · hold 4 fast · Tab auto-scroll" + liveHint}
@@ -1348,6 +1365,11 @@ function PassCard({
                     {big(tag)}
                 </span>
             )}
+            {tr.side && (
+                <span className="text-xl font-medium text-neutral-100">
+                    {tr.side === "yes" ? "Tagged, but looks like a no" : "Marked no, but looks like a yes"}
+                </span>
+            )}
             <span className="text-base text-neutral-300 tabular-nums">
                 {left.toLocaleString()} file{left === 1 ? "" : "s"}
                 {tr.which === "doubts" && " · doubts, likeliest first"}
@@ -1383,11 +1405,25 @@ function PassCard({
                     )}
                 </button>
             )}
-            <span className="text-xs text-neutral-500">
-                {upper
-                    ? "Space / V = has it · E = a no for each it doesn't have · W = skip"
-                    : "Space = has it · E = doesn't · W = skip"}
-            </span>
+            {tr.side === "yes" ? (
+                <span className="flex flex-col items-center gap-1 text-sm text-neutral-300">
+                    <span>{key("Space")} keeps the tag and moves on</span>
+                    <span>{key("E")} takes it off and moves on</span>
+                    <span className="text-xs text-neutral-500">W skips (asked again next time)</span>
+                </span>
+            ) : tr.side === "no" ? (
+                <span className="flex flex-col items-center gap-1 text-sm text-neutral-300">
+                    <span>{key("Space")} tags it, then {key("E")} moves on</span>
+                    <span>{key("E")} alone keeps the no and moves on</span>
+                    <span className="text-xs text-neutral-500">W skips (asked again next time)</span>
+                </span>
+            ) : (
+                <span className="text-xs text-neutral-500">
+                    {upper
+                        ? "Space / V = has it · E = a no for each it doesn't have · W = skip"
+                        : "Space = has it · E = doesn't · W = skip"}
+                </span>
+            )}
         </div>
     );
 }

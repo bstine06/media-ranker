@@ -703,3 +703,19 @@ COLOR SEARCH (FIND SIMILAR: LOOKS · PALETTE · LAYOUT)
     that tag's doubts
 [ ] Files a folder or another tag decides never come up in Doubts
 [ ] The collection / tag filter selection limits which doubts show
+
+Doubts split in two (yeses, then noes)
+[ ] A Doubts run starts on a card "Tagged, but looks like a no" with its
+    keys: Space keeps the tag and moves on, E takes it off and moves on
+[ ] Space on a tagged file there: green flash, no amber, moves on, the tag
+    stays; that file isn't doubted again
+[ ] E on a tagged file there: tag off (a no), moves on; ⌘Z puts it back
+[ ] Q back to a file taken off there, Space: the tag goes back on
+[ ] After its end card: a second card "Marked no, but looks like a yes":
+    Space tags it, then E moves on; E alone keeps the no
+[ ] In the noes half, Space then E: the tag stays on (E doesn't take it
+    off), moves on
+[ ] W in either half: moves on, the file comes up again next Doubts run
+[ ] The bottom hint line matches each half's keys
+[ ] A tag with only yes doubts (or only no): just that half's card
+[ ] A Doubts run saved before this update resumes as one mixed round

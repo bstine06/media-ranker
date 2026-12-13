@@ -370,7 +370,9 @@ const api = {
         which: PassWhichArg,
         /** Doubts: Strict, Normal or Loose. */
         level?: "strict" | "normal" | "loose",
-    ) => ipcRenderer.invoke("get-pass-files", folderPrefixes, filter, slot, which, level),
+        /** Doubts: only the yeses, or only the noes. */
+        side?: "yes" | "no",
+    ) => ipcRenderer.invoke("get-pass-files", folderPrefixes, filter, slot, which, level, side),
     getPassCounts: (
         folderPrefixes: string[] | null,
         filter: FilterNode | null,

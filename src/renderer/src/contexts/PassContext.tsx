@@ -66,6 +66,10 @@ export interface Round {
      *  firm answer for either; 3 is a no for each one missing. */
     upperId: number | null;
     which: PassWhich;
+    /** Doubts: which answers this round goes through, the yeses (tagged,
+     *  looks like a no) or the noes (a no, looks like a yes). A Doubts run
+     *  is the two, yeses first. Unset: both, mixed (saved before). */
+    side?: "yes" | "no";
     files: DbFile[];
     /** Stepped off its start card (its tags are settled). */
     started: boolean;
@@ -395,30 +399,41 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
     };
 
     /** A round's list, for its tag(s), as things are now. */
-    const listFor = useCallback(async (r: Pick<PassRun, "scope" | "order" | "direction">, slot: PassSlot, which: PassWhich) => {
-        const found = await window.api.getPassFiles(
-            r.scope.folderPrefixes,
-            r.scope.filter,
-            { tagId: slot.tagId, upperId: slot.upperId },
-            which,
-            doubtLevelRef.current,
-        );
-        // Doubts come likeliest first.
-        return which === "doubts" ? found : orderFiles(found, r.order, r.direction);
-    }, []);
+    const listFor = useCallback(
+        async (
+            r: Pick<PassRun, "scope" | "order" | "direction">,
+            slot: PassSlot,
+            which: PassWhich,
+            side?: "yes" | "no",
+        ) => {
+            const found = await window.api.getPassFiles(
+                r.scope.folderPrefixes,
+                r.scope.filter,
+                { tagId: slot.tagId, upperId: slot.upperId },
+                which,
+                doubtLevelRef.current,
+                side,
+            );
+            // Doubts come likeliest first.
+            return which === "doubts" ? found : orderFiles(found, r.order, r.direction);
+        },
+        [],
+    );
 
     const makeRound = useCallback(
         async (
             r: Pick<PassRun, "scope" | "order" | "direction">,
             slot: PassSlot,
             which: PassWhich,
+            side?: "yes" | "no",
         ): Promise<Round> => {
-            const files = await listFor(r, slot, which);
+            const files = await listFor(r, slot, which, side);
             return {
                 id: nextId.current++,
                 tagId: slot.tagId,
                 upperId: slot.upperId,
                 which,
+                ...(side ? { side } : {}),
                 files,
                 started: false,
                 // (Without it the end card just won't show before → after.)
@@ -614,9 +629,22 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
                     order: passOrder,
                     direction: passDirection,
                 };
-                const round = await makeRound(base, { tagId: start.tagId, upperId }, start.which);
+                const slot = { tagId: start.tagId, upperId };
+                // Doubts: the yeses, then the noes (a half with none is
+                // left out; both empty, the yeses' cards say so).
+                const rounds =
+                    start.which === "doubts"
+                        ? await Promise.all([
+                              makeRound(base, slot, "doubts", "yes"),
+                              makeRound(base, slot, "doubts", "no"),
+                          ]).then((both) => {
+                              const some = both.filter((x) => x.files.length > 0);
+                              return some.length > 0 ? some : [both[0]];
+                          })
+                        : [await makeRound(base, slot, start.which)];
+                const round = rounds[0];
                 ruleSpots.current = [];
-                setRun({ ...base, kind: start.kind, tags: [round], t: 0, pos: CARD, done: start.skip });
+                setRun({ ...base, kind: start.kind, tags: rounds, t: 0, pos: CARD, done: start.skip });
                 if (!start.kind) own.current = NO_OWN;
                 setLobby(null);
                 setRunActive(true);
@@ -740,7 +768,7 @@ export function PassProvider({ children }: { children: React.ReactNode }): JSX.E
         try {
             const upperId = x.upperId == null ? x.partner.tagId : null;
             const slot = { tagId: x.tagId, upperId };
-            const files = await listFor(r, slot, x.which);
+            const files = await listFor(r, slot, x.which, x.side);
             const before = await snapCoverage(r.scope, slotIds(slot)).catch(() => x.before);
             const now = runRef.current;
             if (!now) return;
