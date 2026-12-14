@@ -43,9 +43,6 @@ export interface PointerTarget {
     ownPointer?: boolean;
     /** Feedback after a toggle (Sweep flashes the tile). */
     onFlash?: (kind: FlashKind) => void;
-    /** Space, before the toggle: true when it took the press itself
-     *  (Pass's Doubts: Space keeps a tag rather than taking it off). */
-    onSpace?: () => boolean;
     /** The pointer's height on screen (px), for which way search results
      *  open. Default: the mouse. */
     anchorY?: () => number | null;
@@ -444,7 +441,7 @@ export function TagPointerProvider({ children }: { children: React.ReactNode }) 
     }, []);
     const toggleTarget = useCallback(async () => {
         const t = targetRef.current;
-        if (!t || t.onSpace?.()) return;
+        if (!t) return;
         const kind = await toggleTagOn(t.file);
         if (kind) t.onFlash?.(kind);
     }, [toggleTagOn]);
