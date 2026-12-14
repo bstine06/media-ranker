@@ -504,12 +504,6 @@ declare global {
                 fileId: number,
                 candidates: number[] | null,
             ) => Promise<{ order: number[]; moments: Record<number, number>; error?: string }>;
-            /** Find similar by colors (main/colors.ts): works without the Model. */
-            colorSimilar: (
-                fileId: number,
-                mode: "palette" | "layout",
-                candidates: number[] | null,
-            ) => Promise<{ order: number[]; moments: Record<number, number>; unread: number; error?: string }>;
             modelDuplicates: () => Promise<import("./src/shared/types/types").DuplicateState>;
             modelFindDuplicates: () => Promise<import("./src/shared/types/types").DuplicateState>;
             modelStopDuplicates: () => Promise<void>;

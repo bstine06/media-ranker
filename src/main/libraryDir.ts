@@ -9,7 +9,7 @@
 // them in (moveIntoAppFolder): everything else first, the databases last,
 // each a rename (never a copy). A move cut short finishes on the next open.
 
-import { existsSync, mkdirSync, readdirSync, renameSync } from "fs";
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "fs";
 import { join } from "path";
 
 export const APP_DIR = "_sift";
@@ -21,9 +21,6 @@ export const HOLDING_REL = `${APP_DIR}/undo`;
 export const appDir = (root: string): string => join(root, APP_DIR);
 export const dbPath = (root: string): string => join(root, APP_DIR, "library.db");
 export const modelDbPath = (root: string): string => join(root, APP_DIR, "model.db");
-/** Color search's palettes and layouts (colors.ts): remakeable, kept out
- *  of library.db so its backups don't carry them. */
-export const colorsDbPath = (root: string): string => join(root, APP_DIR, "colors.db");
 export const thumbDir = (root: string): string => join(root, APP_DIR, "thumbnails");
 export const backupsDir = (root: string): string => join(root, APP_DIR, "backups");
 /** Smaller copies of large pictures, for Sweep (smallCopy.ts). */
@@ -95,4 +92,16 @@ export function moveIntoAppFolder(root: string): string[] {
         }
     }
     return moved;
+}
+
+/** Files the app no longer uses, removed on open: colors.db (color search,
+ *  taken out: the Model's similarity matched palettes better). */
+export function dropRetired(root: string): void {
+    for (const name of ["colors.db", "colors.db-shm", "colors.db-wal"]) {
+        try {
+            rmSync(join(appDir(root), name), { force: true });
+        } catch (err) {
+            console.error(`Couldn't remove ${name}:`, err);
+        }
+    }
 }

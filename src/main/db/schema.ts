@@ -6,7 +6,7 @@ import { dropTagsCoveredByInheritance, rebuildTagImplied } from "./inheritance";
 import { OUTSIDE } from "./picks";
 import { normalizeFolderIds } from "./folders";
 import { mergeCaseDuplicateTags } from "./tags";
-import { backupsDir, dbPath as libraryDbPath, moveIntoAppFolder } from "../libraryDir";
+import { backupsDir, dbPath as libraryDbPath, dropRetired, moveIntoAppFolder } from "../libraryDir";
 
 // Opening a library: the tables, the views, the migrations (old
 // columns added, data versions with a backup first). The top layer:
@@ -21,6 +21,7 @@ export function initDb(rootPath: string): Database.Database {
     // An older library: its loose files into _sift first.
     const moved = moveIntoAppFolder(rootPath);
     if (moved.length > 0) console.log(`Moved ${moved.length} of the library's own files into _sift`);
+    dropRetired(rootPath);
 
     const db = new Database(dbPath);
     setDb(db);

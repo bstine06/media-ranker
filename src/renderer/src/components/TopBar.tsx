@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { CountFrom, FilterNode, FolderNode, RecentFilter, View } from "@renderer/shared/types/types";
 import { useTags } from "@renderer/contexts/TagsContext";
 import { UNSORTED, useFolders } from "@renderer/contexts/FolderContext";
-import { useSimilarRequest, type SimilarMode } from "@renderer/contexts/SimilarRequestContext";
+import { useSimilarRequest } from "@renderer/contexts/SimilarRequestContext";
 import { useModelStatus } from "@renderer/hooks/useModelStatus";
 import { describeMeasure, useMeasurers } from "@renderer/lib/measurers";
 import { notePick, pickWeights } from "@renderer/lib/pickWeights";
@@ -579,21 +579,11 @@ export default function TopBar({ view }: { view: View }): JSX.Element {
     const selectionPieces = (
         <>
             {inBrowse && similar.current && (
-                <>
-                    <Pill onRemove={() => similar.endRef.current()} title={similar.current.file.path}>
-                        <span className="text-neutral-500">Similar to</span> {similar.current.file.filename}
-                        {similar.current.busy && <span className="text-neutral-500"> · finding…</span>}
-                        {!similar.current.busy && !!similar.current.unread && (
-                            <span className="text-neutral-500"> · {similar.current.unread} not read yet</span>
-                        )}
-                        {similar.current.error && <span className="text-red-400"> · {similar.current.error}</span>}
-                    </Pill>
-                    <SimilarModes
-                        mode={similar.current.mode}
-                        canLooks={similar.current.canLooks}
-                        onMode={(m) => similar.modeRef.current(m)}
-                    />
-                </>
+                <Pill onRemove={() => similar.endRef.current()} title={similar.current.file.path}>
+                    <span className="text-neutral-500">Similar to</span> {similar.current.file.filename}
+                    {similar.current.busy && <span className="text-neutral-500"> · finding…</span>}
+                    {similar.current.error && <span className="text-red-400"> · {similar.current.error}</span>}
+                </Pill>
             )}
             {lookShown && (
                 <Pill
@@ -1071,40 +1061,6 @@ function X({ onClick }: { onClick: () => void }): JSX.Element {
 }
 
 /** An applied piece that isn't a tag: a click opens it, × takes it off. */
-/** Find similar's ways to match: Looks (the Model), Palette, Layout. */
-function SimilarModes({
-    mode,
-    canLooks,
-    onMode,
-}: {
-    mode: SimilarMode;
-    canLooks: boolean;
-    onMode: (mode: SimilarMode) => void;
-}): JSX.Element {
-    const modes: { id: SimilarMode; label: string; title: string }[] = [
-        { id: "looks", label: "Looks", title: canLooks ? "What's in it (the Model)" : "Needs the Model (Model view)" },
-        { id: "palette", label: "Palette", title: "The same main colors, in about the same amounts" },
-        { id: "layout", label: "Layout", title: "The same colors in the same places" },
-    ];
-    return (
-        <span className="flex items-center rounded-full bg-neutral-800 p-0.5 text-xs">
-            {modes.map((m) => (
-                <button
-                    key={m.id}
-                    title={m.title}
-                    disabled={m.id === "looks" && !canLooks}
-                    onClick={() => onMode(m.id)}
-                    className={`rounded-full px-2 py-0.5 disabled:cursor-not-allowed disabled:text-neutral-600 ${
-                        mode === m.id ? "bg-neutral-600 text-neutral-100" : "text-neutral-400 hover:text-neutral-200"
-                    }`}
-                >
-                    {m.label}
-                </button>
-            ))}
-        </span>
-    );
-}
-
 function Pill({
     children,
     icon,
