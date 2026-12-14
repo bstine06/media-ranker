@@ -360,6 +360,8 @@ const api = {
     getRelatedTags: (tagId: number): Promise<{ id: number; n: number }[]> =>
         ipcRenderer.invoke("get-related-tags", tagId),
 
+    getModelMoments: (tagId: number, which: "doubts" | "suggested"): Promise<Record<number, number>> =>
+        ipcRenderer.invoke("get-model-moments", tagId, which),
     getCullFiles: (folderPrefixes: string[] | null, filter: unknown) =>
         ipcRenderer.invoke("get-cull-files", folderPrefixes, filter),
     getPassFiles: (

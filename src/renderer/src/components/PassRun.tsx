@@ -293,6 +293,23 @@ export default function PassRun({
             if (tr.upperId != null) void loadNoes(tr.upperId, tr.files.map((f) => f.id));
         }
     }, [run, loadNoes]);
+    // Doubted noes and Suggestions: where each video looks most like the
+    // tag, by round. Such a video waits paused a second before it until
+    // it's the current file, then plays from there (marked on its bar).
+    const [moments, setMoments] = useState<Record<number, Record<number, number>>>({});
+    const askedMoments = useRef(new Set<number>());
+    useEffect(() => {
+        if (!run) return;
+        for (const tr of run.tags) {
+            const which = tr.which === "suggested" ? "suggested" : tr.which === "doubts" && tr.side === "no" ? "doubts" : null;
+            if (!which || askedMoments.current.has(tr.id)) continue;
+            askedMoments.current.add(tr.id);
+            window.api
+                .getModelMoments(tr.tagId, which)
+                .then((at) => setMoments((m) => ({ ...m, [tr.id]: at })))
+                .catch(() => {});
+        }
+    }, [run]);
     // An undo/redo can change any list's noes.
     const historyVersion = useHistoryVersion();
     useEffect(() => {
@@ -1026,6 +1043,11 @@ export default function PassRun({
                                         onShape={onShape}
                                         returning={!!liftFade}
                                         liveAgain={liveAgain}
+                                        moment={
+                                            it.kind === "file" && it.file.media_type === "video"
+                                                ? moments[run.tags[it.t]?.id]?.[it.file.id]
+                                                : undefined
+                                        }
                                     />
                                     {it.kind === "file" && collectionOf(it.file) && (
                                         <CollectionPill
@@ -1233,6 +1255,7 @@ function PassTile({
     returning,
     controlsRef,
     liveAgain,
+    moment,
 }: {
     item: PassItem;
     run: Run;
@@ -1248,6 +1271,9 @@ function PassTile({
     controlsRef?: React.MutableRefObject<MediaControls | null>;
     /** Bumped by L: the current Live Photo's clip again. */
     liveAgain: number;
+    /** A video's moment (seconds): paused a second before it until
+     *  current, then plays on from there. */
+    moment?: number;
 }): JSX.Element {
     if (item.kind === "file" && still) {
         return <ThumbnailImage contentHash={item.file.content_hash} className="h-full w-full" />;
@@ -1264,7 +1290,9 @@ function PassTile({
                 className="absolute inset-0"
                 arriveMs={returning && current ? INSPECT_OUT_MS : 0}
                 player={{
-                    disabled: !active,
+                    disabled: !active || (moment != null && !current),
+                    startAt: moment != null ? Math.max(0, moment - 1) : undefined,
+                    marker: moment,
                     controlsRef: current ? controlsRef : undefined,
                     muted: !(current && active),
                     focused: current && active,

@@ -26,7 +26,7 @@ import {
 import { fileLabel, tagLabel } from "./context";
 import { doubtCounts, doubtFiles, markDoubtChecked } from "../db";
 import { DOUBT_BAR, type DoubtLevel } from "../doubtMath";
-import { checkTags, tagDoubts, tagsWithDoubts, tagSuggestions, tagsWithSuggestions } from "../model";
+import { checkTags, tagDoubts, tagMoments, tagsWithDoubts, tagSuggestions, tagsWithSuggestions } from "../model";
 
 // Pass: the files a pass goes through, its noes, the saved run.
 
@@ -64,6 +64,10 @@ export function registerPassHandlers(): void {
             }
             return getPassFiles(folderPrefixes, validateFilter(filter), s, w);
         },
+    );
+    // Doubted noes and Suggestions: each video's moment (seconds by file).
+    ipcMain.handle("get-model-moments", (_event, tagId: unknown, which: unknown) =>
+        tagMoments(Number(tagId), which === "suggested" ? "suggested" : "doubts"),
     );
     ipcMain.handle("get-cull-files", (_event, folderPrefixes: string[] | null, filter: unknown) =>
         getCullFiles(folderPrefixes, validateFilter(filter)),

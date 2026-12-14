@@ -66,6 +66,9 @@ export interface TagSkill {
     updating?: boolean;
     /** Answers changed since this result (not enough to check again yet). */
     newSince?: number;
+    /** Doubted noes and suggestions carry their video's best moment
+     *  (`at`). Missing: checked before they did. */
+    momentsKept?: boolean;
     /** Answers it doubts, the likeliest slip first (tags it sees; [] for
      *  others). Missing: checked before doubts were kept. */
     doubts?: Doubt[];
@@ -131,8 +134,12 @@ function openIndex(indexPath: string, model: string) {
         return b;
     };
     /** A file's frames, not kept (for files read once). */
-    const framesOf = (id: number): Float32Array[] =>
-        cache.get(id)?.frames ?? (frameQuery.all(id) as { vec: Buffer }[]).map((r) => fromHalf(r.vec));
+    const framesOf = (id: number): Bag => {
+        const b = cache.get(id);
+        if (b) return b;
+        const rows = frameQuery.all(id) as { t: number; vec: Buffer }[];
+        return { frames: rows.map((r) => fromHalf(r.vec)), times: rows.map((r) => r.t) };
+    };
     return { db, ok, bagOf, framesOf };
 }
 
@@ -172,17 +179,32 @@ async function learnAll(msg: LearnMsg): Promise<void> {
             port.postMessage({ type: "tag", result: { ...result, suggestions: [] } });
             continue;
         }
-        seen.push({ result, m: learn(yes, no, prior), yesGuesses, answered: new Set([...t.yes, ...t.no]) });
+        const m = learn(yes, no, prior);
+        // A doubted no video: where it looks most like the tag.
+        const doubts = result.doubts?.map((x) => {
+            if (x.side !== "no") return x;
+            const at = bestAt(m, ix.bagOf(x.fileId));
+            return at == null ? x : { ...x, at };
+        });
+        seen.push({
+            result: { ...result, doubts, momentsKept: true },
+            m,
+            yesGuesses,
+            answered: new Set([...t.yes, ...t.no]),
+        });
     }
     if (seen.length > 0) {
         // Every file without an answer for one of them, read once.
-        const guesses = seen.map(() => [] as [number, number][]);
+        const guesses = seen.map(() => [] as [number, number, number?][]);
         for (const id of ix.ok) {
             const want = seen.flatMap((x, k) => (x.answered.has(id) ? [] : [k]));
             if (want.length === 0) continue;
-            const frames = ix.framesOf(id);
-            if (frames.length === 0) continue;
-            for (const k of want) guesses[k].push([id, best(seen[k].m, frames)]);
+            const bag = ix.framesOf(id);
+            if (bag.frames.length === 0) continue;
+            for (const k of want) {
+                const at = bestAt(seen[k].m, bag);
+                guesses[k].push(at == null ? [id, best(seen[k].m, bag.frames)] : [id, best(seen[k].m, bag.frames), at]);
+            }
         }
         seen.forEach((x, k) =>
             port.postMessage({ type: "tag", result: { ...x.result, suggestions: suggestionsOf(guesses[k], x.yesGuesses) } }),
@@ -256,6 +278,21 @@ const best = (m: Learned, frames: Float32Array[]): number => {
     let top = -Infinity;
     for (const f of frames) top = Math.max(top, dot(m.w, f) + m.b);
     return top;
+};
+/** A video's most tag-like frame: its time (seconds). Undefined for a
+ *  picture (one frame). */
+const bestAt = (m: Learned, bag: Bag): number | undefined => {
+    if (bag.frames.length < 2) return undefined;
+    let top = -Infinity;
+    let at = 0;
+    bag.frames.forEach((f, k) => {
+        const s = dot(m.w, f) + m.b;
+        if (s > top) {
+            top = s;
+            at = bag.times[k];
+        }
+    });
+    return at;
 };
 
 /** Yes files lend their most tag-like frame (near their moment, if they

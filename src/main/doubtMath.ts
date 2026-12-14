@@ -15,6 +15,8 @@ export interface Doubt {
     fileId: number;
     side: "yes" | "no";
     d: number;
+    /** A doubted no video: where it looks most like the tag (seconds). */
+    at?: number;
 }
 
 export type DoubtLevel = "strict" | "normal" | "loose";
@@ -56,19 +58,21 @@ export function doubtsOf(yes: [number, number][], no: [number, number][]): Doubt
 export interface Suggestion {
     fileId: number;
     d: number;
+    /** A video: where it looks most like the tag (seconds). */
+    at?: number;
 }
 
-/** Of these unanswered files, each with its guess, the ones that look
- *  like a yes, measured against the yeses' held-out guesses. Likeliest
- *  first, from Loose's bar up. */
-export function suggestionsOf(guesses: [number, number][], yesGuesses: number[]): Suggestion[] {
+/** Of these unanswered files, each with its guess (and a video's best
+ *  moment), the ones that look like a yes, measured against the yeses'
+ *  held-out guesses. Likeliest first, from Loose's bar up. */
+export function suggestionsOf(guesses: [number, number, number?][], yesGuesses: number[]): Suggestion[] {
     if (yesGuesses.length === 0) return [];
     const ys = [...yesGuesses].sort((a, b) => a - b);
     const out: Suggestion[] = [];
-    for (const [fileId, s] of guesses) {
+    for (const [fileId, s, at] of guesses) {
         const [lo, eq] = below(ys, s);
         const d = (lo + eq / 2) / ys.length;
-        if (d >= DOUBT_BAR.loose) out.push({ fileId, d });
+        if (d >= DOUBT_BAR.loose) out.push(at == null ? { fileId, d } : { fileId, d, at });
     }
     out.sort((a, b) => b.d - a.d);
     return out.slice(0, DOUBT_MAX).map((x) => ({ ...x, d: Math.round(x.d * 1000) / 1000 }));

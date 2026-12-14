@@ -127,6 +127,9 @@ declare global {
             getRelatedTags: (tagId: number) => Promise<{ id: number; n: number }[]>;
             /** A cull round's candidates: the scope's ranked files, lowest
              *  score first (never-compared files left out). */
+            /** Doubted noes (doubts) or Suggestions: where each video looks
+             *  most like the tag (seconds, by file id). */
+            getModelMoments: (tagId: number, which: "doubts" | "suggested") => Promise<Record<number, number>>;
             getCullFiles: (folderPrefixes: string[] | null, filter: FilterNode | null) => Promise<DbFile[]>;
             /** Sweep pass: the files a pass goes through for a tag
              *  (unordered). needs-firm leaves out yes, hard no, pass no; recheck

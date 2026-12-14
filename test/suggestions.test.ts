@@ -26,6 +26,20 @@ describe("suggestionsOf", () => {
         ]);
         expect(suggestionsOf([[10, 5]], [])).toEqual([]);
     });
+
+    it("a video's moment goes along; a picture has none", () => {
+        const s = suggestionsOf(
+            [
+                [10, 5, 42.5],
+                [11, 5],
+            ],
+            [1, 2],
+        );
+        expect(s).toEqual([
+            { fileId: 10, d: 1, at: 42.5 },
+            { fileId: 11, d: 1 },
+        ]);
+    });
 });
 
 describe("a Suggestions round's files", () => {

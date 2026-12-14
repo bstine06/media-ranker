@@ -724,6 +724,15 @@ export function tagSuggestions(tagId: number): Suggestion[] {
     return r?.verdict === "sees" ? (r.suggestions ?? []) : [];
 }
 
+/** Where each video of a tag's doubted noes (or its suggestions) looks
+ *  most like the tag, in seconds by file: Pass starts them there. */
+export function tagMoments(tagId: number, which: "doubts" | "suggested"): Record<number, number> {
+    const out: Record<number, number> = {};
+    const list = which === "doubts" ? tagDoubts(tagId).filter((x) => x.side === "no") : tagSuggestions(tagId);
+    for (const x of list) if (x.at != null) out[x.fileId] = x.at;
+    return out;
+}
+
 /** Tags with suggestions (Pass's lobby lists them). */
 export function tagsWithSuggestions(): number[] {
     if (!installed) return [];
@@ -735,7 +744,7 @@ export function tagsWithSuggestions(): number[] {
 
 /** The results the renderer gets: doubts and suggestions stay here. */
 const shown = (r: TagSkill): TagSkill => {
-    const { doubts: _, suggestions: _s, ...rest } = r;
+    const { doubts: _, suggestions: _s, momentsKept: _m, ...rest } = r;
     return rest;
 };
 
@@ -787,6 +796,8 @@ function learnTags(force = false): SkillsState {
         if (c.result.doubts === undefined) return true;
         // And before suggestions were.
         if (c.result.suggestions === undefined) return true;
+        // And before their moments were (tags it sees).
+        if (c.result.verdict === "sees" && !c.result.momentsKept) return true;
         if (c.key === t.key) return false;
         if (force || c.description !== t.descKey) return true;
         const n = changed(t, c);
