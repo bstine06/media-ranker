@@ -830,3 +830,12 @@ Stats: collection pills
 [ ] Stats → Collections: each collection shows its pill (picture, or the
     folder icon when it has none) instead of the bare name; Unsorted stays
     plain text; sorting by Collection still works
+
+Stats tabs
+[ ] Stats: no "Stats" title or subtitle; a tab bar like Tag Manager's:
+    Ranking · Taste · Tags; opens on Ranking
+[ ] Ranking: settle table, pairs/threes, pace lines and the Collections
+    table, as before
+[ ] Taste: the Taste section as before (learning now starts when the Taste
+    tab opens, not when Stats opens)
+[ ] Tags: "Not built yet." (the tag web goes here)

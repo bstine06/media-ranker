@@ -65,7 +65,7 @@ export default function TasteSection({ active }: { active: boolean }): JSX.Eleme
     };
 
     return (
-        <div className="mt-10 max-w-3xl space-y-5">
+        <div className="max-w-3xl space-y-5">
             <div className="space-y-1">
                 <h3 className="text-sm font-semibold text-neutral-200">Taste</h3>
                 <p className="text-xs text-neutral-500">
