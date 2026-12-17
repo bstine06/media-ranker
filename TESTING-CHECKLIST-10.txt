@@ -866,3 +866,7 @@ Stats → Tags: the tag web (restart the app first: new main code)
     move it (a drag never counts as a click)
 [ ] Change the selection: the web follows; a pinned tag lets go
 [ ] Tag a file / undo elsewhere, come back: numbers updated
+[ ] Bubbles are filled in their category's colour (grey without one);
+    paler still = fewer files answered
+[ ] Click a tag joined only by violet arrows (tag links): its linked tags
+    show around it, not the tag alone; same for tags with grey lines

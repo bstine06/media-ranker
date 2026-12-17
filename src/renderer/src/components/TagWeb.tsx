@@ -20,7 +20,8 @@ import { TagInput } from "./TagInput";
 
 // Stats → Tags: which tags turn up together in the selection. A line = two
 // tags together more often than if they were unrelated (thicker = more);
-// bubble size = files with the tag; paler = fewer files answered for it
+// bubble size = files with the tag, in its category's colour; paler = fewer
+// files answered for it
 // (dashed: not meant for full coverage). Implications are arrows, kept out of
 // the lines (a rule makes them always together). Hover a tag or a line for
 // its numbers; click a tag (or find one) to see just its neighbourhood;
@@ -30,7 +31,7 @@ type Pair = TagWebData["pairs"][number];
 
 const SIZES = [20, 30, 50, 80];
 const HEIGHT = 600;
-/** Neighbours around a pinned tag, and from each of those. */
+/** Neighbours (tag links and lines) around a pinned tag, and from each of those. */
 const FIRST_RING = 12;
 const SECOND_RING = 3;
 const MAX_PINNED = 30;
@@ -96,7 +97,21 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
             }
         }
         for (const l of linesOf.values()) l.sort((x, y) => liftOf(y) - liftOf(x));
-        return { tags, pairs, lines, linesOf };
+        // Neighbours, for a pinned tag's view: tag links (either way) first,
+        // then lines, strongest first.
+        const nearOf = new Map<number, number[]>();
+        const near = (id: number, other: number) => {
+            const l = nearOf.get(id);
+            if (!l) nearOf.set(id, [other]);
+            else if (!l.includes(other)) l.push(other);
+        };
+        for (const i of data.implications) {
+            if (!tags.has(i.from) || !tags.has(i.to)) continue;
+            near(i.from, i.to);
+            near(i.to, i.from);
+        }
+        for (const [id, ls] of linesOf) for (const p of ls) near(id, p.a === id ? p.b : p.a);
+        return { tags, pairs, lines, linesOf, nearOf };
     }, [data]);
 
     const shownTag = (id: number): DbTagWithCategory | undefined => tagMap.get(id);
@@ -111,17 +126,12 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
         if (!data || !model) return [];
         if (pinned != null) {
             const out = new Set<number>([pinned]);
-            const other = (p: Pair, id: number) => (p.a === id ? p.b : p.a);
-            const ring = (model.linesOf.get(pinned) ?? [])
-                .map((p) => other(p, pinned))
-                .filter((id) => !isOff(id))
-                .slice(0, FIRST_RING);
+            const ring = (model.nearOf.get(pinned) ?? []).filter((id) => !isOff(id)).slice(0, FIRST_RING);
             ring.forEach((id) => out.add(id));
             for (const id of ring) {
-                for (const p of (model.linesOf.get(id) ?? []).slice(0, SECOND_RING + 1)) {
-                    const n = other(p, id);
+                for (const n of (model.nearOf.get(id) ?? []).filter((n) => !isOff(n) && !out.has(n)).slice(0, SECOND_RING)) {
                     if (out.size >= MAX_PINNED) break;
-                    if (!isOff(n)) out.add(n);
+                    out.add(n);
                 }
             }
             return [...out];
@@ -500,6 +510,8 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
                                 const tag = shownTag(n.id);
                                 const off = isOff(n.id);
                                 const cov = coverage(n.id);
+                                // The tag's category colour (grey without one).
+                                const color = tag?.category?.color ?? "#d4d4d4";
                                 return (
                                     <g
                                         key={n.id}
@@ -516,10 +528,10 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
                                     >
                                         <circle
                                             r={n.r}
-                                            fill="#e5e5e5"
+                                            fill={color}
                                             fillOpacity={off ? 0.12 : 0.06 + 0.84 * cov}
-                                            stroke={n.id === pinned ? "#fafafa" : "#d4d4d4"}
-                                            strokeOpacity={0.7}
+                                            stroke={n.id === pinned ? "#fafafa" : color}
+                                            strokeOpacity={0.8}
                                             strokeWidth={n.id === pinned ? 2.5 : 1.2}
                                             strokeDasharray={off ? "3 3" : undefined}
                                         />
