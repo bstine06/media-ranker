@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { useDataVersion } from "@renderer/hooks/useHistoryVersion";
 import type { CollectionRank, Pace, SettleRow, SettleStats } from "@renderer/shared/types/types";
+import TasteSection from "./TasteSection";
 
 // Stats: how far Compare has to go before the library is a settled
 // ranking. Files by how settled they are, the picks each group still needs,
-// and how long that is at the recent pace in Compare.
+// and how long that is at the recent pace in Compare. Then Taste: what the
+// picks say about what ranks high and low (TasteSection).
 
 /** "6 h 20 m", "40 m", "under a minute". */
 function duration(minutes: number): string {
@@ -145,6 +147,7 @@ export default function StatsView({ active }: { active: boolean }): JSX.Element 
                         <CollectionTable ranks={ranks} />
                     </div>
                 )}
+                <TasteSection active={active} />
             </div>
         </div>
     );

@@ -41,6 +41,8 @@ import { spawn } from "child_process";
 import { ffmpegBin } from "./imageConvert";
 import { filters, photoPixels, type Shown } from "./modelFrames";
 import { doubtsOf, suggestionsOf, type Doubt, type Suggestion } from "./doubtMath";
+import { fromHalf as halfToFloat } from "./halfFloat";
+import { MIN_PICKS, along, fitPairs, line, pickAccuracy, wordLeans, type Pair, type Ranked } from "./tasteMath";
 
 const DIM = 768;
 /** Frames of a no file used (spread over it): more add little. */
@@ -107,8 +109,9 @@ interface LearnMsg {
 const PRIOR = 1.5;
 
 const port = process.parentPort;
-port.on("message", (e: { data: LearnMsg | SimilarMsg | DupMsg | SearchMsg }) => {
+port.on("message", (e: { data: LearnMsg | SimilarMsg | DupMsg | SearchMsg | TasteMsg }) => {
     if (e.data.type === "search") void search(e.data);
+    else if (e.data.type === "taste") void taste(e.data);
     else if (e.data.type === "learn") void learnAll(e.data);
     else if (e.data.type === "similar") similar(e.data);
     else if (e.data.type === "duplicates") void duplicates(e.data);
@@ -443,17 +446,7 @@ function shuffled(n: number): number[] {
     return a;
 }
 
-function fromHalf(buf: Buffer): Float32Array {
-    const out = new Float32Array(DIM);
-    for (let i = 0; i < DIM; i++) {
-        const h = buf.readUInt16LE(i * 2);
-        const s = h & 0x8000 ? -1 : 1;
-        const e = (h >> 10) & 31;
-        const f = h & 1023;
-        out[i] = e === 0 ? s * 2 ** -14 * (f / 1024) : e === 31 ? s * Infinity : s * 2 ** (e - 15) * (1 + f / 1024);
-    }
-    return out;
-}
+const fromHalf = (buf: Buffer): Float32Array => halfToFloat(buf, DIM);
 
 /** The text encoder, kept by a search process between searches. */
 let encoder: { key: string; tok: ReturnType<typeof loadTokenizer>; session: ort.InferenceSession } | null = null;
@@ -886,4 +879,103 @@ async function search(msg: SearchMsg): Promise<void> {
     } catch (err) {
         fail(String(err));
     }
+}
+
+// ── Taste (see tasteMath.ts) ──
+// In:  { type: "taste", indexPath, model, picks: [winner, loser][],
+//        ranked: [{ id, score }], words: [{ text, vec? }], own, textModel,
+//        tokenizer }
+// Out: { type: "taste-text", text, vec } per word it had to read (for main
+//      to keep), { type: "taste-progress", done, total }, then
+//      { type: "taste-result", result } and { type: "end" }
+
+interface TasteMsg {
+    type: "taste";
+    indexPath: string;
+    model: string;
+    picks: [number, number][];
+    ranked: { id: number; score: number }[];
+    words: { text: string; vec?: number[] }[];
+    own: string[];
+    textModel?: string;
+    tokenizer?: string;
+}
+
+async function taste(msg: TasteMsg): Promise<void> {
+    const done = (result: unknown) => {
+        port.postMessage({ type: "taste-result", result });
+        port.postMessage({ type: "end" });
+    };
+    let ix: ReturnType<typeof openIndex>;
+    try {
+        ix = openIndex(msg.indexPath, msg.model);
+    } catch (err) {
+        done({ error: String(err) });
+        return;
+    }
+    // A file as one embedding: its frames on average (a video's look
+    // overall, which is what's picked between), made length 1 again.
+    const vecs = new Map<number, Float32Array>();
+    const vecOf = (id: number): Float32Array | null => {
+        if (!ix.ok.has(id)) return null;
+        let v = vecs.get(id);
+        if (!v) {
+            const { frames } = ix.framesOf(id);
+            if (frames.length === 0) return null;
+            v = new Float32Array(DIM);
+            for (const f of frames) for (let i = 0; i < DIM; i++) v[i] += f[i];
+            const n = Math.sqrt(v.reduce((a, x) => a + x * x, 0)) || 1;
+            for (let i = 0; i < DIM; i++) v[i] /= n;
+            vecs.set(id, v);
+        }
+        return v;
+    };
+    const pairs: Pair[] = [];
+    for (const [w, l] of msg.picks) {
+        const a = vecOf(w);
+        const b = vecOf(l);
+        if (a && b) pairs.push([a, b]);
+    }
+    const ranked: Ranked[] = msg.ranked.flatMap((r) => {
+        const vec = vecOf(r.id);
+        return vec ? [{ id: r.id, vec, score: r.score }] : [];
+    });
+    if (pairs.length < MIN_PICKS) {
+        ix.db.close();
+        done({ picks: pairs.length, files: ranked.length, accuracy: null });
+        return;
+    }
+    const total = 7;
+    let step = 0;
+    const progress = () => port.postMessage({ type: "taste-progress", done: ++step, total });
+    port.postMessage({ type: "taste-progress", done: 0, total });
+    const accuracy = pickAccuracy(pairs, progress);
+    const w = fitPairs(pairs);
+    progress();
+    const { a, b } = line(
+        ranked.map((f) => along(w, f.vec)),
+        ranked.map((f) => f.score),
+    );
+    // Words main hasn't kept yet: read with one load of the encoder.
+    const missing = msg.words.filter((x) => !x.vec).map((x) => x.text);
+    const read = new Map<string, Float32Array>();
+    if (missing.length > 0) {
+        try {
+            const out = await embedTexts(missing, msg.textModel, msg.tokenizer);
+            missing.forEach((text, i) => {
+                read.set(text, out[i]);
+                port.postMessage({ type: "taste-text", text, vec: Array.from(out[i]) });
+            });
+        } catch {
+            /* those words are left out */
+        }
+    }
+    const words = msg.words.flatMap((x) => {
+        const vec = x.vec ? Float32Array.from(x.vec) : read.get(x.text);
+        return vec ? [{ text: x.text, vec }] : [];
+    });
+    const leans = wordLeans(words, new Set(msg.own), ranked);
+    progress();
+    ix.db.close();
+    done({ picks: pairs.length, files: ranked.length, accuracy, w: Array.from(w), a, b, ...leans });
 }

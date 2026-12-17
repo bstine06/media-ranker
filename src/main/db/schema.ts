@@ -878,4 +878,20 @@ function runMigrations(db: Database.Database): void {
             PRIMARY KEY (file_id, tag_id)
         );
     `);
+
+    // Migration 22: words for Taste (taste.ts): every word search ever made
+    // (search history keeps only the latest; Clear history clears these too),
+    // and phrases added to test (own = 1, kept until removed). Started with
+    // the searches history still has.
+    if (!(db.prepare(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'taste_words'`).get())) {
+        db.exec(`
+            CREATE TABLE taste_words (
+                key  TEXT    PRIMARY KEY,
+                text TEXT    NOT NULL,
+                own  INTEGER NOT NULL DEFAULT 0,
+                at   INTEGER NOT NULL
+            );
+            INSERT OR IGNORE INTO taste_words (key, text, own, at) SELECT query, text, 0, at FROM search_history;
+        `);
+    }
 }

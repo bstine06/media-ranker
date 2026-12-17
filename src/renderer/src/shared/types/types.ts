@@ -523,6 +523,41 @@ export interface SkillsState {
     checking: { done: number; total: number; tagId: number | null } | null;
 }
 
+/** A word and how it goes along with ranking (main/tasteMath.ts). */
+export interface WordLean {
+    text: string;
+    /** -1 to 1: how its match with a file goes along with the file's score. */
+    r: number;
+    /** Ranked files that show it best, on its side of the ranking. */
+    files: number[];
+}
+
+/** A tag whose files rank higher or lower than chance would put them. */
+export interface TagLean {
+    tagId: number;
+    files: number;
+    /** Their average place: 0 the best, 1 the worst. */
+    place: number;
+}
+
+/** Taste in a selection (main/taste.ts), for Stats. */
+export interface TasteState {
+    running: boolean;
+    progress: { done: number; total: number } | null;
+    result: {
+        picks: number;
+        files: number;
+        accuracy: number | null;
+        high?: WordLean[];
+        low?: WordLean[];
+        own?: WordLean[];
+        error?: string;
+    } | null;
+    tags: { high: TagLean[]; low: TagLean[] };
+    hashes: Record<number, string>;
+    noModel: boolean;
+}
+
 /** The Model's duplicate check (main/model.ts). */
 export interface DuplicateState {
     running: boolean;

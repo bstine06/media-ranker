@@ -194,6 +194,21 @@ function openIndex(r: string): void {
                 no          INTEGER NOT NULL,
                 result      TEXT    NOT NULL
             );
+            -- Taste (taste.ts): what it learned from the picks in a
+            -- selection (scope), and the words' embeddings.
+            CREATE TABLE IF NOT EXISTS taste (
+                scope  TEXT    NOT NULL,
+                model  TEXT    NOT NULL,
+                picks  INTEGER NOT NULL,
+                result TEXT    NOT NULL,
+                PRIMARY KEY (scope, model)
+            );
+            CREATE TABLE IF NOT EXISTS taste_text (
+                key   TEXT NOT NULL,
+                model TEXT NOT NULL,
+                vec   BLOB NOT NULL,
+                PRIMARY KEY (key, model)
+            );
         `);
         index = db;
     } catch (err) {
@@ -731,6 +746,27 @@ export function tagMoments(tagId: number, which: "doubts" | "suggested"): Record
     const list = which === "doubts" ? tagDoubts(tagId).filter((x) => x.side === "no") : tagSuggestions(tagId);
     for (const x of list) if (x.at != null) out[x.fileId] = x.at;
     return out;
+}
+
+/** What taste.ts needs from here; null without the Model or a library (or
+ *  while its embeddings can't be opened). */
+export function modelForTaste(): {
+    root: string;
+    index: Database.Database;
+    indexPath: string;
+    model: string;
+    textModel: string;
+    tokenizer: string;
+} | null {
+    if (!installed || !root || !index) return null;
+    return {
+        root,
+        index,
+        indexPath: modelDbPath(root),
+        model: MODEL_ID,
+        textModel: path.join(modelDir(), "text_model.onnx"),
+        tokenizer: path.join(modelDir(), "tokenizer.json"),
+    };
 }
 
 /** Tags with suggestions (Pass's lobby lists them). */

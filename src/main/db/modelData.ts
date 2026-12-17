@@ -60,6 +60,12 @@ export function recordSearch(text: string): void {
     db.prepare(
         `DELETE FROM search_history WHERE query NOT IN (SELECT query FROM search_history ORDER BY at DESC LIMIT ?)`,
     ).run(HISTORY_KEEP);
+    // Taste's words keep every search (an own phrase stays one).
+    db.prepare(`INSERT OR IGNORE INTO taste_words (key, text, own, at) VALUES (?, ?, 0, ?)`).run(
+        searchKey(clean),
+        clean,
+        Date.now(),
+    );
 }
 
 /** Recent searches' words, newest first. */
@@ -75,6 +81,30 @@ export function removeSearchHistory(text: string): void {
 
 export function clearSearchHistory(): void {
     getDb().prepare(`DELETE FROM search_history`).run();
+    getDb().prepare(`DELETE FROM taste_words WHERE own = 0`).run();
+}
+
+// ── Taste's words (taste.ts) ──
+
+/** Every word search made, and the phrases added to test (`own`). */
+export function getTasteWords(): { text: string; own: boolean }[] {
+    return (getDb().prepare(`SELECT text, own FROM taste_words ORDER BY at`).all() as { text: string; own: number }[]).map(
+        (r) => ({ text: r.text, own: r.own === 1 }),
+    );
+}
+
+/** Adds a phrase to test, or takes one away (`on` false). */
+export function setOwnTasteWord(text: string, on: boolean): void {
+    const clean = text.trim().replace(/\s+/g, " ");
+    if (!clean) return;
+    if (on) {
+        getDb()
+            .prepare(
+                `INSERT INTO taste_words (key, text, own, at) VALUES (?, ?, 1, ?)
+                 ON CONFLICT (key) DO UPDATE SET text = excluded.text, own = 1`,
+            )
+            .run(searchKey(clean), clean, Date.now());
+    } else getDb().prepare(`DELETE FROM taste_words WHERE key = ? AND own = 1`).run(searchKey(clean));
 }
 
 /** A tag's moments on files that still have it, unchanged since. */

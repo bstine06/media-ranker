@@ -22,6 +22,7 @@ import { ModelIcon } from "./icons/ModelIcon";
 import { useModelStatus } from "@renderer/hooks/useModelStatus";
 import { useModelSkills } from "@renderer/hooks/useModelSkills";
 import { usePreparing } from "@renderer/hooks/usePreparing";
+import { useTasteStatus } from "@renderer/hooks/useTasteStatus";
 import { useGuardedMove } from "@renderer/hooks/useGuardedMove";
 import { useEdgeResize } from "@renderer/hooks/useEdgeResize";
 import { usePendingChange } from "@renderer/contexts/PendingChangeContext";
@@ -312,6 +313,7 @@ function StatusRow({
     const skills = useModelSkills();
     const measurers = useMeasurers();
     const preparing = usePreparing();
+    const taste = useTasteStatus();
     // Copies are often done in a blink (Sweep asks for many): a line only
     // for ones that take a moment, so it doesn't flicker.
     const [showPreparing, setShowPreparing] = useState(false);
@@ -438,6 +440,18 @@ function StatusRow({
                 undefined,
                 undefined,
                 "model-check",
+            ),
+        );
+    }
+    if (taste.running) {
+        const p = taste.progress;
+        lines.push(
+            modelLine(
+                "Model: learning your taste",
+                p && p.total ? p.done / p.total : 0,
+                p ? `${p.done} of ${p.total}` : undefined,
+                undefined,
+                "model-taste",
             ),
         );
     }

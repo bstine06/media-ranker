@@ -518,6 +518,17 @@ declare global {
             /** Checks the tags that need it (force: any with new answers;
              *  with tagId, only that one). */
             modelLearn: (force?: boolean, tagId?: number) => Promise<import("./src/shared/types/types").SkillsState>;
+            /** Taste in a selection (main/taste.ts); learns it if due. */
+            tasteGet: (
+                folderPrefixes: string[] | null,
+                filter: FilterNode | null,
+            ) => Promise<import("./src/shared/types/types").TasteState>;
+            /** Adds a phrase to test (or takes it away); learns again. */
+            tasteOwn: (text: string, on: boolean, folderPrefixes: string[] | null, filter: FilterNode | null) => Promise<void>;
+            onTasteStatus: (
+                callback: (s: { running: boolean; scope?: string; progress?: { done: number; total: number } | null }) => void,
+            ) => () => void;
+            onTasteLearned: (callback: (scope: string) => void) => () => void;
             /** The checks as they stand, without starting any. */
             modelSkillsState: () => Promise<import("./src/shared/types/types").SkillsState>;
             onModelSkills: (

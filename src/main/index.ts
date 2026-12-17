@@ -28,6 +28,7 @@ import { registerFiltersHandlers } from "./ipc/filters";
 import { registerSweepHandlers } from "./ipc/sweep";
 import { registerCompareHandlers } from "./ipc/compare";
 import { registerSubfoldersHandlers } from "./ipc/subfolders";
+import { registerTasteHandlers } from "./ipc/taste";
 import { commitCurrentFilter } from "./filters";
 
 function registerIpcHandlers(): void {
@@ -47,6 +48,7 @@ function registerIpcHandlers(): void {
     registerSweepHandlers();
     registerCompareHandlers();
     registerSubfoldersHandlers();
+    registerTasteHandlers();
 }
 
 

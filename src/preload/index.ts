@@ -643,6 +643,18 @@ const api = {
     modelLearn: (force?: boolean, tagId?: number): Promise<SkillsState> =>
         ipcRenderer.invoke("model:learn", force, tagId),
     modelSkillsState: (): Promise<SkillsState> => ipcRenderer.invoke("model:skills-state"),
+    // ── Taste (main/taste.ts) ──
+    tasteGet: (folderPrefixes: string[] | null, filter: unknown) => ipcRenderer.invoke("taste:get", folderPrefixes, filter),
+    tasteOwn: (text: string, on: boolean, folderPrefixes: string[] | null, filter: unknown): Promise<void> =>
+        ipcRenderer.invoke("taste:own", text, on, folderPrefixes, filter),
+    onTasteStatus: (callback: (s: { running: boolean; scope?: string; progress?: { done: number; total: number } | null }) => void) => {
+        const handler = (_: unknown, s: { running: boolean; scope?: string; progress?: { done: number; total: number } | null }) => callback(s);
+        return listen("taste:status", handler);
+    },
+    onTasteLearned: (callback: (scope: string) => void) => {
+        const handler = (_: unknown, scope: string) => callback(scope);
+        return listen("taste:learned", handler);
+    },
     onModelSkills: (callback: (s: SkillsState) => void) => {
         const handler = (_: unknown, s: SkillsState) => callback(s);
         return listen("model:skills", handler);

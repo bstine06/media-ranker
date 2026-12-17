@@ -4,6 +4,7 @@ import { filterSql, type FilterNode } from "./tagFilter";
 import { isUnsettled, lastCompared, outsideOf, picksChanged, scorePick, unsureOf } from "./scores";
 import { heartQueue, markPlaced } from "./hearts";
 import { KNOWN, NO_TIERS, chanceAbove, tierLines, wrongSide, type Tiers } from "./tiers";
+import { guessScore, noteCompareScope, scopeKey, tasteAfterPick } from "./taste";
 
 /** What each win of a pick counts for: together, what picking one of `n`
  *  tells (1 bit for one of two, 1.58 for one of three). */
@@ -42,6 +43,7 @@ export function recordPick(order: number[]): PickResult | null {
         picksChanged(); // it wasn't written down after all
         throw err;
     }
+    tasteAfterPick();
     const rankOf = db.prepare(
         `SELECT 1 + COUNT(*) AS n FROM files WHERE status = 'active' AND held = 0 AND comparison_count > 0
          AND elo_score > (SELECT elo_score FROM files WHERE id = ?)`,
@@ -189,6 +191,16 @@ function settledOf(files: DbFile[]): DbFile[] {
 }
 
 const isNew = (f: DbFile): boolean => f.comparison_count === 0;
+
+/** Where a never-compared file is guessed to belong in the pool being
+ *  ranked (taste.ts), to pick its first opponents near there; null: no
+ *  guess. Set per set asked for. Never shown, never kept as a score. */
+let guessOf: (f: DbFile) => number | null = () => null;
+function usePool(pool: PoolFilter): void {
+    const scope = scopeKey(pool.folderPrefixes, pool.filter);
+    noteCompareScope(scope, () => getFilteredFiles(pool.folderPrefixes, pool.filter));
+    guessOf = (f) => (isNew(f) ? guessScore(scope, f.id) : null);
+}
 /** A file that's never been compared faces one that has: two new ones always
  *  give the same result, and say nothing about the rest. The first few picks
  *  (nothing to face yet) are new against new. */
@@ -225,11 +237,14 @@ function pickOpponent(
     const pool = unseen.slice(0, Math.max(2, Math.ceil(unseen.length * 0.67)));
     if (Math.random() < 0.1) return randomOf(pool);
     // (A new file's score says nothing yet: a wide range, so the few files
-    // it can face early on take turns.)
-    const reach = isNew(file) ? 0.5 : 0.2;
+    // it can face early on take turns. With the Model's guess of where it
+    // belongs, around there, a little narrower: the guess is a guess.)
+    const guess = guessOf(file);
+    const at = guess ?? file.elo_score;
+    const reach = isNew(file) ? (guess != null ? 0.3 : 0.5) : 0.2;
     const near = new Set(
         [...pool]
-            .sort((a, b) => Math.abs(a.elo_score - file.elo_score) - Math.abs(b.elo_score - file.elo_score))
+            .sort((a, b) => Math.abs(a.elo_score - at) - Math.abs(b.elo_score - at))
             .slice(0, Math.max(2, Math.floor(pool.length * reach))),
     );
     const list = pool.filter((f) => near.has(f)); // still longest unseen first
@@ -289,6 +304,7 @@ export function getSet(
     pin: number | null = null,
 ): DbFile[] | null {
     const files = getFilteredFiles(pool.folderPrefixes, pool.filter);
+    usePool(pool);
     const pinned =
         pin === null
             ? undefined
@@ -368,6 +384,7 @@ export function refitSet(
 ): DbFile[] | null {
     const byId = getDb().prepare(`SELECT * FROM files WHERE id = ? AND status = 'active' AND held = 0`);
     const files = getFilteredFiles(pool.folderPrefixes, pool.filter);
+    usePool(pool);
     const places = ids.map((id) => {
         const f = id === null ? undefined : (byId.get(id) as DbFile | undefined);
         return f && (fixed.includes(f.id) || files.some((p) => p.id === f.id)) ? f : null;

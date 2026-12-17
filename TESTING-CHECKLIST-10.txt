@@ -781,3 +781,34 @@ What the Model can see: moved to Tag Manager
 [ ] Change a tag's description: its line goes to checking, then updates
 [ ] Model view: the "What it can see" table is gone; the green "Ready" line
     mentions Tag Manager; reading, Pause, Go faster, Duplicates unchanged
+
+Taste (Stats): what the Model learns from Compare picks
+[ ] Stats: a "Taste" section at the bottom; says "the whole library" with
+    nothing selected, "the selection" with a collection / filter selected
+[ ] First open: sidebar line "Model: learning your taste · n of 7" with a
+    bar, and "Learning" + small bar in the section; gone when done
+[ ] The first time takes longer (it reads ~350 words); after, quicker
+[ ] Few picks in the selection: "Not enough picks here yet: N of 60"
+[ ] Enough picks: "Learned from N picks · guesses your pick X% of the time"
+[ ] If X is near 50%: says it's about a coin flip, and no word columns
+[ ] Otherwise: "Ranks high" / "Ranks low" columns, up to 8 words each,
+    3 small thumbnails beside each word; weaker ones say "· slightly"
+[ ] The thumbnails really show the word, and come from the right half of
+    the ranking (high words: well-ranked files; low: poorly ranked)
+[ ] Tags that rank high / low: tag names with "N files · on average top
+    X%" (or bottom); tags spread evenly don't show
+[ ] Tags show even without the Model
+[ ] Select another collection: Taste learns that one (its own words)
+[ ] Test a phrase: type "film grain", Enter: it learns again, then the
+    phrase shows "ranks high / ranks low / no pull either way" with
+    thumbnails; × removes it
+[ ] Your past word searches (and tag names/descriptions) can show up as
+    words; Clear history in the search menu removes searches from Taste
+    words too, not your test phrases
+[ ] Open Stats again without new picks: no new learning (no sidebar line)
+[ ] After 10+ new picks (or a fifth more): opening Stats learns again
+[ ] Compare: after a minute without picking, the sidebar line shows (it
+    learns the selection Compare was ranking), if enough new picks
+[ ] Compare: brand-new files' first opponents tend to be near where they
+    end up (once Taste has learned there), not random; the guess is never
+    shown anywhere and new files still start unranked
