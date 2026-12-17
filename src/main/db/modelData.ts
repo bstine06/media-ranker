@@ -1,4 +1,5 @@
 import { getDb } from "./connection";
+import { addTagToFile } from "./fileTags";
 
 // What the model reads and keeps in the library: duplicates set
 // aside, search "not this" marks and history, tag moments and answers.
@@ -152,4 +153,39 @@ export function getTagAnswers(): { tagId: number; yes: number[]; no: number[] }[
         get(r.t).no.push(r.f);
     }
     return [...by].map(([tagId, r]) => ({ tagId, ...r }));
+}
+
+// ── Duplicates resolved: the copy that goes leaves its answers to the one kept ──
+
+/**
+ * Before `dropId` is deleted as a copy of `keepId`: its own tags and its own
+ * noes move to the kept file, and so do its Compare picks. Folder tags stay
+ * with their folders. Yes beats no: a tag either copy has, the kept file
+ * gets (adding it clears a no the kept file had); a no only lands where the
+ * kept file doesn't have the tag. Picks between the two copies are dropped
+ * (a file isn't compared with itself).
+ */
+export function mergeDuplicate(keepId: number, dropId: number): void {
+    const db = getDb();
+    db.transaction(() => {
+        const own = db.prepare(`SELECT tag_id AS id FROM file_tags WHERE file_id = ?`).all(dropId) as { id: number }[];
+        for (const t of own) addTagToFile(keepId, t.id);
+        db.prepare(
+            `INSERT INTO tag_checks (file_id, tag_id, rejected, passed)
+             SELECT @keep, c.tag_id, c.rejected, c.passed FROM tag_checks c
+             WHERE c.file_id = @drop AND (c.rejected = 1 OR c.passed = 1)
+               AND NOT EXISTS (SELECT 1 FROM file_effective_tags e WHERE e.file_id = @keep AND e.tag_id = c.tag_id)
+               AND NOT EXISTS (SELECT 1 FROM file_derived_noes n WHERE n.file_id = @keep AND n.tag_id = c.tag_id)
+             ON CONFLICT (file_id, tag_id) DO UPDATE SET
+                 rejected = MAX(rejected, excluded.rejected),
+                 passed = MAX(passed, excluded.passed),
+                 updated_at = datetime('now')`,
+        ).run({ keep: keepId, drop: dropId });
+        db.prepare(
+            `DELETE FROM comparisons
+             WHERE (winner_id = @keep AND loser_id = @drop) OR (winner_id = @drop AND loser_id = @keep)`,
+        ).run({ keep: keepId, drop: dropId });
+        db.prepare(`UPDATE comparisons SET winner_id = @keep WHERE winner_id = @drop`).run({ keep: keepId, drop: dropId });
+        db.prepare(`UPDATE comparisons SET loser_id = @keep WHERE loser_id = @drop`).run({ keep: keepId, drop: dropId });
+    })();
 }

@@ -15,6 +15,7 @@ import {
     getFilesByFolder,
     ignoreDuplicates,
     markFileMissingById,
+    mergeDuplicate,
     setFileEdits,
 } from "../db";
 import { FORMAT_CHOICES, editPlan, hasEdits } from "../edit";
@@ -337,6 +338,35 @@ export function registerFilesHandlers(): void {
         record(`Ignored ${fileIds.length} duplicates`, () => ignoreDuplicates(fileIds)),
     );
     ipcMain.handle("get-duplicate-ignores", () => getDuplicateIgnores());
+    // The end of a duplicates round: each copy that goes leaves its tags,
+    // noes and picks to the one kept, then goes; copies kept as "not a
+    // copy" are set aside for good. One undo step.
+    ipcMain.handle(
+        "duplicates:finish",
+        async (_event, merges: { keep: number; drop: number }[], apart: [number, number][]) => {
+            const ms = (Array.isArray(merges) ? merges : []).filter(
+                (m) => typeof m?.keep === "number" && typeof m?.drop === "number" && m.keep !== m.drop,
+            );
+            const aside = (Array.isArray(apart) ? apart : []).filter(
+                (p) => Array.isArray(p) && typeof p[0] === "number" && typeof p[1] === "number",
+            );
+            const dropIds = [...new Set(ms.map((m) => m.drop))];
+            const label =
+                dropIds.length > 0
+                    ? `Duplicates: deleted ${filesLabel(dropIds)}`
+                    : `Duplicates: set aside ${plural(aside.length, "pair")}`;
+            const failed = await deleteFiles(dropIds, label, (step) =>
+                step.db(() => {
+                    // Only copies that really went (one that couldn't be
+                    // moved keeps its own answers).
+                    for (const m of ms) if (getFileById(m.drop)?.status === "missing") mergeDuplicate(m.keep, m.drop);
+                    for (const p of aside) ignoreDuplicates(p);
+                }),
+            );
+            if (ms.length > 0) picksChanged();
+            return failed;
+        },
+    );
     ipcMain.on("drag-file-out", (event, file: DbFile) => {
         if (!file || !library.rootPath) return;
         const filePath = join(library.rootPath, file.path);

@@ -870,3 +870,28 @@ Stats → Tags: the tag web (restart the app first: new main code)
     paler still = fewer files answered
 [ ] Click a tag joined only by violet arrows (tag links): its linked tags
     show around it, not the tag alone; same for tags with grey lines
+
+Duplicates round (Pass lobby → Cull → Duplicates; restart first: new main code)
+[ ] Pass lobby, under Cull: "Duplicates" with Look for duplicates (or Look
+    again), progress + Stop while looking, then "N groups · M copies to
+    decide" and Start; groups already set aside don't show
+[ ] Start: two copies side by side, each with name, pixels · size · date,
+    "+2 tags, 1 no from the other copy" (or "Nothing new…"), Keep this
+[ ] Lens: Q / E or the mouse moves the white frame; Space keeps the framed
+    copy; the strip says Group 1 / N (and "copy 3 of 5" in a bigger group)
+[ ] Winner stays: in a group of 3+, the copy kept meets the next one; the
+    one shown against it now counts the copies already going in its "+…"
+[ ] W (or Keep both): the shown copy stays, the group goes on without it;
+    it never shows with that copy again (after Done / Delete)
+[ ] G opens the framed copy in the file view; Esc back
+[ ] End card: counts; Space or Review & delete opens the review: copies
+    going with a red frame, the kept copy in the corner; click one = kept
+    (again = going); Delete N copies on the left; Esc / Back closes
+[ ] Only "keep both" picks: the end card says Done; Done saves them
+[ ] After Delete: the kept copies have the dropped copies' own tags and
+    noes (yes beats no: a tag on either wins over a no); folder tags didn't
+    move; Compare picks moved over (rank / settled from both)
+[ ] ⌘Z once: copies back, tags/noes/picks as before, set-aside pairs
+    forgotten
+[ ] Exit mid-way with picks made: "Leave the duplicates?"; nothing deleted
+[ ] Model view's Duplicates screen still works as before

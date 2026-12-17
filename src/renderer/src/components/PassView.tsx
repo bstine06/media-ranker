@@ -8,6 +8,8 @@ import { useInspectKeys } from "./lane";
 import PassLobby from "./PassLobby";
 import PassRun from "./PassRun";
 import CullRun from "./CullRun";
+import DupRun from "./DupRun";
+import { startDupRound, type DupRound } from "@renderer/lib/dupRound";
 import { type CullRound, cullFromSaved, cullToSaved, heldRound, savedCullIds } from "@renderer/lib/cull";
 import { HELD_CULL_EVENT } from "@renderer/lib/heldCull";
 import SingleFileView from "./SingleFileView";
@@ -72,6 +74,11 @@ export default function PassView({
         return () => clearTimeout(t);
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [cull]);
+
+    // A duplicates round (lib/dupRound): kept while away from the view, not
+    // across restarts; dropped on Exit or once it's finished.
+    const [dup, setDup] = useState<DupRound | null>(null);
+    useEffect(() => setDup(null), [rootPath]);
 
     // Cull first: a folder's held files (main/held.ts), started from Browse.
     // Its place is saved per folder; Exit leaves it for later, finishing
@@ -148,7 +155,7 @@ export default function PassView({
     // with the dim (see Liftable).
     const liftFade = inspect ? { opacity: dimmed ? 0 : 1, ms: fadeMs } : null;
     useInspectKeys({
-        active: active && ((!!run && runActive) || !!cull || !!held),
+        active: active && ((!!run && runActive) || !!cull || !!held || !!dup),
         pickingRef,
         inspected: !!inspect || !!peekFile,
         closeInspected: peekFile?.close ?? closeInspected,
@@ -161,11 +168,33 @@ export default function PassView({
     useEffect(() => {
         if (active && going) setOpenedFor(rootPath);
     }, [active, going, rootPath]);
-    const running = going && (active || openedFor === rootPath) && !cull && !held;
+    const running = going && (active || openedFor === rootPath) && !cull && !held && !dup;
     const shownCull = held ? null : cull;
+    const shownDup = held || shownCull ? null : dup;
     return (
         <div className="relative flex flex-1 flex-col overflow-hidden bg-neutral-950">
-            {!running && !shownCull && !held && !inspect && <PassLobby active={active} onStartCull={setCull} />}
+            {!running && !shownCull && !held && !shownDup && !inspect && (
+                <PassLobby
+                    active={active}
+                    onStartCull={setCull}
+                    onStartDuplicates={(groups) => setDup(startDupRound(groups))}
+                />
+            )}
+            {shownDup && rootPath && (
+                <div
+                    className="flex flex-1 flex-col overflow-hidden"
+                    style={{ opacity: dimmed ? 0.06 : 1, transition: `opacity ${fadeMs}ms ease-out` }}
+                >
+                    <DupRun
+                        round={shownDup}
+                        setRound={setDup}
+                        active={active && !inspecting}
+                        rootPath={rootPath}
+                        onInspect={openInspected}
+                        onExit={() => setDup(null)}
+                    />
+                </div>
+            )}
             {held && rootPath && (
                 <div
                     className="flex flex-1 flex-col overflow-hidden"

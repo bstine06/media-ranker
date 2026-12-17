@@ -224,6 +224,8 @@ declare global {
             clearPassRun: () => Promise<void>;
             /** What per-tag coverage is worked out from (threshold applied
              *  in the renderer), over the library or a scope. */
+            /** A duplicates round's end: merges, then the dropped copies go; names that couldn't. */
+            duplicatesFinish: (merges: { keep: number; drop: number }[], apart: [number, number][]) => Promise<string[]>;
             getTagWeb: (folderPrefixes?: string[] | null, filter?: FilterNode | null) => Promise<TagWebData>;
             getTagCoverage: (
                 folderPrefixes?: string[] | null,

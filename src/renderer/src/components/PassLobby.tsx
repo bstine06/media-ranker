@@ -28,6 +28,7 @@ import type { DbFile, TierSize } from "@renderer/shared/types/types";
 import { startCull, cullCount, type CullRound } from "@renderer/lib/cull";
 import { typedTier } from "@renderer/lib/tierSize";
 import { useModelSkills } from "@renderer/hooks/useModelSkills";
+import DupLobby from "./DupLobby";
 
 // The pass lobby: the Pass view's home, where a pass starts. Not a dialog,
 // so the sidebar's collections and tag filter stay usable: the files come
@@ -79,10 +80,13 @@ const primary = "rounded bg-neutral-200 px-5 py-2 font-medium text-neutral-900 h
 export default function PassLobby({
     active,
     onStartCull,
+    onStartDuplicates,
 }: {
     active: boolean;
     /** Start a cull round (see lib/cull). */
     onStartCull: (round: CullRound) => void;
+    /** Start a duplicates round (see lib/dupRound). */
+    onStartDuplicates: (groups: DbFile[][]) => void;
 }): JSX.Element | null {
     const { lobby, updateOwn, startRun, run, resumeRun } = usePass();
     const unfinished = run && isUnfinished(run) ? run : null;
@@ -276,6 +280,7 @@ export default function PassLobby({
                 )}
 
                 <CullSection active={on} scopeKey={scopeKey} dataVersion={dataVersion} onStart={onStartCull} />
+                <DupLobby active={on} onStart={onStartDuplicates} />
 
                 {coverage && (
                     <ModelSection

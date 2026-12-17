@@ -454,6 +454,9 @@ const api = {
         return () => ipcRenderer.removeListener("held:changed", listener);
     },
 
+    duplicatesFinish: (merges: { keep: number; drop: number }[], apart: [number, number][]): Promise<string[]> =>
+        ipcRenderer.invoke("duplicates:finish", merges, apart),
+
     getTagWeb: (folderPrefixes: string[] | null = null, filter: FilterNode | null = null): Promise<TagWebData> =>
         ipcRenderer.invoke("get-tag-web", folderPrefixes, filter),
 
