@@ -515,7 +515,9 @@ declare global {
             modelFindDuplicates: () => Promise<import("./src/shared/types/types").DuplicateState>;
             modelStopDuplicates: () => Promise<void>;
             onModelDuplicates: (callback: (s: import("./src/shared/types/types").DuplicateState) => void) => () => void;
-            modelLearn: (force?: boolean) => Promise<import("./src/shared/types/types").SkillsState>;
+            /** Checks the tags that need it (force: any with new answers;
+             *  with tagId, only that one). */
+            modelLearn: (force?: boolean, tagId?: number) => Promise<import("./src/shared/types/types").SkillsState>;
             /** The checks as they stand, without starting any. */
             modelSkillsState: () => Promise<import("./src/shared/types/types").SkillsState>;
             onModelSkills: (

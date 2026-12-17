@@ -640,7 +640,8 @@ const api = {
     modelSearchHistory: (): Promise<string[]> => ipcRenderer.invoke("model:search-history"),
     modelSearchHistoryRemove: (text: string): Promise<void> => ipcRenderer.invoke("model:search-history-remove", text),
     modelSearchHistoryClear: (): Promise<void> => ipcRenderer.invoke("model:search-history-clear"),
-    modelLearn: (force?: boolean): Promise<SkillsState> => ipcRenderer.invoke("model:learn", force),
+    modelLearn: (force?: boolean, tagId?: number): Promise<SkillsState> =>
+        ipcRenderer.invoke("model:learn", force, tagId),
     modelSkillsState: (): Promise<SkillsState> => ipcRenderer.invoke("model:skills-state"),
     onModelSkills: (callback: (s: SkillsState) => void) => {
         const handler = (_: unknown, s: SkillsState) => callback(s);

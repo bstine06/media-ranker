@@ -764,3 +764,20 @@ Background work in the sidebar (progress lines)
     a small bar next to the Model heading; with no doubts/suggestions yet,
     the Model heading shows with just that line
 [ ] Several at once (e.g. checking + measuring): each on its own line
+
+What the Model can see: moved to Tag Manager
+[ ] Tag Manager list: tags the Model can see have a small green eye at the
+    row's end; tags it can't see a red crossed-out eye; all others nothing
+[ ] Hover an eye: "Model: Can see it · 87% right" (or "Can't see it · …")
+[ ] Long tag names still truncate; the eye stays visible at the end
+[ ] Search the Tag Manager for a tag: its eye shows in the results too
+[ ] Click a tag: under "Description for the Model", a line "Model: Can see
+    it · 87% right" (verdict coloured, rest dim); hover explains the checks
+[ ] Tag with too few answers: "Model: Needs more answers · 3 more yes"
+[ ] Tag with no answers / full coverage off / no Model: no Model line
+[ ] Tag with new answers since checked: "N new answers since checked" +
+    Check again; click it: "checking again…", then the new result; only
+    that tag is checked
+[ ] Change a tag's description: its line goes to checking, then updates
+[ ] Model view: the "What it can see" table is gone; the green "Ready" line
+    mentions Tag Manager; reading, Pause, Go faster, Duplicates unchanged

@@ -13,6 +13,10 @@ import {
 import { useSettings } from "@renderer/contexts/SettingsContext";
 import { usePass } from "@renderer/contexts/PassContext";
 import TagCoverageView, { TagCoverageSummary, useTagCoverage } from "./TagCoverageView";
+import { useTagSkills } from "@renderer/hooks/useTagSkills";
+import { EyeIcon } from "./icons/EyeIcon";
+import { CHECK_HINT, RIGHT_HINT, needs, pct, skillSummary, verdictText } from "@renderer/lib/tagSkill";
+import type { SkillsState, TagSkill } from "@renderer/shared/types/types";
 import { typedTagName } from "@renderer/lib/tagName";
 import ConfirmDialog from "./ConfirmDialog";
 import { PendingState, usePendingChange } from "@renderer/contexts/PendingChangeContext";
@@ -492,10 +496,12 @@ function TagEditor({
     tag,
     onDone,
     coverage,
+    model,
 }: {
     tag: DbTagWithCategory;
     onDone: () => void;
     coverage: TagCoverage | null;
+    model: ReturnType<typeof useTagSkills>;
 }) {
     const [name, setName] = useState(tag.name);
     const [categoryId, setCategoryId] = useState<number | null>(
@@ -643,6 +649,7 @@ function TagEditor({
                 <p className="text-[11px] text-neutral-600">
                     What the tag shows, in plain words. Helps the Model most while a tag has few answers.
                 </p>
+                <ModelLine tagId={tag.id} skills={model.skills} skill={model.byTag.get(tag.id)} onCheckAgain={model.checkAgain} />
             </div>
 
             {(() => {
@@ -722,6 +729,76 @@ function TagEditor({
 // "kitten" implies "cat": anything tagged kitten also gets cat (inherited,
 // like a folder's tags). Links save straight away, after a confirm when
 // they change any files.
+
+/** The Model's result for the tag: the verdict, then the rest dimmed
+ *  (enough to skip). Nothing when it has none (no answers, full coverage
+ *  off, no Model). */
+function ModelLine({
+    tagId,
+    skills,
+    skill: k,
+    onCheckAgain,
+}: {
+    tagId: number;
+    skills: SkillsState | null;
+    skill: TagSkill | undefined;
+    onCheckAgain: (tagId: number) => void;
+}) {
+    const checkingThis = skills?.checking?.tagId === tagId;
+    if (!k) {
+        if (!checkingThis) return null;
+        return <p className="text-[11px] text-neutral-400">Model: checking…</p>;
+    }
+    const verdict =
+        k.verdict === "sees" ? "text-emerald-300" : k.verdict === "cant" ? "text-red-300" : "text-neutral-300";
+    const rest = k.updating
+        ? checkingThis
+            ? "checking again…"
+            : "waiting to check again"
+        : k.verdict === "more"
+          ? needs(k)
+          : k.auc != null
+            ? `${pct(k.auc)} right`
+            : null;
+    return (
+        <div className="flex flex-col gap-0.5 text-[11px]" title={CHECK_HINT}>
+            <p>
+                <span className="text-neutral-500">Model: </span>
+                <span className={verdict}>{verdictText(k)}</span>
+                {rest && (
+                    <span className="text-neutral-500" title={k.auc != null && !k.updating ? RIGHT_HINT : undefined}>
+                        {" · "}
+                        {rest}
+                    </span>
+                )}
+            </p>
+            {!k.updating && k.newSince != null && (
+                <p className="flex items-center gap-2 text-neutral-500">
+                    {k.newSince} new answer{k.newSince === 1 ? "" : "s"} since checked
+                    <button
+                        onClick={() => onCheckAgain(tagId)}
+                        className="rounded px-1.5 py-0.5 text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200"
+                    >
+                        Check again
+                    </button>
+                </p>
+            )}
+        </div>
+    );
+}
+
+/** A tag row's eye: can see it / can't see it; nothing without a verdict. */
+function SkillEye({ skill }: { skill: TagSkill | undefined }) {
+    if (!skill || (skill.verdict !== "sees" && skill.verdict !== "cant")) return null;
+    return (
+        <span title={`Model: ${skillSummary(skill)}`} className="ml-auto flex-shrink-0">
+            <EyeIcon
+                crossed={skill.verdict === "cant"}
+                className={`h-3.5 w-3.5 ${skill.verdict === "sees" ? "text-emerald-300/70" : "text-red-300/70"}`}
+            />
+        </span>
+    );
+}
 
 function TagLinksEditor({ tag }: { tag: DbTagWithCategory }) {
     const { allTags, implications, tagMap, refreshTags, addImplication, removeImplication } =
@@ -1069,6 +1146,7 @@ export default function TagManagerView({
     const { openLobby } = usePass();
     const [tab, setTab] = useState<"tags" | "coverage" | "collections">("tags");
     const coverage = useTagCoverage(active);
+    const model = useTagSkills(active);
     // The tag a dragged tag would be dropped in front of.
     const [dropBeforeId, setDropBeforeId] = useState<number | null>(null);
     const [focus, setFocus] = useState<FocusTarget>(null);
@@ -1412,7 +1490,8 @@ export default function TagManagerView({
                                                     >
                                                         {category.icon ?? "●"}
                                                     </span>
-                                                    {tag.name}
+                                                    <span className="truncate">{tag.name}</span>
+                                                    <SkillEye skill={model.byTag.get(tag.id)} />
                                                 </button>
                                             ))}
                                     </div>
@@ -1480,7 +1559,8 @@ export default function TagManagerView({
                                             }`}
                                         >
                                             <span className="w-1.5 h-1.5 rounded-full bg-neutral-700 flex-shrink-0" />
-                                            {tag.name}
+                                            <span className="truncate">{tag.name}</span>
+                                            <SkillEye skill={model.byTag.get(tag.id)} />
                                         </button>
                                     ))}
                             </div>
@@ -1522,6 +1602,7 @@ export default function TagManagerView({
                             tag={focus.item}
                             onDone={handleDone}
                             coverage={coverage}
+                            model={model}
                         />
                     )}
                 </div>

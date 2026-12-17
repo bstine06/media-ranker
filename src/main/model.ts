@@ -748,7 +748,9 @@ const shown = (r: TagSkill): TagSkill => {
     return rest;
 };
 
-function learnTags(force = false): SkillsState {
+/** `force`: tags with any new answers are checked again (only `onlyTag`,
+ *  if given). */
+function learnTags(force = false, onlyTag?: number): SkillsState {
     if (!installed || !root || !index) return { list: [], done: true, checking: null };
     loadSkills();
     const read = new Set(
@@ -799,7 +801,7 @@ function learnTags(force = false): SkillsState {
         // And before their moments were (tags it sees).
         if (c.result.verdict === "sees" && !c.result.momentsKept) return true;
         if (c.key === t.key) return false;
-        if (force || c.description !== t.descKey) return true;
+        if ((force && (onlyTag == null || onlyTag === t.id)) || c.description !== t.descKey) return true;
         const n = changed(t, c);
         // Too few answers last time: any change might settle it.
         if (c.result.auc == null) return n > 0;
@@ -1225,7 +1227,9 @@ export function initModel(): void {
     }, 20_000);
 
     ipcMain.handle("model:status", () => getModelStatus());
-    ipcMain.handle("model:learn", (_e, force?: boolean) => learnTags(!!force));
+    ipcMain.handle("model:learn", (_e, force?: boolean, tagId?: number) =>
+        learnTags(!!force, typeof tagId === "number" ? tagId : undefined),
+    );
     // Where the checks are, without starting any (the sidebar, Pass's lobby).
     ipcMain.handle("model:skills-state", () => skills);
     ipcMain.handle("model:search", (_e, text: string, candidates: number[] | null) => searchFiles(text, candidates));

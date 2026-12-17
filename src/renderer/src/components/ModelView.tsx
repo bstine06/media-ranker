@@ -1,15 +1,12 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useModelStatus } from "@renderer/hooks/useModelStatus";
-import { useTags } from "@renderer/contexts/TagsContext";
-import type { ModelStatus, SkillsState, TagSkill, View } from "@renderer/shared/types/types";
-import { fullCoverage } from "@renderer/lib/fullCoverage";
+import type { ModelStatus, View } from "@renderer/shared/types/types";
 import ModelDuplicates from "./ModelDuplicates";
-import { TagDescription } from "./TagDescription";
 
 // Model: the opt-in download of SigLIP 2 and the background reading of the
 // library (an embedding per image and per sampled video frame; main/model.ts),
-// what it can see per tag (with tag descriptions), and duplicates. Search and
-// find similar live in Browse.
+// and duplicates. Search and find similar live in Browse; what it can see
+// per tag, in Tag Manager.
 
 const count = (n: number): string => Math.round(n).toLocaleString();
 const gb = (bytes: number): string =>
@@ -216,10 +213,11 @@ function Indexing({ s }: { s: ModelStatus }): JSX.Element {
                 </div>
             )}
 
-            {s.library && (
-                <div className="!max-w-none">
-                    <Skills allRead={s.pending === 0} read={s.done} />
-                </div>
+            {s.library && s.done > 0 && (
+                <p className="text-xs text-emerald-300/90">
+                    Ready: search and Similar in Browse, duplicates below, and what it can see per tag in Tag
+                    Manager. Files not read yet join in as they're read.
+                </p>
             )}
 
             <div className="border-t border-neutral-800 pt-4">
@@ -249,147 +247,6 @@ function Indexing({ s }: { s: ModelStatus }): JSX.Element {
             </div>
         </div>
     );
-}
-
-const pct = (a: number) => `${Math.round(a * 100)}%`;
-const RIGHT_HINT =
-    "Shown a file with the tag and one without (from answers it wasn't learning from), how often it picks the one with the tag. 50% is a coin flip.";
-
-/** Per tag: learned from its yes and no answers, then tested on answers it
- *  wasn't shown (main/modelLearner.ts). */
-function Skills({ allRead, read }: { allRead: boolean; read: number }): JSX.Element {
-    const { allTags } = useTags();
-    const [skills, setSkills] = useState<SkillsState | null>(null);
-    // Descriptions count in the learning: a changed one checks that tag again.
-    // (And so does turning full coverage on or off.)
-    const descriptions = allTags.map((t) => `${t.id}:${fullCoverage(t)}:${t.description ?? ""}:${t.description_off ?? 0}`).join("|");
-    useEffect(() => {
-        let live = true;
-        window.api
-            .modelLearn()
-            .then((r) => live && setSkills(r))
-            .catch(() => {});
-        const off = window.api.onModelSkills((r) => live && setSkills({ ...r, list: [...r.list] }));
-        return () => {
-            live = false;
-            off();
-        };
-        // Again once the library is all read (more answers are usable).
-    }, [allRead, allRead ? read : 0, descriptions]);
-    if (!skills) return <></>;
-    const name = (id: number) => allTags.find((t) => t.id === id)?.name ?? "?";
-    const order = { sees: 0, more: 1, cant: 2 };
-    // Tags with a description but no answers yet get a row too.
-    const described = allTags
-        .filter((t) => t.description && !t.description_off && fullCoverage(t) && !skills.list.some((k) => k.id === t.id))
-        .map((t): TagSkill => ({ id: t.id, yes: 0, no: 0, verdict: "more", auc: null }));
-    const list = [...skills.list, ...(skills.done ? described : [])].sort(
-        (a, b) => order[a.verdict] - order[b.verdict] || (b.auc ?? 0) - (a.auc ?? 0) || b.yes + b.no - (a.yes + a.no),
-    );
-    return (
-        <div className="space-y-3">
-            <div>
-                <p className="mb-3 max-w-2xl text-xs text-emerald-300/90">
-                    Ready: search and Similar in Browse, duplicates below. Files not read yet
-                    join in as they're read.
-                </p>
-                <h3 className="text-sm font-semibold text-neutral-200">What it can see</h3>
-                <p className="max-w-2xl text-xs text-neutral-500">
-                    Only an assessment: nothing waits for it. Learned from each tag's answers (tags and noes), then
-                    tested on answers it wasn't learning from. Tags with full coverage off are left out. Results are
-                    kept; a tag is checked again after 10 new answers (or a fifth more), or a new description.
-                    A description gives a tag a head start: with few answers the Model leans on the words, and less
-                    as answers come in.
-                    {!allRead && " Files not read yet aren't counted."}
-                </p>
-            </div>
-            {list.length === 0 && skills.done ? (
-                <p className="text-neutral-500">No tags have answers yet.</p>
-            ) : (
-                <table className="w-full text-sm">
-                    <thead>
-                        <tr className="border-b border-neutral-800 text-left text-xs text-neutral-500">
-                            <th className="py-2 pr-4 font-normal">Tag</th>
-                            <th className="py-2 pr-4 text-right font-normal">Answers</th>
-                            <th className="py-2 pr-4 font-normal">Result</th>
-                            <th className="py-2 text-right font-normal" title={RIGHT_HINT}>
-                                Right
-                            </th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {list.map((k) => (
-                            <tr
-                                key={k.id}
-                                className={`border-b border-neutral-800/60 ${k.updating ? "opacity-50" : ""}`}
-                            >
-                                <td className="py-2 pr-4 text-neutral-200">
-                                    <div>{name(k.id)}</div>
-                                    <div className="mt-1">
-                                        <TagDescription tagId={k.id} compact />
-                                    </div>
-                                </td>
-                                <td className="py-2 pr-4 text-right tabular-nums text-neutral-400">
-                                    {k.yes} yes · {k.no} no
-                                </td>
-                                <td className="py-2 pr-4">
-                                    {k.updating ? (
-                                        <span className="text-neutral-400">
-                                            {skills.checking?.tagId === k.id ? "Checking again…" : "Waiting to check again"}
-                                        </span>
-                                    ) : k.verdict === "sees" ? (
-                                        <span className="text-emerald-300">Can see it</span>
-                                    ) : k.verdict === "cant" ? (
-                                        <span className="text-red-300">Can't see it</span>
-                                    ) : (
-                                        <span className="text-neutral-400">
-                                            Needs more answers
-                                            <span className="text-neutral-500"> · {needs(k)}</span>
-                                        </span>
-                                    )}
-                                    {!k.updating && k.newSince != null && (
-                                        <div className="text-[11px] text-neutral-500">
-                                            {k.newSince} new answer{k.newSince === 1 ? "" : "s"} since checked
-                                        </div>
-                                    )}
-                                </td>
-                                <td className="py-2 text-right tabular-nums text-neutral-400" title={RIGHT_HINT}>
-                                    {k.auc == null ? "" : pct(k.auc)}
-                                </td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            )}
-            {skills.done && list.some((k) => k.newSince != null) && (
-                <button
-                    onClick={() =>
-                        void window.api
-                            .modelLearn(true)
-                            .then((r) => setSkills({ ...r, list: [...r.list] }))
-                            .catch(() => {})
-                    }
-                    className="rounded border border-neutral-700 px-2.5 py-1 text-xs text-neutral-300 hover:bg-neutral-800"
-                >
-                    Check again
-                </button>
-            )}
-            {skills.checking && (
-                <p className="text-xs tabular-nums text-neutral-500">
-                    Checking tags · {skills.checking.done} of {skills.checking.total}
-                    {skills.checking.tagId != null && ` · ${name(skills.checking.tagId)}`}
-                </p>
-            )}
-        </div>
-    );
-}
-
-/** What a tag without a result yet is short of. */
-function needs(k: TagSkill): string {
-    const yes = Math.max(0, 5 - k.yes);
-    const no = Math.max(0, 5 - k.no);
-    if (yes || no) return [yes && `${yes} more yes`, no && `${no} more no`].filter(Boolean).join(", ");
-    return "not sure yet";
 }
 
 function Problem({
