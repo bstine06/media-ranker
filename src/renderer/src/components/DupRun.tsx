@@ -1,7 +1,9 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import type { DbFile, DbTag, FileNo } from "@renderer/shared/types/types";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import type { DbFile, DbTag, FileNo, View } from "@renderer/shared/types/types";
 import { KEYS, isTyping } from "@renderer/lib/keys";
 import { formatFileSize, toMediaUrl } from "@renderer/lib/media";
+import { turnedAspect } from "@renderer/lib/turn";
+import { INSPECT_MS, INSPECT_OUT_MS } from "@renderer/lib/inspect";
 import { plural } from "@renderer/lib/pending";
 
 const copies = (n: number): string => `${n} ${n === 1 ? "copy" : "copies"}`;
@@ -18,10 +20,10 @@ import {
     dupToggleSpared,
     type DupRound,
 } from "@renderer/lib/dupRound";
-import { MediaScope, MediaSpot } from "@renderer/media/MediaLayer";
+import { MediaScope, MediaSpot, type TileShape } from "@renderer/media/MediaLayer";
 import ThumbnailImage from "@renderer/shared/components/ThumbnailImage";
 import { TrashIcon } from "./icons/TrashIcon";
-import { PeekThumb } from "./FolderPeek";
+import { PeekFile, PeekThumb } from "./FolderPeek";
 import ConfirmDialog from "./ConfirmDialog";
 
 // A duplicates round, running (see lib/dupRound): each group of near-copies
@@ -112,6 +114,9 @@ export default function DupRun({
     setRound,
     active,
     rootPath,
+    setView,
+    onCompare,
+    onPeekFile,
     onInspect,
     onExit,
 }: {
@@ -119,6 +124,10 @@ export default function DupRun({
     setRound: React.Dispatch<React.SetStateAction<DupRound | null>>;
     active: boolean;
     rootPath: string;
+    setView: (view: View) => void;
+    onCompare: (file: DbFile) => void;
+    /** A file opened over the review (and how to close it: Esc, G), or gone. */
+    onPeekFile: (close: (() => void) | null) => void;
     onInspect: (file: DbFile) => void;
     /** Out to the lobby (the round is dropped: nothing deleted). */
     onExit: () => void;
@@ -268,6 +277,10 @@ export default function DupRun({
                         <DupReview
                             round={round}
                             rootPath={rootPath}
+                            active={active}
+                            setView={setView}
+                            onCompare={onCompare}
+                            onFileView={onPeekFile}
                             deleting={deleting}
                             onToggle={(id) => update((r) => dupToggleSpared(r, id))}
                             onDelete={() => void finish()}
@@ -445,11 +458,16 @@ function EndCard({
 /**
  * The copies going, before they go, each with the copy it leaves its tags,
  * noes and picks to (in its corner). A click keeps one (both copies stay);
- * again, and it goes again. Delete on the left: one undo step.
+ * again, and it goes again. G: the file view, Q / E through them. Delete on
+ * the left: one undo step.
  */
 function DupReview({
     round,
     rootPath,
+    active,
+    setView,
+    onCompare,
+    onFileView,
     deleting,
     onToggle,
     onDelete,
@@ -457,6 +475,10 @@ function DupReview({
 }: {
     round: DupRound;
     rootPath: string;
+    active: boolean;
+    setView: (view: View) => void;
+    onCompare: (file: DbFile) => void;
+    onFileView: (close: (() => void) | null) => void;
     deleting: boolean;
     onToggle: (fileId: number) => void;
     onDelete: () => void;
@@ -464,21 +486,77 @@ function DupReview({
 }): JSX.Element {
     const list = dupGoing(round);
     const going = list.filter((x) => !round.spared.includes(x.file.id)).length;
+    const files = list.map((x) => x.file);
     const closeRef = useRef(onClose);
     closeRef.current = onClose;
+
+    // ── G: a file open over it, Q / E through the copies going (as in the
+    // cull's review) ──
+    const [view, setOpened] = useState<{
+        file: DbFile;
+        arrive: TileShape | null;
+        poster?: string;
+        shown: boolean;
+        closing: boolean;
+    } | null>(null);
+    const viewRef = useRef(view);
+    viewRef.current = view;
+    const filesRef = useRef(files);
+    filesRef.current = files;
+    const scrollRef = useRef<HTMLDivElement>(null);
+    const tileOf = (file: DbFile): { shape: TileShape; poster: string } | null => {
+        const box = scrollRef.current;
+        const el = box?.querySelector<HTMLElement>(`[data-peek-id="${file.id}"]`);
+        const img = el?.querySelector<HTMLImageElement>("img");
+        if (!box || !el || !img?.naturalWidth || !img.naturalHeight) return null;
+        const rect = el.getBoundingClientRect();
+        const b = box.getBoundingClientRect();
+        if (rect.width === 0 || rect.bottom <= b.top || rect.top >= b.bottom) return null;
+        return { shape: { rect, aspect: turnedAspect(file, img.naturalWidth / img.naturalHeight) }, poster: img.src };
+    };
+    const openFile = (file: DbFile): void => {
+        const t = tileOf(file);
+        setOpened({ file, arrive: t?.shape ?? null, poster: t?.poster, shown: false, closing: false });
+    };
+    const openRef = useRef(openFile);
+    openRef.current = openFile;
+    const closeFile = useCallback(() => {
+        if (!viewRef.current || viewRef.current.closing) return;
+        requestAnimationFrame(() => requestAnimationFrame(() => setOpened((v) => v && { ...v, closing: true })));
+    }, []);
+    const viewOpen = view != null;
+    useLayoutEffect(() => {
+        if (!viewOpen) return;
+        onFileView(closeFile);
+        return () => onFileView(null);
+    }, [viewOpen, closeFile, onFileView]);
+
     useEffect(() => {
         const onKey = (e: KeyboardEvent) => {
-            if (e.code !== "Escape") return;
-            e.preventDefault();
-            e.stopImmediatePropagation();
-            closeRef.current();
+            if (e.metaKey || e.ctrlKey || e.altKey) return;
+            // A file open: its keys.
+            if (viewRef.current) return;
+            if (e.code === "Escape") {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                closeRef.current();
+            } else if (e.code === "KeyG") {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                const el = e.repeat ? null : scrollRef.current?.querySelector<HTMLElement>("[data-peek-id]:hover");
+                const file = el && filesRef.current.find((f) => f.id === Number(el.dataset.peekId));
+                if (file) openRef.current(file);
+            }
         };
         window.addEventListener("keydown", onKey, true);
         return () => window.removeEventListener("keydown", onKey, true);
     }, []);
+    const dimmed = !!view?.shown && !view.closing;
+
     return (
+        <>
         <div
-            data-modal="dup-review"
+            data-modal={view && !view.closing ? undefined : "dup-review"}
             className="absolute inset-0 z-30 flex items-center justify-center bg-black/70 p-6"
             onMouseDown={(e) => e.target === e.currentTarget && onClose()}
         >
@@ -489,7 +567,7 @@ function DupReview({
                         In the corner: the copy kept, which gets their tags, noes and picks · click a file to keep it
                     </span>
                 </div>
-                <div className="min-h-0 flex-1 overflow-y-auto px-4">
+                <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-4" style={{ overflowAnchor: "none" }}>
                     <div className="flex flex-wrap items-start gap-1">
                         {list.map(({ file, keep }) => {
                             const spared = round.spared.includes(file.id);
@@ -501,7 +579,7 @@ function DupReview({
                                     title={spared ? "Delete this copy after all" : "Keep this copy too"}
                                 >
                                     <div className={spared ? "opacity-30" : ""}>
-                                        <PeekThumb file={file} rootPath={rootPath} losing={false} previewOff={false} />
+                                        <PeekThumb file={file} rootPath={rootPath} losing={false} previewOff={viewOpen} />
                                     </div>
                                     {!spared ? (
                                         <>
@@ -538,9 +616,40 @@ function DupReview({
                     <button onClick={onClose} className="text-sm text-neutral-400 hover:text-neutral-100">
                         Back
                     </button>
-                    <span className="ml-auto text-[11px] text-neutral-500">Esc back · ⌘Z undoes the delete</span>
+                    <span className="ml-auto text-[11px] text-neutral-500">
+                        Esc back · G file view · ⌘Z undoes the delete
+                    </span>
                 </div>
             </div>
         </div>
+        {view && (
+            <div className="absolute inset-0 z-[31] flex flex-col">
+                <div
+                    className="absolute inset-0 bg-neutral-950"
+                    style={{
+                        opacity: dimmed ? 0.94 : 0,
+                        transition: `opacity ${view.closing ? INSPECT_OUT_MS : INSPECT_MS}ms ease-out`,
+                    }}
+                />
+                <PeekFile
+                    files={files}
+                    first={view.file}
+                    active={active}
+                    rootPath={rootPath}
+                    setView={setView}
+                    onCompare={onCompare}
+                    onClose={closeFile}
+                    inspect={{
+                        closing: view.closing,
+                        onShown: () => setOpened((v) => (v && !v.shown ? { ...v, shown: true } : v)),
+                        onClosed: () => setOpened(null),
+                        arriveFrom: () => viewRef.current?.arrive ?? null,
+                        posterUrl: view.poster,
+                        leaveTo: (f) => tileOf(f)?.shape ?? null,
+                    }}
+                />
+            </div>
+        )}
+        </>
     );
 }

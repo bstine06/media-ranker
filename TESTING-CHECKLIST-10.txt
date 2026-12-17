@@ -887,6 +887,8 @@ Duplicates round (Pass lobby → Cull → Duplicates; restart first: new main co
 [ ] End card: counts; Space or Review & delete opens the review: copies
     going with a red frame, the kept copy in the corner; click one = kept
     (again = going); Delete N copies on the left; Esc / Back closes
+[ ] Review: hover a copy + G opens it in the file view; Q / E step through
+    the copies going; Esc or G back to the review
 [ ] Only "keep both" picks: the end card says Done; Done saves them
 [ ] After Delete: the kept copies have the dropped copies' own tags and
     noes (yes beats no: a tag on either wins over a no); folder tags didn't
