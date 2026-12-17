@@ -14,7 +14,7 @@ import type { DbTag, DbTagWithCategory, FileNo } from "@renderer/shared/types/ty
 // it; nothing typed, it lists the tags used lately. In it: Tab / ↓ next,
 // Shift+Tab / ↑ back, two spaces in a row or Enter put the highlighted one
 // on, Esc leaves. A tag the file has shows ✓ and does nothing (× on its pill
-// takes it off); one it's marked no for shows a red "no". No tag of that
+// takes it off); one it's marked no for shows a red ⊘. No tag of that
 // name: the last row makes it.
 
 const RECENT_SHOWN = 8;
@@ -152,7 +152,7 @@ export function FileTagBox({
                                             <TagChip tag={row.tag} className={on ? "opacity-50" : ""} />
                                         </span>
                                         {on && <span className="text-neutral-400">✓</span>}
-                                        {no && <span className="text-[10px] font-semibold text-red-400">no</span>}
+                                        {no && <span className="text-red-400">⊘</span>}
                                     </>
                                 ) : (
                                     <>

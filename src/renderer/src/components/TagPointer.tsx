@@ -20,12 +20,12 @@ type OnFile = DbTag & { inherited?: boolean; inheritedVia?: string };
 export type PointerFile = { tags: OnFile[]; noIds: Set<number> };
 
 /** A picker row's mark: ✓ when the file has the tag (dim when it comes
- *  with the folder or another tag), a red "no" when it's marked no. */
+ *  with the folder or another tag), a red ⊘ when it's marked no. */
 function FileMark({ file, id }: { file: PointerFile | undefined; id: number }): JSX.Element | null {
     if (!file) return null;
     const on = file.tags.find((t) => t.id === id);
     if (on) return <span className={on.inherited ? "text-neutral-500" : "text-neutral-300"}>✓</span>;
-    if (file.noIds.has(id)) return <span className="text-[10px] font-semibold text-red-400">no</span>;
+    if (file.noIds.has(id)) return <span className="text-red-400" title="Marked no on this file">⊘</span>;
     return null;
 }
 

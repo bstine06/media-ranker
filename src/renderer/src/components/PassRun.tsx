@@ -226,7 +226,7 @@ export default function PassRun({
     const { tags: fileTags } = useFileTags(currentFile?.id ?? null);
     const onFile = tag ? (fileTags as (DbTag & { inherited?: boolean })[]).find((x) => x.id === tag.id) : undefined;
     const onFileUpper = upperTag ? fileTags.find((x) => x.id === upperTag.id) : undefined;
-    // For the picker's rows (✓ / no): noes loaded only while it's open.
+    // For the picker's rows (✓ / ⊘): noes loaded only while it's open.
     const fileNoes = useFileNoes(picking ? (currentFile?.id ?? null) : null, fileTags);
     const pointerFile = useMemo<PointerFile>(
         () => ({ tags: fileTags, noIds: new Set(fileNoes.map((n) => n.id)) }),

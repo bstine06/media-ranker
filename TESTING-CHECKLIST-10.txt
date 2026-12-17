@@ -816,12 +816,12 @@ Taste (Stats): what the Model learns from Compare picks
 Tag lists mark the file's tags and noes
 [ ] Pointer over a file, hold for the history: tags the file has show ✓
     (dim ✓ when they come with the folder or another tag); tags it's
-    marked no for show a red "no"; others show nothing
+    marked no for show a red ⊘; others show nothing
 [ ] Same in the pointer's search results (type a few letters) and in the
     1 / 2 lists
-[ ] In a pass: the picker's rows show ✓ / no for the current file; a no
+[ ] In a pass: the picker's rows show ✓ / ⊘ for the current file; a no
     from that pass shows right after marking it
 [ ] File view with the pointer put away (H), Tab into the box: recent and
-    searched tags show ✓ or a red "no" (hover: "Marked no on this file")
-[ ] Folder noes count too (a tag the folder says no to shows "no")
+    searched tags show ✓ or a red ⊘ (hover: "Marked no on this file")
+[ ] Folder noes count too (a tag the folder says no to shows ⊘)
 [ ] ⌘Z after tagging/marking no: the marks follow
