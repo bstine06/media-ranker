@@ -119,6 +119,10 @@ declare global {
             listPlayableCopies: () => Promise<{ hash: string; stage: "sound" | "silent"; path: string }[]>;
             /** Its path; "missing": the file isn't there; null: can't be made. */
             makePlayableCopy: (hash: string, stage: "sound" | "silent") => Promise<string | null>;
+            /** Copies being made while views wait (main/preparing.ts): done
+             *  of total since none were under way; 0 of 0 when idle. */
+            preparingStatus: () => Promise<{ done: number; total: number }>;
+            onPreparingStatus: (callback: (s: { done: number; total: number }) => void) => () => void;
             getThumbnailPath: (hash: string) => Promise<string | null>;
             getTags: (fileId: number) => Promise<DbTag[]>;
             addTag: (fileId: number, tag: string) => Promise<DbTag[]>;
@@ -512,6 +516,8 @@ declare global {
             modelStopDuplicates: () => Promise<void>;
             onModelDuplicates: (callback: (s: import("./src/shared/types/types").DuplicateState) => void) => () => void;
             modelLearn: (force?: boolean) => Promise<import("./src/shared/types/types").SkillsState>;
+            /** The checks as they stand, without starting any. */
+            modelSkillsState: () => Promise<import("./src/shared/types/types").SkillsState>;
             onModelSkills: (
                 callback: (s: import("./src/shared/types/types").SkillsState) => void,
             ) => () => void;

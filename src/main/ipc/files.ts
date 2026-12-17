@@ -21,6 +21,7 @@ import { FORMAT_CHOICES, editPlan, hasEdits } from "../edit";
 import { getThumbnailPath } from "../scanner";
 import { SUPPORTED_EXTENSIONS } from "../formats";
 import { listPlayableCopies, makePlayableCopy, originalExists } from "../playableCopy";
+import { getPreparing } from "../preparing";
 import { existsSync } from "fs";
 import { validateFilter } from "../tagFilter";
 import { ignoredPaths } from "../watcher";
@@ -70,6 +71,8 @@ export function registerFilesHandlers(): void {
         if (!originalExists(library.rootPath, hash)) return "missing";
         return makePlayableCopy(library.rootPath, hash, stage === "silent" ? "silent" : "sound");
     });
+    // Copies being made (see preparing.ts).
+    ipcMain.handle("preparing:status", () => getPreparing());
 
     // The drawn edits (turn and crop) of the file with this content (folder
     // pictures only know the hash).

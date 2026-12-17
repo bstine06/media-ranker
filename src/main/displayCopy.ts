@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, statSync } from "fs";
 import { rename, unlink } from "fs/promises";
 import { join } from "path";
 import { imageToJpeg } from "./imageConvert";
+import { preparing } from "./preparing";
 
 const inFlight = new Map<string, Promise<string>>();
 
@@ -28,7 +29,7 @@ export function getDisplayCopy(filePath: string): Promise<string> {
     if (!pending) {
         // Written under a temp name so a half-written copy is never served.
         const tmp = `${out}.${process.pid}.tmp.jpg`;
-        pending = imageToJpeg(filePath, tmp)
+        pending = preparing(imageToJpeg(filePath, tmp))
             .then(() => rename(tmp, out))
             .then(() => out)
             .catch(async (err) => {

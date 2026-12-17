@@ -27,6 +27,7 @@ import { CoverageBar } from "./CoverageBar";
 import type { DbFile, TierSize } from "@renderer/shared/types/types";
 import { startCull, cullCount, type CullRound } from "@renderer/lib/cull";
 import { typedTier } from "@renderer/lib/tierSize";
+import { useModelSkills } from "@renderer/hooks/useModelSkills";
 
 // The pass lobby: the Pass view's home, where a pass starts. Not a dialog,
 // so the sidebar's collections and tag filter stay usable: the files come
@@ -98,6 +99,8 @@ export default function PassLobby({
     // list is read again.
     const [checked, setChecked] = useState(0);
     useEffect(() => window.api.onModelSkills((x) => x.done && setChecked((n) => n + 1)), []);
+    // While they run, the Model section says so.
+    const checking = useModelSkills()?.checking ?? null;
     const [doubts, setDoubts] = useState<DoubtRow[]>([]);
     // ── Suggestions: tags with unanswered files the Model thinks have it ──
     const [suggested, setSuggested] = useState<DoubtRow[]>([]);
@@ -278,6 +281,7 @@ export default function PassLobby({
                     <ModelSection
                         doubts={doubts}
                         suggested={suggested}
+                        checking={checking}
                         coverage={coverage}
                         onStart={(kind, tagId, skip) =>
                             void startRun({ kind, tagId, upperId: null, which: kind, skip })
@@ -369,21 +373,45 @@ export default function PassLobby({
 /** The Model's cards: Doubts (answers it thinks may be slips) and
  *  Suggestions (unanswered files it thinks have the tag), as the suggested
  *  runs' cards, under one Strict · Normal · Loose switch. Tags with the
- *  most to look at first. Nothing shows while there are none at any level. */
+ *  most to look at first. Nothing shows while there are none at any level,
+ *  unless tags are being checked (more may come): then a line says so. */
 function ModelSection({
     doubts,
     suggested,
+    checking,
     coverage,
     onStart,
 }: {
     doubts: DoubtRow[];
     suggested: DoubtRow[];
+    checking: { done: number; total: number } | null;
     coverage: { here: TagCoverageRaw; library: TagCoverageRaw };
     onStart: (kind: ModelKind, tagId: number, skip: number[]) => void;
 }): JSX.Element | null {
     const { tagMap } = useTags();
     const { doubtLevel } = useSettings();
-    if (doubts.length === 0 && suggested.length === 0) return null;
+    const note = checking && (
+        <span className="flex items-center gap-2 text-xs text-neutral-400">
+            Checking tags · {num(checking.done)} of {num(checking.total)}
+            <span className="h-0.5 w-16 overflow-hidden rounded bg-neutral-700">
+                <span
+                    className="block h-full bg-neutral-300 transition-[width] duration-300"
+                    style={{ width: `${checking.total ? (checking.done / checking.total) * 100 : 0}%` }}
+                />
+            </span>
+        </span>
+    );
+    if (doubts.length === 0 && suggested.length === 0) {
+        if (!note) return null;
+        return (
+            <div className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <span className={heading}>Model</span>
+                    {note}
+                </div>
+            </div>
+        );
+    }
     const all = [...doubts, ...suggested];
     const total = (level: DoubtLevel) => all.reduce((n, r) => n + r[level], 0);
     const lefts = (rows: DoubtRow[]): TagLeft[] =>
@@ -406,6 +434,7 @@ function ModelSection({
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                 <span className={heading}>Model</span>
                 <DoubtLevelSwitch counts={{ strict: total("strict"), normal: total("normal"), loose: total("loose") }} />
+                {note}
             </div>
             <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(16rem, 1fr))" }}>
                 {card("doubts", doubts, "doubt", "doubts")}

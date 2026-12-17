@@ -1226,6 +1226,8 @@ export function initModel(): void {
 
     ipcMain.handle("model:status", () => getModelStatus());
     ipcMain.handle("model:learn", (_e, force?: boolean) => learnTags(!!force));
+    // Where the checks are, without starting any (the sidebar, Pass's lobby).
+    ipcMain.handle("model:skills-state", () => skills);
     ipcMain.handle("model:search", (_e, text: string, candidates: number[] | null) => searchFiles(text, candidates));
     ipcMain.handle("model:search-noes", (_e, text: string) => getSearchNoes(text));
     ipcMain.handle("model:search-no", (_e, text: string, fileId: number, on: boolean) =>

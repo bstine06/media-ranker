@@ -15,6 +15,7 @@ import { promisify } from "util";
 import sharp from "sharp";
 import { ffmpegBin, needsSips } from "./imageConvert";
 import { smallDir } from "./libraryDir";
+import { preparing } from "./preparing";
 
 const execFileAsync = promisify(execFile);
 
@@ -82,7 +83,7 @@ export function getSmallCopy(root: string, src: string, hash: string): Promise<s
             // Written under a temp name so a half-written copy is never served.
             const tmp = `${out}.${process.pid}.tmp.jpg`;
             try {
-                await makeCopy(src, tmp);
+                await preparing(makeCopy(src, tmp));
                 await rename(tmp, out);
                 return out;
             } catch (err) {

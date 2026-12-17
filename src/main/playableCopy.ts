@@ -13,6 +13,7 @@ import { promisify } from "util";
 import { getFileByHashAny } from "./db";
 import { ffmpegBin } from "./imageConvert";
 import { thumbDir } from "./libraryDir";
+import { preparing } from "./preparing";
 
 const run = promisify(execFile);
 
@@ -55,7 +56,7 @@ export function makePlayableCopy(rootPath: string, hash: string, stage: CopyStag
     if (existsSync(out)) return Promise.resolve(out);
     let pending = inFlight.get(out);
     if (!pending) {
-        pending = queue.then(() => make(rootPath, hash, stage, out)).finally(() => inFlight.delete(out));
+        pending = preparing(queue.then(() => make(rootPath, hash, stage, out))).finally(() => inFlight.delete(out));
         inFlight.set(out, pending);
         queue = pending;
     }

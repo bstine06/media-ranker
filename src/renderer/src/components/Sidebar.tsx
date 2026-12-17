@@ -20,6 +20,8 @@ import { TagIcon } from "./icons/TagIcon";
 import { StatsIcon } from "./icons/StatsIcon";
 import { ModelIcon } from "./icons/ModelIcon";
 import { useModelStatus } from "@renderer/hooks/useModelStatus";
+import { useModelSkills } from "@renderer/hooks/useModelSkills";
+import { usePreparing } from "@renderer/hooks/usePreparing";
 import { useGuardedMove } from "@renderer/hooks/useGuardedMove";
 import { useEdgeResize } from "@renderer/hooks/useEdgeResize";
 import { usePendingChange } from "@renderer/contexts/PendingChangeContext";
@@ -292,8 +294,10 @@ function ExportsItem({ active, onSelect }: { active: boolean; onSelect: () => vo
 }
 
 // The status row: the library's own message (scans and the like) and the
-// exports under way, each on its own line. A finished export says so for a
-// few seconds; a failed one stays until clicked away.
+// work under way in the background, each on its own line with a bar:
+// exports, the Model (download, reading, tag checks), measurers and copies
+// being made. A finished export says so for a few seconds; a failed one
+// stays until clicked away. New background work gets a line here.
 function StatusRow({
     status,
     resetStatus,
@@ -305,6 +309,21 @@ function StatusRow({
 }): JSX.Element | null {
     const { jobs, doneNote, clearDoneNote, cancelJob } = useExports();
     const model = useModelStatus();
+    const skills = useModelSkills();
+    const measurers = useMeasurers();
+    const preparing = usePreparing();
+    // Copies are often done in a blink (Sweep asks for many): a line only
+    // for ones that take a moment, so it doesn't flicker.
+    const [showPreparing, setShowPreparing] = useState(false);
+    const preparingBusy = preparing.total > 0;
+    useEffect(() => {
+        if (!preparingBusy) {
+            setShowPreparing(false);
+            return;
+        }
+        const t = setTimeout(() => setShowPreparing(true), 600);
+        return () => clearTimeout(t);
+    }, [preparingBusy]);
     const running = jobs.find((j) => j.state === "running");
     const queued = jobs.filter((j) => j.state === "queued").length;
     const failed = jobs.filter((j) => j.state === "failed");
@@ -359,9 +378,22 @@ function StatusRow({
             </p>,
         );
     }
-    // The Model: downloading, or reading the library (the view has the rest).
-    const modelLine = (text: string, value: number, note?: string, warn?: string) => (
-        <div key="model" className="min-w-0 cursor-pointer" onClick={openModel} title={warn ? `${warn}\n(click to open Model)` : "Open Model"}>
+    // A line with a bar (value 0–1).
+    const barLine = (key: string, text: string, value: number, note?: string) => (
+        <div key={key} className="min-w-0">
+            <p className="truncate text-neutral-300">
+                {text}
+                {note && <span className="text-neutral-500"> · {note}</span>}
+            </p>
+            <div className="mt-1 h-0.5 overflow-hidden rounded bg-neutral-700">
+                <div className="h-full bg-neutral-300 transition-[width] duration-300" style={{ width: `${value * 100}%` }} />
+            </div>
+        </div>
+    );
+    // The Model: downloading, reading the library, checking tags (the view
+    // has the rest).
+    const modelLine = (text: string, value: number, note?: string, warn?: string, key = "model") => (
+        <div key={key} className="min-w-0 cursor-pointer" onClick={openModel} title={warn ? `${warn}\n(click to open Model)` : "Open Model"}>
             <p className="truncate text-neutral-300">
                 {warn && <span className="mr-1 font-bold text-amber-300">!</span>}
                 {text}
@@ -394,6 +426,38 @@ function StatusRow({
                 model.total ? read / model.total : 0,
                 model.running ? undefined : "paused",
                 model.running && model.onBattery ? "On battery: indexing drains it faster" : undefined,
+            ),
+        );
+    }
+    if (skills?.checking) {
+        const { done, total } = skills.checking;
+        lines.push(
+            modelLine(
+                `Model: checking tags · ${done.toLocaleString()} of ${total.toLocaleString()}`,
+                total ? done / total : 0,
+                undefined,
+                undefined,
+                "model-check",
+            ),
+        );
+    }
+    for (const m of measurers?.measurers ?? []) {
+        if (!m.on || m.error || m.done >= m.total) continue;
+        lines.push(
+            barLine(
+                `measure-${m.id}`,
+                `Measuring ${m.id === "loudness" && m.builtin ? "loudness" : m.name} · ${m.done.toLocaleString()} of ${m.total.toLocaleString()}`,
+                m.done / m.total,
+            ),
+        );
+    }
+    if (showPreparing && preparingBusy) {
+        const { done, total } = preparing;
+        lines.push(
+            barLine(
+                "preparing",
+                `Preparing ${total === 1 ? "a file" : `files · ${done.toLocaleString()} of ${total.toLocaleString()}`}`,
+                total ? done / total : 0,
             ),
         );
     }

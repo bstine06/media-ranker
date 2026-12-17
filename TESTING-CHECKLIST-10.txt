@@ -747,3 +747,20 @@ Model Suggestions + Doubts as cards (Pass lobby)
 [ ] Own pass: menu has Suggestions; "N suggested" and the switch beside it;
     Start goes through that tag's suggestions
 [ ] The collection / tag filter selection limits the suggestions
+
+Background work in the sidebar (progress lines)
+[ ] Model checking tags (answer a few in Pass, or open Model): sidebar line
+    "Model: checking tags · n of m" with a bar; click opens Model; gone when done
+[ ] Loudness (normalization on) with videos not measured yet: sidebar line
+    "Measuring loudness · n of m" with a bar; gone when all are measured
+[ ] Your own measurer switched on: "Measuring <name> · n of m" line too
+[ ] Add new files to the library: the Model reading line and the measuring
+    lines come back by themselves for the new files
+[ ] Sweep with big photos not seen before: "Preparing files · n of m" line
+    (only if a copy takes over ~half a second; no flicker on fast ones)
+[ ] A HEIC/TIFF opened for the first time, or a video that won't play
+    (playable copy): the Preparing line shows while it's made
+[ ] Pass lobby while tags are being checked: "Checking tags · n of m" with
+    a small bar next to the Model heading; with no doubts/suggestions yet,
+    the Model heading shows with just that line
+[ ] Several at once (e.g. checking + measuring): each on its own line

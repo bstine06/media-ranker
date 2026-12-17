@@ -111,6 +111,11 @@ const api = {
         ipcRenderer.invoke("list-playable-copies"),
     makePlayableCopy: (hash: string, stage: "sound" | "silent"): Promise<string | null> =>
         ipcRenderer.invoke("make-playable-copy", hash, stage),
+    preparingStatus: (): Promise<{ done: number; total: number }> => ipcRenderer.invoke("preparing:status"),
+    onPreparingStatus: (callback: (s: { done: number; total: number }) => void) => {
+        const handler = (_: unknown, s: { done: number; total: number }) => callback(s);
+        return listen("preparing:status", handler);
+    },
     getThumbnailPath: (hash: string): Promise<string | null> =>
         ipcRenderer.invoke("get-thumbnail-path", hash),
 
@@ -636,6 +641,7 @@ const api = {
     modelSearchHistoryRemove: (text: string): Promise<void> => ipcRenderer.invoke("model:search-history-remove", text),
     modelSearchHistoryClear: (): Promise<void> => ipcRenderer.invoke("model:search-history-clear"),
     modelLearn: (force?: boolean): Promise<SkillsState> => ipcRenderer.invoke("model:learn", force),
+    modelSkillsState: (): Promise<SkillsState> => ipcRenderer.invoke("model:skills-state"),
     onModelSkills: (callback: (s: SkillsState) => void) => {
         const handler = (_: unknown, s: SkillsState) => callback(s);
         return listen("model:skills", handler);
