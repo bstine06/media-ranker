@@ -584,6 +584,8 @@ export interface CollectionRank {
     /** Null: files in no collection. */
     id: number | null;
     name: string;
+    /** Its folder path (for its pill); null for Unsorted. */
+    path: string | null;
     files: number;
     /** Compared at least once (the rest have no place yet). */
     ranked: number;
@@ -600,8 +602,9 @@ export function getCollectionRanks(): { ranked: number; collections: CollectionR
     const files = db
         .prepare(`SELECT folder_id, elo_score, settled, comparison_count FROM files WHERE status = 'active' AND held = 0`)
         .all() as { folder_id: number | null; elo_score: number; settled: number; comparison_count: number }[];
-    const folders = db.prepare(`SELECT id, name FROM folders`).all() as { id: number; name: string }[];
+    const folders = db.prepare(`SELECT id, name, path FROM folders`).all() as { id: number; name: string; path: string }[];
     const names = new Map(folders.map((f) => [f.id, f.name]));
+    const paths = new Map(folders.map((f) => [f.id, f.path]));
     // Places among the ranked files, best first (ties share the better place).
     const scores = files.filter((f) => f.comparison_count > 0).map((f) => f.elo_score).sort((a, b) => b - a);
     const rankOf = (score: number): number => {
@@ -629,6 +632,7 @@ export function getCollectionRanks(): { ranked: number; collections: CollectionR
         return {
             id,
             name: id === null ? "Unsorted" : names.get(id) ?? "Collection",
+            path: id === null ? null : paths.get(id) ?? null,
             files: g.length,
             ranked: ranks.length,
             settled: g.filter((f) => f.settled).length,

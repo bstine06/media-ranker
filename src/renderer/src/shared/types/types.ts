@@ -443,6 +443,8 @@ export interface CollectionRank {
     /** Null: files in no collection. */
     id: number | null;
     name: string;
+    /** Its folder path (for its pill); null for files in no collection. */
+    path: string | null;
     files: number;
     /** Compared at least once. */
     ranked: number;

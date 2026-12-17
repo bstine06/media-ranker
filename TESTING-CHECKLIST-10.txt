@@ -825,3 +825,8 @@ Tag lists mark the file's tags and noes
     searched tags show ✓ or a red ⊘ (hover: "Marked no on this file")
 [ ] Folder noes count too (a tag the folder says no to shows ⊘)
 [ ] ⌘Z after tagging/marking no: the marks follow
+
+Stats: collection pills
+[ ] Stats → Collections: each collection shows its pill (picture, or the
+    folder icon when it has none) instead of the bare name; Unsorted stays
+    plain text; sorting by Collection still works

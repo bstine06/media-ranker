@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { useDataVersion } from "@renderer/hooks/useHistoryVersion";
 import type { CollectionRank, Pace, SettleRow, SettleStats } from "@renderer/shared/types/types";
 import TasteSection from "./TasteSection";
+import { CollectionChip } from "./ScopeSummary";
 
 // Stats: how far Compare has to go before the library is a settled
 // ranking. Files by how settled they are, the picks each group still needs,
@@ -260,7 +261,7 @@ function CollectionTable({ ranks }: { ranks: { ranked: number; collections: Coll
                     {rows.map((c) => (
                         <tr key={c.id ?? "none"} className="border-b border-neutral-800/60">
                             <td className="max-w-[16rem] truncate py-2.5 pr-4 text-neutral-200" title={c.name}>
-                                {c.name}
+                                {c.path ? <span className="inline-flex"><CollectionChip path={c.path} /></span> : c.name}
                             </td>
                             <td className="py-2.5 pr-4 text-right tabular-nums text-neutral-400">{count(c.files)}</td>
                             <td className="py-2.5 pr-4 text-right tabular-nums text-neutral-400">
