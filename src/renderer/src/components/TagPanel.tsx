@@ -186,7 +186,7 @@ export function TagPanel({
 
             {/* The tag box, while the tag pointer is put away (H): one way
                 to add tags at a time. Never in a pass (the pointer's on). */}
-            {pointerHidden && !passMode && <FileTagBox applied={tags} onAdd={addTag} />}
+            {pointerHidden && !passMode && <FileTagBox applied={tags} noes={noes} onAdd={addTag} />}
             {note && (
                 <p className="px-4 pb-1 text-[11px] text-red-300/90">
                     <RichText text={note} />

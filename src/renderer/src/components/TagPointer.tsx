@@ -1,10 +1,11 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import type { DbTag, DbTagWithCategory } from "@renderer/shared/types/types";
 import {
     useTagPointer,
     type MediaFlashState,
 } from "@renderer/contexts/TagPointerContext";
 import { useFileTags } from "@renderer/hooks/useFileTags";
+import { useFileNoes } from "@renderer/hooks/useFileNoes";
 
 // The tag pointer's drawing: the pill with the tag, the picker's rolodex,
 // lists and search results, and the triangle whose tip is
@@ -13,6 +14,20 @@ import { useFileTags } from "@renderer/hooks/useFileTags";
 
 /** A tag on a file as the file's tag list reports it. */
 type OnFile = DbTag & { inherited?: boolean; inheritedVia?: string };
+
+/** The file pointed at, for marking the picker's rows: its tags and the
+ *  ids of the tags it's marked no for. */
+export type PointerFile = { tags: OnFile[]; noIds: Set<number> };
+
+/** A picker row's mark: ✓ when the file has the tag (dim when it comes
+ *  with the folder or another tag), a red "no" when it's marked no. */
+function FileMark({ file, id }: { file: PointerFile | undefined; id: number }): JSX.Element | null {
+    if (!file) return null;
+    const on = file.tags.find((t) => t.id === id);
+    if (on) return <span className={on.inherited ? "text-neutral-500" : "text-neutral-300"}>✓</span>;
+    if (file.noIds.has(id)) return <span className="text-[10px] font-semibold text-red-400">no</span>;
+    return null;
+}
 
 /** How many tags show on each side of the one at the history cursor. */
 const STACK_SHOWN = 2;
@@ -84,13 +99,16 @@ export function MediaFlash({
  * The pointer's contents, for a positioned parent (its tip is the bottom
  * centre, unless `originTop`: resting with nothing pointed at).
  * `onFile`: the tag as it is on the file pointed at (✓ when it's there).
+ * `file`: that file's tags and noes, marked on the picker's rows.
  */
 export function PointerLabel({
     onFile,
+    file,
     originTop = false,
     upper,
 }: {
     onFile: OnFile | undefined;
+    file?: PointerFile;
     originTop?: boolean;
     /** A pass pair: the upper tag (V), drawn over the carried one (Space),
      *  each white when the file has it, dark when it doesn't. */
@@ -219,7 +237,8 @@ export function PointerLabel({
                                             {t.category.icon}
                                         </span>
                                     )}
-                                    {isCurrent && onFile ? `✓ ${t.name}` : t.name}
+                                    {t.name}
+                                    <FileMark file={file} id={t.id} />
                                 </div>
                             );
                         })}
@@ -317,7 +336,8 @@ export function PointerLabel({
                                 <span className="w-3 text-center text-[10px]" style={{ color: t.category?.color }}>
                                     {t.category?.icon ?? ""}
                                 </span>
-                                {t.name}
+                                <span className="flex-1">{t.name}</span>
+                                <FileMark file={file} id={t.id} />
                             </button>
                         ))}
                     {/* No tag has that name: the last row makes it. */}
@@ -386,6 +406,9 @@ export function CursorPointer(): JSX.Element | null {
     // frame (not "not on this file" until the tags arrive).
     const { tags } = useFileTags(target && !target.ownPointer ? target.file.id : null);
     const onFile = tag ? (tags.find((t) => t.id === tag.id) as OnFile | undefined) : undefined;
+    // Noes only matter to the picker's rows: loaded while it's open.
+    const noes = useFileNoes(picking && target && !target.ownPointer ? target.file.id : null, tags);
+    const file = useMemo<PointerFile>(() => ({ tags, noIds: new Set(noes.map((n) => n.id)) }), [tags, noes]);
 
     return (
         <div
@@ -395,7 +418,7 @@ export function CursorPointer(): JSX.Element | null {
             }`}
             style={{ transform: "translate(-50%, -100%)" }}
         >
-            <PointerLabel onFile={onFile} />
+            <PointerLabel onFile={onFile} file={picking ? file : undefined} />
         </div>
     );
 }

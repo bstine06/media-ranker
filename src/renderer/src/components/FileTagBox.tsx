@@ -7,14 +7,15 @@ import { searchTags } from "@renderer/lib/tagSearch";
 import { typedTagName } from "@renderer/lib/tagName";
 import { noteRecentTag, onRecentTags, recentTagIds } from "@renderer/lib/recentTags";
 import { notePick, pickWeights } from "@renderer/lib/pickWeights";
-import type { DbTag, DbTagWithCategory } from "@renderer/shared/types/types";
+import type { DbTag, DbTagWithCategory, FileNo } from "@renderer/shared/types/types";
 
 // The file view's tag box, there while the tag pointer is put away (H): the
 // pointer's search, and a tag picked goes straight on the file. Tab focuses
 // it; nothing typed, it lists the tags used lately. In it: Tab / ↓ next,
 // Shift+Tab / ↑ back, two spaces in a row or Enter put the highlighted one
 // on, Esc leaves. A tag the file has shows ✓ and does nothing (× on its pill
-// takes it off). No tag of that name: the last row makes it.
+// takes it off); one it's marked no for shows a red "no". No tag of that
+// name: the last row makes it.
 
 const RECENT_SHOWN = 8;
 
@@ -22,10 +23,13 @@ type Row = { kind: "tag"; tag: DbTagWithCategory } | { kind: "make"; name: strin
 
 export function FileTagBox({
     applied,
+    noes,
     onAdd,
 }: {
     /** The file's tags (own and inherited). */
     applied: DbTag[];
+    /** The file's firm noes (own and from the folder). */
+    noes: FileNo[];
     /** Puts a tag on the file by name (making it if there's none); the
      *  file's tags after. */
     onAdd: (name: string) => Promise<DbTag[] | undefined>;
@@ -127,6 +131,7 @@ export function FileTagBox({
                     )}
                     {rows.map((row, i) => {
                         const on = row.kind === "tag" && has(row.tag.id);
+                        const no = row.kind === "tag" && !on && noes.some((n) => n.id === row.tag.id);
                         return (
                             <button
                                 key={row.kind === "tag" ? row.tag.id : "make"}
@@ -136,7 +141,7 @@ export function FileTagBox({
                                     void apply(row);
                                 }}
                                 onMouseEnter={() => setHighlight(i)}
-                                title={on ? "Already on this file" : undefined}
+                                title={on ? "Already on this file" : no ? "Marked no on this file" : undefined}
                                 className={`flex w-full items-center gap-2 px-3 py-1.5 text-left ${
                                     row.kind === "make" && i > 0 ? "border-t border-neutral-800" : ""
                                 } ${i === highlight ? "bg-neutral-800 text-white" : on ? "text-neutral-500" : "text-neutral-300"}`}
@@ -147,6 +152,7 @@ export function FileTagBox({
                                             <TagChip tag={row.tag} className={on ? "opacity-50" : ""} />
                                         </span>
                                         {on && <span className="text-neutral-400">✓</span>}
+                                        {no && <span className="text-[10px] font-semibold text-red-400">no</span>}
                                     </>
                                 ) : (
                                     <>

@@ -23,9 +23,10 @@ import {
 } from "@renderer/contexts/TagPointerContext";
 import { useTags } from "@renderer/contexts/TagsContext";
 import { useFileTags, publishFileTags } from "@renderer/hooks/useFileTags";
+import { useFileNoes } from "@renderer/hooks/useFileNoes";
 import { KEYS, isTyping, passScrolling } from "@renderer/lib/keys";
 import { useSettings } from "@renderer/contexts/SettingsContext";
-import { PointerLabel, MediaFlash } from "./TagPointer";
+import { PointerLabel, MediaFlash, type PointerFile } from "./TagPointer";
 import { GLIDE_EASE, GLIDE_MS, laneSlot, layoutRow, useAspects, useBoxSize, useRowGlide } from "./lane";
 import { MediaScope, MediaSpot } from "@renderer/media/MediaLayer";
 import type { MediaControls } from "./MediaPlayer";
@@ -225,6 +226,12 @@ export default function PassRun({
     const { tags: fileTags } = useFileTags(currentFile?.id ?? null);
     const onFile = tag ? (fileTags as (DbTag & { inherited?: boolean })[]).find((x) => x.id === tag.id) : undefined;
     const onFileUpper = upperTag ? fileTags.find((x) => x.id === upperTag.id) : undefined;
+    // For the picker's rows (✓ / no): noes loaded only while it's open.
+    const fileNoes = useFileNoes(picking ? (currentFile?.id ?? null) : null, fileTags);
+    const pointerFile = useMemo<PointerFile>(
+        () => ({ tags: fileTags, noIds: new Set(fileNoes.map((n) => n.id)) }),
+        [fileTags, fileNoes],
+    );
 
     // V: toggle the upper tag on the current file, the same way Space does
     // the lower one (a tag it already had flashes amber first; inherited
@@ -1110,6 +1117,7 @@ export default function PassRun({
                     >
                         <PointerLabel
                             onFile={onFile}
+                            file={picking && currentFile ? pointerFile : undefined}
                             originTop={!hasMouse}
                             upper={upperTag ? { tag: upperTag, onFile: onFileUpper } : undefined}
                         />
