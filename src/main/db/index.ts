@@ -15,6 +15,7 @@ export * from "./implications";
 export * from "./fileTags";
 export * from "./batch";
 export * from "./coverage";
+export * from "./tagWeb";
 export * from "./modelData";
 export * from "./files";
 export * from "./exports";

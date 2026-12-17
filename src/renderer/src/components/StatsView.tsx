@@ -3,12 +3,13 @@ import { useDataVersion } from "@renderer/hooks/useHistoryVersion";
 import type { CollectionRank, Pace, SettleRow, SettleStats } from "@renderer/shared/types/types";
 import TasteSection from "./TasteSection";
 import { CollectionChip } from "./ScopeSummary";
+import TagWeb from "./TagWeb";
 
 // Stats, in tabs. Ranking: how far Compare has to go before the library is
 // a settled ranking (files by how settled they are, the picks each group
 // still needs, how long that is at the recent pace) and how collections
 // place. Taste: what the picks say about what ranks high and low
-// (TasteSection). Tags: which tags turn up together (not built yet).
+// (TasteSection). Tags: which tags turn up together (TagWeb).
 
 /** "6 h 20 m", "40 m", "under a minute". */
 function duration(minutes: number): string {
@@ -172,7 +173,7 @@ export default function StatsView({ active }: { active: boolean }): JSX.Element 
                     </>
                 )}
                 {tab === "taste" && <TasteSection active={active} />}
-                {tab === "tags" && <p className="text-sm text-neutral-500">Not built yet.</p>}
+                {tab === "tags" && <TagWeb active={active} />}
             </div>
         </div>
     );

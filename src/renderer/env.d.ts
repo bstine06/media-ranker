@@ -1,4 +1,4 @@
-import { CollectionField, CollectionFieldType, CollectionFacts, CollectionResult, CollectionsState, LinkSite, LinkSiteInput, DbFile, DbTag, DbFolder, DbTagCategory, PickOptions, PoolFilter, Tiers, FilterNode, RecentFilter, FilterState, TagUsage, TagCoverageRaw, TagImplication, TagImplicationPreview, FileNo, FolderNoPreview, FolderTagPreview, BatchTagResult, FolderRuleResult, HistoryItem, HistoryApplied, DbExport, ExportJob, SubfolderReport, FlattenResult } from "./src/shared/types/types";
+import { CollectionField, CollectionFieldType, CollectionFacts, CollectionResult, CollectionsState, LinkSite, LinkSiteInput, DbFile, DbTag, DbFolder, DbTagCategory, PickOptions, PoolFilter, Tiers, FilterNode, RecentFilter, FilterState, TagUsage, TagCoverageRaw, TagImplication, TagImplicationPreview, FileNo, FolderNoPreview, FolderTagPreview, BatchTagResult, FolderRuleResult, HistoryItem, HistoryApplied, DbExport, ExportJob, SubfolderReport, FlattenResult, TagWebData } from "./src/shared/types/types";
 
 export {};
 
@@ -224,6 +224,7 @@ declare global {
             clearPassRun: () => Promise<void>;
             /** What per-tag coverage is worked out from (threshold applied
              *  in the renderer), over the library or a scope. */
+            getTagWeb: (folderPrefixes?: string[] | null, filter?: FilterNode | null) => Promise<TagWebData>;
             getTagCoverage: (
                 folderPrefixes?: string[] | null,
                 filter?: FilterNode | null,

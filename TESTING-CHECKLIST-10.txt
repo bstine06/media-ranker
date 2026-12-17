@@ -839,3 +839,30 @@ Stats tabs
 [ ] Taste: the Taste section as before (learning now starts when the Taste
     tab opens, not when Stats opens)
 [ ] Tags: "Not built yet." (the tag web goes here)
+
+Stats → Tags: the tag web (restart the app first: new main code)
+[ ] Tags tab: "The whole library · N files" (or "The selection" with a
+    collection/filter on), Show: 30 tags, a Find a tag… box, the web, and a
+    key line under it
+[ ] Bubbles: bigger = more files; paler = fewer files answered for that
+    tag; dashed = tag not meant for full coverage (only shows when found)
+[ ] Lines only between tags that turn up together more than chance;
+    thicker = more; lines from pale tags are fainter
+[ ] Tag links show as violet arrows (kitten → cat), with no grey line on
+    the same pair (chains too: kitten → animal gets no line)
+[ ] Show 20 / 50 / 80: more or fewer bubbles; spots of the ones that stay
+    don't jump much
+[ ] Hover a bubble: its lines light, the rest fades; card: name · files,
+    "Checked on X of N" when not fully answered, top partners as
+    "ocean on 64% of sunset files (44% of all files)", "Never with: …"
+[ ] Hover a line: a small Venn (two circles, overlap = files with both),
+    "a + b · N files", both directions' percentages, "checked on" when
+    either tag isn't fully answered
+[ ] Click a bubble: it sits in the middle with only its neighbourhood (two
+    steps out); click empty space: back to the full web
+[ ] Find a tag…: pick a tag (even one switched off for full coverage): it
+    is pinned the same way; a tag no file in the selection has: red note
+[ ] Drag empty space pans; wheel zooms toward the mouse; drag a bubble to
+    move it (a drag never counts as a click)
+[ ] Change the selection: the web follows; a pinned tag lets go
+[ ] Tag a file / undo elsewhere, come back: numbers updated

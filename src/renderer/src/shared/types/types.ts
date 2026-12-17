@@ -439,6 +439,16 @@ export interface Pace {
     minutes: number;
 }
 /** A collection's place in the ranking (main/scores.ts getCollectionRanks). */
+/** Stats → Tags: the tag web's counts (main/tagWebMath.ts). */
+export interface TagWebData {
+    files: number;
+    tags: { tagId: number; yes: number; answered: number }[];
+    /** a < b; over = files answered for both; withA / withB = of those, with a / b. */
+    pairs: { a: number; b: number; both: number; over: number; withA: number; withB: number }[];
+    implications: { from: number; to: number }[];
+    ruled: { from: number; to: number }[];
+}
+
 export interface CollectionRank {
     /** Null: files in no collection. */
     id: number | null;

@@ -11,6 +11,7 @@ import {
     getRelatedTags,
     getTagByName,
     getTagCoverage,
+    getTagWeb,
     getTagImplications,
     getTagUsage,
     getTagsForFile,
@@ -69,6 +70,11 @@ export function registerTagsHandlers(): void {
 
     // Generous limit: the picker filters it for Sweep's lists (2 and 3).
     ipcMain.handle("get-related-tags", (_event, tagId: number) => getRelatedTags(tagId, 300));
+
+    // Stats → Tags: the tag web's counts for a selection.
+    ipcMain.handle("get-tag-web", (_event, folderPrefixes: string[] | null = null, filter: unknown = null) =>
+        getTagWeb(folderPrefixes, validateFilter(filter)),
+    );
 
     ipcMain.handle(
         "get-tag-coverage",

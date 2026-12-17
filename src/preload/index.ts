@@ -7,6 +7,7 @@ import type { EditPlan } from "@main/edit";
 import type { DbExport } from "@main/db";
 import type { ExportJob, StartResult } from "@main/exports";
 import type { CollectionRank, SettleStats } from "@main/scores";
+import type { TagWebData } from "@main/db/tagWeb";
 import type { DuplicateState, ModelRanking, ModelStatus, SearchRanking, SkillsState } from "@main/model";
 
 /** Which files a pass goes through (main/pass.ts). */
@@ -452,6 +453,9 @@ const api = {
         ipcRenderer.on("held:changed", listener);
         return () => ipcRenderer.removeListener("held:changed", listener);
     },
+
+    getTagWeb: (folderPrefixes: string[] | null = null, filter: FilterNode | null = null): Promise<TagWebData> =>
+        ipcRenderer.invoke("get-tag-web", folderPrefixes, filter),
 
     getTagCoverage: (folderPrefixes: string[] | null = null, filter: FilterNode | null = null) =>
         ipcRenderer.invoke("get-tag-coverage", folderPrefixes, filter),
