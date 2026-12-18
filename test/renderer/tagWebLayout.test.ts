@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LINES_EACH, fitView, pull, seedSpot, settleLayout, solidity, strongestLines, venn, type LayoutNode } from "@renderer/lib/tagWebLayout";
+import { LINES_EACH, fillBox, fitView, pull, seedSpot, settleLayout, solidity, strongestLines, venn, type LayoutNode } from "@renderer/lib/tagWebLayout";
 
 // The tag web's drawing maths.
 
@@ -73,6 +73,20 @@ describe("tag web layout", () => {
             expect(Math.abs(n.y * v.zoom + v.y) + n.r * v.zoom).toBeLessThanOrEqual(300);
         }
         expect(fitView([{ id: 1, r: 20, x: 0, y: 0 }], 800, 600).zoom).toBe(1);
+    });
+
+    it("reaches the box's edges, whatever its shape", () => {
+        for (const width of [700, 1000, 1500]) {
+            const nodes: LayoutNode[] = Array.from({ length: 40 }, (_, i) => ({ id: i + 1, r: 14, ...seedSpot(i + 1) }));
+            const links = nodes.slice(0, 32).map((n) => ({ a: n.id, b: n.id + 8, strength: 0.5 }));
+            settleLayout(nodes, links, width / 600);
+            fillBox(nodes, width, 600);
+            const v = fitView(nodes, width, 600);
+            const xs = nodes.map((n) => n.x * v.zoom);
+            const ys = nodes.map((n) => n.y * v.zoom);
+            expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(width * 0.85);
+            expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(600 * 0.85);
+        }
     });
 
     it("keeps a fixed node where it is", () => {

@@ -75,21 +75,26 @@ export function seedSpot(id: number): { x: number; y: number } {
 const PUSH = 12000;
 /** How hard a line pulls, shared out between a tag's lines. */
 const LINK = 0.16;
-/** The pull to the middle; sideways less, as the box is wide. */
-const MIDDLE_X = 0.009;
-const MIDDLE_Y = 0.015;
+/** The pull to the middle (sideways less in a wide box). */
+const MIDDLE = 0.0116;
 /** Room kept between bubbles (their names go there). */
 const GAP = 24;
 /** Bubbles pass through each other for this share of the steps, so groups
  *  can sort themselves out; then they turn solid. */
 const FREE = 0.5;
+/** Filling the box spreads the web out by this much at most, each way (a
+ *  few tags aren't flung to the edges). */
+const SPREAD_MAX = 2;
 
 /**
  * Moves the nodes (in place) so linked ones sit close and the rest spread
  * out: every pair pushes apart, each link pulls (stronger ones closer), a
- * light pull to the middle keeps loose tags in view.
+ * light pull to the middle keeps loose tags in view. `aspect`: the box's
+ * width over its height, which the web takes on.
  */
-export function settleLayout(nodes: LayoutNode[], links: LayoutLink[], steps = 600): void {
+export function settleLayout(nodes: LayoutNode[], links: LayoutLink[], aspect = 1.5, steps = 600): void {
+    const middleX = MIDDLE / Math.sqrt(aspect);
+    const middleY = MIDDLE * Math.sqrt(aspect);
     const at = new Map(nodes.map((n, i) => [n.id, i]));
     const ties = new Float64Array(nodes.length);
     for (const l of links) {
@@ -143,8 +148,8 @@ export function settleLayout(nodes: LayoutNode[], links: LayoutLink[], steps = 6
         for (let i = 0; i < nodes.length; i++) {
             const n = nodes[i];
             if (n.fixed) continue;
-            fx[i] -= n.x * MIDDLE_X;
-            fy[i] -= n.y * MIDDLE_Y;
+            fx[i] -= n.x * middleX;
+            fy[i] -= n.y * middleY;
             vx[i] = (vx[i] + fx[i]) * 0.7;
             vy[i] = (vy[i] + fy[i]) * 0.7;
             const cap = 2 + 30 * heat;
@@ -159,14 +164,41 @@ export function settleLayout(nodes: LayoutNode[], links: LayoutLink[], steps = 6
     }
 }
 
+/** The area the nodes take up, names too. */
+function bounds(nodes: LayoutNode[]): { left: number; right: number; top: number; bottom: number } {
+    return {
+        left: Math.min(...nodes.map((n) => n.x - Math.max(n.r, 40))),
+        right: Math.max(...nodes.map((n) => n.x + Math.max(n.r, 40))),
+        top: Math.min(...nodes.map((n) => n.y - n.r - 8)),
+        bottom: Math.max(...nodes.map((n) => n.y + n.r + 22)),
+    };
+}
+
+/** Spreads the nodes out (in place, from the middle) until they reach the
+ *  box's edges both ways, at the zoom that shows them all. Only ever
+ *  further apart, so nothing starts to overlap. */
+export function fillBox(nodes: LayoutNode[], width: number, height: number): void {
+    if (nodes.length < 2) return;
+    const { zoom } = fitView(nodes, width, height);
+    const b = bounds(nodes);
+    const spread = (centres: number[], taken: number, room: number): number => {
+        const span = Math.max(...centres) - Math.min(...centres);
+        // What the outer bubbles and names need doesn't grow.
+        return span < 1 ? 1 : Math.max(1, Math.min(SPREAD_MAX, (room - (taken - span)) / span));
+    };
+    const sx = spread(nodes.map((n) => n.x), b.right - b.left, width / zoom);
+    const sy = spread(nodes.map((n) => n.y), b.bottom - b.top, height / zoom);
+    for (const n of nodes) {
+        n.x *= sx;
+        n.y *= sy;
+    }
+}
+
 /** The view that shows every node (names too) in a box: centred on them,
  *  zoomed out if needed, never in. */
 export function fitView(nodes: LayoutNode[], width: number, height: number): { x: number; y: number; zoom: number } {
     if (nodes.length === 0) return { x: 0, y: 0, zoom: 1 };
-    const left = Math.min(...nodes.map((n) => n.x - Math.max(n.r, 40)));
-    const right = Math.max(...nodes.map((n) => n.x + Math.max(n.r, 40)));
-    const top = Math.min(...nodes.map((n) => n.y - n.r - 8));
-    const bottom = Math.max(...nodes.map((n) => n.y + n.r + 22));
+    const { left, right, top, bottom } = bounds(nodes);
     const zoom = Math.max(0.3, Math.min(1, width / (right - left), height / (bottom - top)));
     return { x: (-(left + right) / 2) * zoom, y: (-(top + bottom) / 2) * zoom, zoom };
 }

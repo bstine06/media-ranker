@@ -945,3 +945,5 @@ Stats → Tags: untangled web (restart first)
 [ ] Everything in view at first, and after changing Show, clicking a tag or
     going back; dragging a bubble doesn't move the view
 [ ] Click a tag: all its own links drawn, the others only their strongest
+[ ] The web reaches all four edges of its area (no empty band around it),
+    in a wide and a narrow window; only a handful of tags stays smaller

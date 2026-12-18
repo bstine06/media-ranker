@@ -8,6 +8,7 @@ import {
     LINE_LIFT,
     LINE_MIN_FILES,
     STRONG_LIFT,
+    fillBox,
     fitView,
     pull,
     seedSpot,
@@ -168,6 +169,10 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
         () => (data ? data.implications.filter((i) => visibleSet.has(i.from) && visibleSet.has(i.to)) : []),
         [data, visibleSet],
     );
+    // Laid out for the box's width (in steps, so resizing doesn't keep
+    // rearranging it).
+    const [width, setWidth] = useState(800);
+    const layoutWidth = Math.max(200, Math.round(width / 100) * 100);
     const nodes = useMemo<LayoutNode[]>(() => {
         const ns: LayoutNode[] = visible.map((id) => {
             const at = id === pinned ? { x: 0, y: 0 } : spots.current.get(id) ?? seedSpot(id);
@@ -177,22 +182,24 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
             ...shownLines.map((p) => ({ a: p.a, b: p.b, strength: pull(liftOf(p)) })),
             ...arrows.map((i) => ({ a: i.from, b: i.to, strength: 0.6 })),
         ];
-        settleLayout(ns, links);
+        settleLayout(ns, links, layoutWidth / HEIGHT);
+        fillBox(ns, layoutWidth, HEIGHT);
         for (const n of ns) spots.current.set(n.id, { x: n.x, y: n.y });
         return ns;
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [visible, shownLines, arrows, pinned]);
+    }, [visible, shownLines, arrows, pinned, layoutWidth]);
     const nodeAt = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
 
     // Pan and zoom, and the bubble being dragged.
     const boxRef = useRef<HTMLDivElement>(null);
-    const [width, setWidth] = useState(800);
     useEffect(() => {
         const el = boxRef.current;
         if (!el) return;
-        const ro = new ResizeObserver(() => setWidth(el.clientWidth));
+        // Hidden (another tab open), it has no width: the last one stays.
+        const measure = () => el.clientWidth > 0 && setWidth(el.clientWidth);
+        const ro = new ResizeObserver(measure);
         ro.observe(el);
-        setWidth(el.clientWidth);
+        measure();
         return () => ro.disconnect();
     }, [data]);
     const [view, setView] = useState({ x: 0, y: 0, zoom: 1 });
