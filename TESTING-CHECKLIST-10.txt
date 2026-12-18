@@ -933,3 +933,15 @@ Stricter duplicate check, kept between checks (restart first)
 [ ] Look again right after: done almost at once, same groups
 [ ] Crop or turn a file, look again: only its pairs are looked at again
 [ ] Stop partway, look again: carries on from what it had done
+
+Stats → Tags: untangled web (restart first)
+[ ] Show 30 / 50 / 80: clear groups instead of a hairball; names readable,
+    bubbles not on top of each other
+[ ] Each tag draws only its strongest links (a popular tag can have more,
+    as others' strongest); flukes of a few files don't crowd out solid ones
+[ ] Hover a bubble: all its links to tags on screen show, also those not
+    normally drawn; they go when the mouse leaves
+[ ] Card partners: the most solid links first
+[ ] Everything in view at first, and after changing Show, clicking a tag or
+    going back; dragging a bubble doesn't move the view
+[ ] Click a tag: all its own links drawn, the others only their strongest

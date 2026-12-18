@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pull, settleLayout, venn, type LayoutNode } from "@renderer/lib/tagWebLayout";
+import { LINES_EACH, fitView, pull, seedSpot, settleLayout, solidity, strongestLines, venn, type LayoutNode } from "@renderer/lib/tagWebLayout";
 
 // The tag web's drawing maths.
 
@@ -19,12 +19,60 @@ describe("tag web layout", () => {
         expect(pull(50)).toBe(1);
     });
 
+    it("many files at 2× are more solid than three at 10×; unrelated tags aren't", () => {
+        const many = solidity({ both: 60, over: 1000, withA: 200, withB: 150 });
+        const fluke = solidity({ both: 3, over: 1000, withA: 20, withB: 15 });
+        expect(many).toBeGreaterThan(fluke);
+        expect(fluke).toBeGreaterThan(0);
+        expect(solidity({ both: 30, over: 1000, withA: 200, withB: 150 })).toBeCloseTo(0);
+        expect(Number.isFinite(solidity({ both: 10, over: 10, withA: 10, withB: 10 }))).toBe(true);
+    });
+
+    it("draws each tag's most solid lines, and all of the pinned tag's", () => {
+        // Every pair of 10 tags has a line, most solid first.
+        const lines: { a: number; b: number }[] = [];
+        for (let a = 1; a <= 10; a++) for (let b = a + 1; b <= 10; b++) lines.push({ a, b });
+        const drawn = strongestLines(lines, null);
+        expect(drawn.length).toBeLessThanOrEqual(10 * LINES_EACH);
+        for (let id = 1; id <= 10; id++) {
+            const own = lines.filter((l) => l.a === id || l.b === id).slice(0, LINES_EACH);
+            for (const l of own) expect(drawn).toContain(l);
+        }
+        expect(strongestLines(lines, 10).filter((l) => l.b === 10).length).toBe(9);
+    });
+
     it("pulls linked tags closer than unlinked ones", () => {
         const nodes: LayoutNode[] = [1, 2, 3, 4].map((id, i) => ({ id, r: 10, x: Math.cos(i) * 100, y: Math.sin(i) * 100 }));
         settleLayout(nodes, [{ a: 1, b: 2, strength: 1 }]);
         const dist = (a: number, b: number) => Math.hypot(nodes[a].x - nodes[b].x, nodes[a].y - nodes[b].y);
         expect(dist(0, 1)).toBeLessThan(dist(2, 3));
         for (const n of nodes) expect(Number.isFinite(n.x) && Number.isFinite(n.y)).toBe(true);
+    });
+
+    it("sorts groups of linked tags apart, without bubbles overlapping", () => {
+        // 6 groups of 5, mixed up at the start, each linked in a ring.
+        const nodes: LayoutNode[] = Array.from({ length: 30 }, (_, i) => ({ id: i + 1, r: 15, ...seedSpot(i + 1) }));
+        const links = nodes.map((n) => ({ a: n.id, b: n.id <= 24 ? n.id + 6 : n.id - 24, strength: 0.5 }));
+        settleLayout(nodes, links);
+        const dist = (a: LayoutNode, b: LayoutNode) => Math.hypot(a.x - b.x, a.y - b.y);
+        for (const n of nodes) {
+            const others = nodes.filter((o) => o !== n).sort((a, b) => dist(a, n) - dist(b, n));
+            expect(others[0].id % 6).toBe(n.id % 6);
+            expect(dist(others[0], n)).toBeGreaterThan(30);
+        }
+    });
+
+    it("fits every bubble in the box, never zooming in", () => {
+        const nodes: LayoutNode[] = [
+            { id: 1, r: 20, x: -900, y: 0 },
+            { id: 2, r: 20, x: 300, y: 500 },
+        ];
+        const v = fitView(nodes, 800, 600);
+        for (const n of nodes) {
+            expect(Math.abs(n.x * v.zoom + v.x) + n.r * v.zoom).toBeLessThanOrEqual(400);
+            expect(Math.abs(n.y * v.zoom + v.y) + n.r * v.zoom).toBeLessThanOrEqual(300);
+        }
+        expect(fitView([{ id: 1, r: 20, x: 0, y: 0 }], 800, 600).zoom).toBe(1);
     });
 
     it("keeps a fixed node where it is", () => {

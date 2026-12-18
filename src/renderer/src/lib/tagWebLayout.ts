@@ -10,6 +10,38 @@ export const LINE_MIN_FILES = 3;
 /** From this much more: a strong (thick) line. */
 export const STRONG_LIFT = 3;
 
+/** Lines each tag keeps: its most solid ones (every pair over the bar is a
+ *  hairball in a well-tagged library). Others can still pick it as theirs. */
+export const LINES_EACH = 2;
+
+/** How sure it is that a pair turns up together more than by chance (the
+ *  log-likelihood ratio of its yes/no table): many files at 2× beat three
+ *  files at 10×. */
+export function solidity(p: { both: number; over: number; withA: number; withB: number }): number {
+    const { both, over, withA, withB } = p;
+    const cell = (n: number, row: number, col: number) => (n > 0 ? n * Math.log((n * over) / (row * col)) : 0);
+    return (
+        2 *
+        (cell(both, withA, withB) +
+            cell(withA - both, withA, over - withB) +
+            cell(withB - both, over - withA, withB) +
+            cell(over - withA - withB + both, over - withA, over - withB))
+    );
+}
+
+/** The lines drawn (and pulling): each tag's LINES_EACH first ones, and all
+ *  of the pinned tag's. `lines`: most solid first. */
+export function strongestLines<T extends { a: number; b: number }>(lines: T[], pinned: number | null): T[] {
+    const kept = new Map<number, number>();
+    return lines.filter((l) => {
+        const a = kept.get(l.a) ?? 0;
+        const b = kept.get(l.b) ?? 0;
+        kept.set(l.a, a + 1);
+        kept.set(l.b, b + 1);
+        return a < LINES_EACH || b < LINES_EACH || l.a === pinned || l.b === pinned;
+    });
+}
+
 /** 0–1: how hard a line pulls (LINE_LIFT → 0, 4× and over → 1). */
 export function pull(lift: number): number {
     return Math.max(0, Math.min(1, Math.log(lift / LINE_LIFT) / Math.log(4 / LINE_LIFT)));
@@ -37,17 +69,41 @@ export function seedSpot(id: number): { x: number; y: number } {
     return { x: Math.cos(a) * d, y: Math.sin(a) * d };
 }
 
+// The layout's strengths, tuned on made-up libraries with known groups of
+// tags (do neighbours belong together, do lines cross, do names overlap).
+/** How hard tags push each other away. */
+const PUSH = 12000;
+/** How hard a line pulls, shared out between a tag's lines. */
+const LINK = 0.16;
+/** The pull to the middle; sideways less, as the box is wide. */
+const MIDDLE_X = 0.009;
+const MIDDLE_Y = 0.015;
+/** Room kept between bubbles (their names go there). */
+const GAP = 24;
+/** Bubbles pass through each other for this share of the steps, so groups
+ *  can sort themselves out; then they turn solid. */
+const FREE = 0.5;
+
 /**
  * Moves the nodes (in place) so linked ones sit close and the rest spread
  * out: every pair pushes apart, each link pulls (stronger ones closer), a
  * light pull to the middle keeps loose tags in view.
  */
-export function settleLayout(nodes: LayoutNode[], links: LayoutLink[], steps = 400): void {
+export function settleLayout(nodes: LayoutNode[], links: LayoutLink[], steps = 600): void {
     const at = new Map(nodes.map((n, i) => [n.id, i]));
+    const ties = new Float64Array(nodes.length);
+    for (const l of links) {
+        const i = at.get(l.a);
+        const j = at.get(l.b);
+        if (i === undefined || j === undefined) continue;
+        ties[i]++;
+        ties[j]++;
+    }
     const vx = new Float64Array(nodes.length);
     const vy = new Float64Array(nodes.length);
     for (let step = 0; step < steps; step++) {
         const heat = 1 - step / steps;
+        const solid = Math.max(0, Math.min(1, (step / steps - FREE) / 0.3));
         const fx = new Float64Array(nodes.length);
         const fy = new Float64Array(nodes.length);
         for (let i = 0; i < nodes.length; i++) {
@@ -61,9 +117,8 @@ export function settleLayout(nodes: LayoutNode[], links: LayoutLink[], steps = 4
                     d2 = dx * dx + dy * dy;
                 }
                 const d = Math.sqrt(d2);
-                const room = nodes[i].r + nodes[j].r + 18;
-                // Push apart, hard when overlapping.
-                const push = 2200 / d2 + (d < room ? (room - d) * 0.5 : 0);
+                const room = nodes[i].r + nodes[j].r + GAP;
+                const push = Math.min(PUSH / d2, 30) + (d < room ? (room - d) * 0.5 * solid : 0);
                 fx[i] -= (dx / d) * push;
                 fy[i] -= (dy / d) * push;
                 fx[j] += (dx / d) * push;
@@ -77,8 +132,8 @@ export function settleLayout(nodes: LayoutNode[], links: LayoutLink[], steps = 4
             const dx = nodes[j].x - nodes[i].x;
             const dy = nodes[j].y - nodes[i].y;
             const d = Math.sqrt(dx * dx + dy * dy) || 0.1;
-            const rest = nodes[i].r + nodes[j].r + 120 - 70 * l.strength;
-            const k = 0.02 + 0.04 * l.strength;
+            const rest = nodes[i].r + nodes[j].r + 40 - 20 * l.strength;
+            const k = (LINK * (0.6 + 0.4 * l.strength)) / Math.sqrt(Math.min(ties[i], ties[j]));
             const f = (d - rest) * k;
             fx[i] += (dx / d) * f;
             fy[i] += (dy / d) * f;
@@ -88,11 +143,11 @@ export function settleLayout(nodes: LayoutNode[], links: LayoutLink[], steps = 4
         for (let i = 0; i < nodes.length; i++) {
             const n = nodes[i];
             if (n.fixed) continue;
-            fx[i] -= n.x * 0.012;
-            fy[i] -= n.y * 0.012;
-            vx[i] = (vx[i] + fx[i]) * 0.8;
-            vy[i] = (vy[i] + fy[i]) * 0.8;
-            const cap = 4 + 30 * heat;
+            fx[i] -= n.x * MIDDLE_X;
+            fy[i] -= n.y * MIDDLE_Y;
+            vx[i] = (vx[i] + fx[i]) * 0.7;
+            vy[i] = (vy[i] + fy[i]) * 0.7;
+            const cap = 2 + 30 * heat;
             const v = Math.sqrt(vx[i] * vx[i] + vy[i] * vy[i]);
             if (v > cap) {
                 vx[i] *= cap / v;
@@ -102,6 +157,18 @@ export function settleLayout(nodes: LayoutNode[], links: LayoutLink[], steps = 4
             n.y += vy[i];
         }
     }
+}
+
+/** The view that shows every node (names too) in a box: centred on them,
+ *  zoomed out if needed, never in. */
+export function fitView(nodes: LayoutNode[], width: number, height: number): { x: number; y: number; zoom: number } {
+    if (nodes.length === 0) return { x: 0, y: 0, zoom: 1 };
+    const left = Math.min(...nodes.map((n) => n.x - Math.max(n.r, 40)));
+    const right = Math.max(...nodes.map((n) => n.x + Math.max(n.r, 40)));
+    const top = Math.min(...nodes.map((n) => n.y - n.r - 8));
+    const bottom = Math.max(...nodes.map((n) => n.y + n.r + 22));
+    const zoom = Math.max(0.3, Math.min(1, width / (right - left), height / (bottom - top)));
+    return { x: (-(left + right) / 2) * zoom, y: (-(top + bottom) / 2) * zoom, zoom };
 }
 
 /** Area shared by two circles (radii r1, r2) d apart. */

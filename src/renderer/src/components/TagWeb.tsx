@@ -8,9 +8,12 @@ import {
     LINE_LIFT,
     LINE_MIN_FILES,
     STRONG_LIFT,
+    fitView,
     pull,
     seedSpot,
     settleLayout,
+    solidity,
+    strongestLines,
     venn,
     type LayoutLink,
     type LayoutNode,
@@ -19,7 +22,8 @@ import type { DbTagWithCategory, TagWebData } from "@renderer/shared/types/types
 import { TagInput } from "./TagInput";
 
 // Stats → Tags: which tags turn up together in the selection. A line = two
-// tags together more often than if they were unrelated (thicker = more);
+// tags together more often than if they were unrelated (thicker = more),
+// only each tag's most solid ones (hover a tag for all of its);
 // bubble size = files with the tag, in its category's colour; paler = fewer
 // files answered for it
 // (dashed: not meant for full coverage). Implications are arrows, kept out of
@@ -84,10 +88,12 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
         const tags = new Map(data.tags.map((t) => [t.tagId, t]));
         const pairs = new Map(data.pairs.map((p) => [pairKey(p.a, p.b), p]));
         const ruled = new Set(data.ruled.map((r) => pairKey(r.from, r.to)));
-        // Lines: above-chance pairs, rules left out.
-        const lines = data.pairs.filter(
-            (p) => !ruled.has(pairKey(p.a, p.b)) && p.both >= LINE_MIN_FILES && liftOf(p) >= LINE_LIFT,
-        );
+        // Lines: above-chance pairs, rules left out, most solid first.
+        const lines = data.pairs
+            .filter((p) => !ruled.has(pairKey(p.a, p.b)) && p.both >= LINE_MIN_FILES && liftOf(p) >= LINE_LIFT)
+            .map((p) => ({ p, s: solidity(p) }))
+            .sort((x, y) => y.s - x.s)
+            .map((x) => x.p);
         const linesOf = new Map<number, Pair[]>();
         for (const p of lines) {
             for (const id of [p.a, p.b]) {
@@ -96,9 +102,8 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
                 else linesOf.set(id, [p]);
             }
         }
-        for (const l of linesOf.values()) l.sort((x, y) => liftOf(y) - liftOf(x));
         // Neighbours, for a pinned tag's view: tag links (either way) first,
-        // then lines, strongest first.
+        // then lines, most solid first.
         const nearOf = new Map<number, number[]>();
         const near = (id: number, other: number) => {
             const l = nearOf.get(id);
@@ -153,10 +158,12 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
     );
     const radius = (id: number): number => 7 + 24 * Math.sqrt((model?.tags.get(id)?.yes ?? 0) / maxYes);
     const visibleSet = useMemo(() => new Set(visible), [visible]);
-    const shownLines = useMemo(
+    // Every line between tags on screen, and the ones drawn.
+    const allLines = useMemo(
         () => (model ? model.lines.filter((p) => visibleSet.has(p.a) && visibleSet.has(p.b)) : []),
         [model, visibleSet],
     );
+    const shownLines = useMemo(() => strongestLines(allLines, pinned), [allLines, pinned]);
     const arrows = useMemo(
         () => (data ? data.implications.filter((i) => visibleSet.has(i.from) && visibleSet.has(i.to)) : []),
         [data, visibleSet],
@@ -189,7 +196,10 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
         return () => ro.disconnect();
     }, [data]);
     const [view, setView] = useState({ x: 0, y: 0, zoom: 1 });
-    useEffect(() => setView({ x: 0, y: 0, zoom: 1 }), [pinned, scope]);
+    // Other tags on screen (or another width): everything in view again.
+    const fitKey = `${width}:${pinned}:${[...visible].sort((a, b) => a - b).join()}`;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    useEffect(() => setView(fitView(nodes, width, HEIGHT)), [fitKey]);
     const drag = useRef<
         | { kind: "pan"; sx: number; sy: number; vx: number; vy: number; moved: boolean }
         | { kind: "node"; id: number; sx: number; sy: number; nx: number; ny: number; moved: boolean }
@@ -284,7 +294,7 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
 
     const hoverNeighbours = new Set<number>();
     if (hoverTag != null) {
-        for (const p of shownLines) {
+        for (const p of allLines) {
             if (p.a === hoverTag) hoverNeighbours.add(p.b);
             if (p.b === hoverTag) hoverNeighbours.add(p.a);
         }
@@ -293,6 +303,10 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
             if (i.to === hoverTag) hoverNeighbours.add(i.from);
         }
     }
+    // A hovered tag's other lines, drawn while it's hovered.
+    const drawn = new Set(shownLines);
+    const extraLines =
+        hoverTag == null ? [] : allLines.filter((p) => (p.a === hoverTag || p.b === hoverTag) && !drawn.has(p));
     const touches = (a: number, b: number): boolean => hoverTag == null || a === hoverTag || b === hoverTag;
     const lit = (id: number): boolean => hoverTag == null || id === hoverTag || hoverNeighbours.has(id);
 
@@ -465,7 +479,7 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
                             </marker>
                         </defs>
                         <g transform={`translate(${width / 2 + view.x} ${HEIGHT / 2 + view.y}) scale(${view.zoom})`}>
-                            {shownLines.map((p) => {
+                            {[...shownLines, ...extraLines].map((p) => {
                                 const key = pairKey(p.a, p.b);
                                 const l = liftOf(p);
                                 const pts = edgePoints(p.a, p.b);
@@ -555,8 +569,9 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
                 </div>
             )}
             <p className="text-xs text-neutral-500">
-                Lines: tags that turn up together more than if they were unrelated (thicker = more). Bigger = more files;
-                paler = fewer files answered; dashed = not meant for full coverage.{" "}
+                Lines: each tag's strongest links, to tags it turns up with more than if they were unrelated (thicker =
+                more); hover a tag for all of its links. Bigger = more files; paler = fewer files answered; dashed = not
+                meant for full coverage.{" "}
                 <span className="text-violet-400">Arrows</span>: tag links (kitten → cat).
             </p>
         </div>
