@@ -947,3 +947,13 @@ Stats → Tags: untangled web (restart first)
 [ ] Click a tag: all its own links drawn, the others only their strongest
 [ ] The web reaches all four edges of its area (no empty band around it),
     in a wide and a narrow window; only a handful of tags stays smaller
+
+Stats → Tags: every link counts (replaces "only its strongest links" above)
+[ ] All links are drawn: strong ones bright and thick, weak ones a faint
+    haze; groups still clear at 30 and 80 tags
+[ ] Closer = more related; a tag shared by two groups sits between them;
+    unrelated ones sit apart
+[ ] Very common tags have lines too (they had none before)
+[ ] Hover a bubble: all its lines easy to see, weak ones too; the rest fade
+[ ] Hover a line: card as before (the faintest can't be hovered, unless
+    they're the clicked tag's)

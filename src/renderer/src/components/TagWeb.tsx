@@ -5,16 +5,12 @@ import { useTags } from "@renderer/contexts/TagsContext";
 import { filterKey } from "@renderer/lib/tagFilters";
 import { fullCoverage } from "@renderer/lib/fullCoverage";
 import {
-    LINE_LIFT,
-    LINE_MIN_FILES,
-    STRONG_LIFT,
     fillBox,
     fitView,
-    pull,
+    relation,
     seedSpot,
     settleLayout,
-    solidity,
-    strongestLines,
+    strengths,
     venn,
     type LayoutLink,
     type LayoutNode,
@@ -23,8 +19,9 @@ import type { DbTagWithCategory, TagWebData } from "@renderer/shared/types/types
 import { TagInput } from "./TagInput";
 
 // Stats → Tags: which tags turn up together in the selection. A line = two
-// tags together more often than if they were unrelated (thicker = more),
-// only each tag's most solid ones (hover a tag for all of its);
+// tags together more often than if they were unrelated (brighter and thicker
+// = more related). Every such link is drawn and pulls by its strength, so
+// how close two tags sit says how related they are;
 // bubble size = files with the tag, in its category's colour; paler = fewer
 // files answered for it
 // (dashed: not meant for full coverage). Implications are arrows, kept out of
@@ -44,7 +41,11 @@ const MAX_PINNED = 30;
 const pct = (x: number): string => `${Math.round(x * 100)}%`;
 const count = (n: number): string => Math.round(n).toLocaleString();
 const pairKey = (a: number, b: number): string => (a < b ? `${a}-${b}` : `${b}-${a}`);
-const liftOf = (p: Pair): number => (p.withA && p.withB ? (p.both * p.over) / (p.withA * p.withB) : 0);
+/** Fainter lines than this (of 0–1) can't be hovered: they'd be in the way
+ *  everywhere. */
+const HOVER_FROM = 0.35;
+/** A tag link (an arrow) pulls about as hard as a strong line. */
+const ARROW_STRENGTH = 0.7;
 
 /** How many tags show, kept while the app is open. */
 let sizeRemembered = 30;
@@ -89,11 +90,12 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
         const tags = new Map(data.tags.map((t) => [t.tagId, t]));
         const pairs = new Map(data.pairs.map((p) => [pairKey(p.a, p.b), p]));
         const ruled = new Set(data.ruled.map((r) => pairKey(r.from, r.to)));
-        // Lines: above-chance pairs, rules left out, most solid first.
+        // Lines: above-chance pairs, rules left out, most related first.
         const lines = data.pairs
-            .filter((p) => !ruled.has(pairKey(p.a, p.b)) && p.both >= LINE_MIN_FILES && liftOf(p) >= LINE_LIFT)
-            .map((p) => ({ p, s: solidity(p) }))
-            .sort((x, y) => y.s - x.s)
+            .filter((p) => !ruled.has(pairKey(p.a, p.b)))
+            .map((p) => ({ p, r: relation(p) }))
+            .filter((x) => x.r > 0)
+            .sort((x, y) => y.r - x.r)
             .map((x) => x.p);
         const linesOf = new Map<number, Pair[]>();
         for (const p of lines) {
@@ -104,7 +106,7 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
             }
         }
         // Neighbours, for a pinned tag's view: tag links (either way) first,
-        // then lines, most solid first.
+        // then lines, most related first.
         const nearOf = new Map<number, number[]>();
         const near = (id: number, other: number) => {
             const l = nearOf.get(id);
@@ -159,12 +161,13 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
     );
     const radius = (id: number): number => 7 + 24 * Math.sqrt((model?.tags.get(id)?.yes ?? 0) / maxYes);
     const visibleSet = useMemo(() => new Set(visible), [visible]);
-    // Every line between tags on screen, and the ones drawn.
-    const allLines = useMemo(
-        () => (model ? model.lines.filter((p) => visibleSet.has(p.a) && visibleSet.has(p.b)) : []),
-        [model, visibleSet],
-    );
-    const shownLines = useMemo(() => strongestLines(allLines, pinned), [allLines, pinned]);
+    // The lines between tags on screen and their strengths, strong ones last
+    // (drawn on top).
+    const shownLines = useMemo(() => {
+        const ps = model ? model.lines.filter((p) => visibleSet.has(p.a) && visibleSet.has(p.b)) : [];
+        const ss = strengths(ps.map(relation));
+        return ps.map((p, i) => ({ p, strength: ss[i] })).reverse();
+    }, [model, visibleSet]);
     const arrows = useMemo(
         () => (data ? data.implications.filter((i) => visibleSet.has(i.from) && visibleSet.has(i.to)) : []),
         [data, visibleSet],
@@ -179,8 +182,8 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
             return { id, r: radius(id), x: at.x, y: at.y, fixed: id === pinned };
         });
         const links: LayoutLink[] = [
-            ...shownLines.map((p) => ({ a: p.a, b: p.b, strength: pull(liftOf(p)) })),
-            ...arrows.map((i) => ({ a: i.from, b: i.to, strength: 0.6 })),
+            ...shownLines.map(({ p, strength }) => ({ a: p.a, b: p.b, strength })),
+            ...arrows.map((i) => ({ a: i.from, b: i.to, strength: ARROW_STRENGTH })),
         ];
         settleLayout(ns, links, layoutWidth / HEIGHT);
         fillBox(ns, layoutWidth, HEIGHT);
@@ -301,7 +304,7 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
 
     const hoverNeighbours = new Set<number>();
     if (hoverTag != null) {
-        for (const p of allLines) {
+        for (const { p } of shownLines) {
             if (p.a === hoverTag) hoverNeighbours.add(p.b);
             if (p.b === hoverTag) hoverNeighbours.add(p.a);
         }
@@ -310,10 +313,6 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
             if (i.to === hoverTag) hoverNeighbours.add(i.from);
         }
     }
-    // A hovered tag's other lines, drawn while it's hovered.
-    const drawn = new Set(shownLines);
-    const extraLines =
-        hoverTag == null ? [] : allLines.filter((p) => (p.a === hoverTag || p.b === hoverTag) && !drawn.has(p));
     const touches = (a: number, b: number): boolean => hoverTag == null || a === hoverTag || b === hoverTag;
     const lit = (id: number): boolean => hoverTag == null || id === hoverTag || hoverNeighbours.has(id);
 
@@ -486,34 +485,40 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
                             </marker>
                         </defs>
                         <g transform={`translate(${width / 2 + view.x} ${HEIGHT / 2 + view.y}) scale(${view.zoom})`}>
-                            {[...shownLines, ...extraLines].map((p) => {
+                            {shownLines.map(({ p, strength }) => {
                                 const key = pairKey(p.a, p.b);
-                                const l = liftOf(p);
                                 const pts = edgePoints(p.a, p.b);
                                 const faded = Math.min(coverage(p.a), coverage(p.b));
                                 const on = touches(p.a, p.b);
                                 const hovered = hoverLine?.key === key;
+                                // Squared, so weak ones stay a faint haze;
+                                // a hovered tag's are all easy to see.
+                                const s = strength * strength;
+                                const opacity =
+                                    hoverTag == null ? 0.05 + 0.8 * s : on ? 0.45 + 0.5 * s : 0.03 + 0.05 * s;
                                 return (
                                     <g key={key}>
                                         <line
                                             {...pts}
                                             stroke={hovered ? "#fafafa" : "#a3a3a3"}
-                                            strokeWidth={(l >= STRONG_LIFT ? 3 : 1) + 2 * pull(l)}
-                                            strokeOpacity={on ? 0.2 + 0.7 * faded : 0.06}
+                                            strokeWidth={0.75 + 3.25 * s}
+                                            strokeOpacity={hovered ? 1 : opacity * (0.3 + 0.7 * faded)}
                                             strokeLinecap="round"
                                         />
                                         {/* A wider see-through line, so thin ones are easy to hover. */}
-                                        <line
-                                            {...pts}
-                                            stroke="transparent"
-                                            strokeWidth={12 / view.zoom}
-                                            onMouseMove={(e) => {
-                                                if (drag.current?.moved) return;
-                                                const r = boxRef.current!.getBoundingClientRect();
-                                                setHoverLine({ key, x: e.clientX - r.left, y: e.clientY - r.top });
-                                            }}
-                                            onMouseLeave={() => setHoverLine(null)}
-                                        />
+                                        {(strength >= HOVER_FROM || p.a === pinned || p.b === pinned) && (
+                                            <line
+                                                {...pts}
+                                                stroke="transparent"
+                                                strokeWidth={12 / view.zoom}
+                                                onMouseMove={(e) => {
+                                                    if (drag.current?.moved) return;
+                                                    const r = boxRef.current!.getBoundingClientRect();
+                                                    setHoverLine({ key, x: e.clientX - r.left, y: e.clientY - r.top });
+                                                }}
+                                                onMouseLeave={() => setHoverLine(null)}
+                                            />
+                                        )}
                                     </g>
                                 );
                             })}
@@ -576,9 +581,9 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
                 </div>
             )}
             <p className="text-xs text-neutral-500">
-                Lines: each tag's strongest links, to tags it turns up with more than if they were unrelated (thicker =
-                more); hover a tag for all of its links. Bigger = more files; paler = fewer files answered; dashed = not
-                meant for full coverage.{" "}
+                Lines: tags that turn up together more than if they were unrelated (brighter and thicker = stronger).
+                Closer = more related. Bigger = more files; paler = fewer files answered; dashed = not meant for full
+                coverage.{" "}
                 <span className="text-violet-400">Arrows</span>: tag links (kitten → cat).
             </p>
         </div>

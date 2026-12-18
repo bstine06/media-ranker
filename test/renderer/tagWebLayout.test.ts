@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LINES_EACH, fillBox, fitView, pull, seedSpot, settleLayout, solidity, strongestLines, venn, type LayoutNode } from "@renderer/lib/tagWebLayout";
+import { fillBox, fitView, relation, seedSpot, settleLayout, solidity, strengths, venn, type LayoutNode } from "@renderer/lib/tagWebLayout";
 
 // The tag web's drawing maths.
 
@@ -12,13 +12,6 @@ const overlap = (r1: number, r2: number, d: number): number => {
 };
 
 describe("tag web layout", () => {
-    it("pull grows with lift and stays 0–1", () => {
-        expect(pull(1)).toBe(0);
-        expect(pull(2)).toBeGreaterThan(0);
-        expect(pull(3)).toBeGreaterThan(pull(2));
-        expect(pull(50)).toBe(1);
-    });
-
     it("many files at 2× are more solid than three at 10×; unrelated tags aren't", () => {
         const many = solidity({ both: 60, over: 1000, withA: 200, withB: 150 });
         const fluke = solidity({ both: 3, over: 1000, withA: 20, withB: 15 });
@@ -28,17 +21,31 @@ describe("tag web layout", () => {
         expect(Number.isFinite(solidity({ both: 10, over: 10, withA: 10, withB: 10 }))).toBe(true);
     });
 
-    it("draws each tag's most solid lines, and all of the pinned tag's", () => {
-        // Every pair of 10 tags has a line, most solid first.
-        const lines: { a: number; b: number }[] = [];
-        for (let a = 1; a <= 10; a++) for (let b = a + 1; b <= 10; b++) lines.push({ a, b });
-        const drawn = strongestLines(lines, null);
-        expect(drawn.length).toBeLessThanOrEqual(10 * LINES_EACH);
-        for (let id = 1; id <= 10; id++) {
-            const own = lines.filter((l) => l.a === id || l.b === id).slice(0, LINES_EACH);
-            for (const l of own) expect(drawn).toContain(l);
-        }
-        expect(strongestLines(lines, 10).filter((l) => l.b === 10).length).toBe(9);
+    it("a tag on most files still gets links; luck and unrelated tags don't", () => {
+        // On 75% of files, but on 95% of the other tag's.
+        expect(relation({ both: 190, over: 1000, withA: 750, withB: 200 })).toBeGreaterThan(0);
+        expect(relation({ both: 3, over: 1000, withA: 60, withB: 25 })).toBe(0);
+        expect(relation({ both: 150, over: 1000, withA: 750, withB: 200 })).toBe(0);
+    });
+
+    it("strengths are 0–1, against the strongest on screen", () => {
+        expect(strengths([0.2, 0.8, 0.4])).toEqual([0.25, 1, 0.5]);
+        expect(strengths([])).toEqual([]);
+    });
+
+    it("stronger links sit closer, and many links at once stay steady", () => {
+        const nodes: LayoutNode[] = [1, 2, 3].map((id) => ({ id, r: 10, ...seedSpot(id) }));
+        settleLayout(nodes, [
+            { a: 1, b: 2, strength: 1 },
+            { a: 1, b: 3, strength: 0.3 },
+        ]);
+        const dist = (a: number, b: number) => Math.hypot(nodes[a].x - nodes[b].x, nodes[a].y - nodes[b].y);
+        expect(dist(0, 1)).toBeLessThan(dist(0, 2));
+        // 60 tags, every pair at full strength.
+        const many: LayoutNode[] = Array.from({ length: 60 }, (_, i) => ({ id: i + 1, r: 10, ...seedSpot(i + 1) }));
+        const all = many.flatMap((a) => many.filter((b) => b.id > a.id).map((b) => ({ a: a.id, b: b.id, strength: 1 })));
+        settleLayout(many, all);
+        for (const n of many) expect(Math.abs(n.x) + Math.abs(n.y)).toBeLessThan(2000);
     });
 
     it("pulls linked tags closer than unlinked ones", () => {

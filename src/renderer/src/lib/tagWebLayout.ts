@@ -2,22 +2,28 @@
 // force layout that pulls linked tags together, and the circles of a
 // pair's Venn. Pure: no React.
 
-/** A pair turns up together at least this many times more than if the two
- *  tags were unrelated: a line. */
-export const LINE_LIFT = 1.5;
-/** And at least this many files together. */
-export const LINE_MIN_FILES = 3;
-/** From this much more: a strong (thick) line. */
-export const STRONG_LIFT = 3;
+/** A pair is linked when it turns up together at least this many times more
+ *  than if the two tags were unrelated (low, as a tag on most files can't
+ *  get far above 1)… */
+const LINK_LIFT = 1.1;
+/** …on at least this many files… */
+const LINK_MIN_FILES = 3;
+/** …and that's unlikely to be luck (see solidity; about 1 in 600). */
+const LINK_SURE = 10;
+/** The share of the links on screen drawn at full strength. */
+const FULL_SHARE = 0.03;
 
-/** Lines each tag keeps: its most solid ones (every pair over the bar is a
- *  hairball in a well-tagged library). Others can still pick it as theirs. */
-export const LINES_EACH = 2;
+interface PairCounts {
+    both: number;
+    over: number;
+    withA: number;
+    withB: number;
+}
 
 /** How sure it is that a pair turns up together more than by chance (the
  *  log-likelihood ratio of its yes/no table): many files at 2× beat three
  *  files at 10×. */
-export function solidity(p: { both: number; over: number; withA: number; withB: number }): number {
+export function solidity(p: PairCounts): number {
     const { both, over, withA, withB } = p;
     const cell = (n: number, row: number, col: number) => (n > 0 ? n * Math.log((n * over) / (row * col)) : 0);
     return (
@@ -29,22 +35,18 @@ export function solidity(p: { both: number; over: number; withA: number; withB: 
     );
 }
 
-/** The lines drawn (and pulling): each tag's LINES_EACH first ones, and all
- *  of the pinned tag's. `lines`: most solid first. */
-export function strongestLines<T extends { a: number; b: number }>(lines: T[], pinned: number | null): T[] {
-    const kept = new Map<number, number>();
-    return lines.filter((l) => {
-        const a = kept.get(l.a) ?? 0;
-        const b = kept.get(l.b) ?? 0;
-        kept.set(l.a, a + 1);
-        kept.set(l.b, b + 1);
-        return a < LINES_EACH || b < LINES_EACH || l.a === pinned || l.b === pinned;
-    });
+/** How related a linked pair is, whatever the number of files (0: not
+ *  linked). Only to compare pairs with each other. */
+export function relation(p: PairCounts): number {
+    if (p.both < LINK_MIN_FILES || p.both * p.over < LINK_LIFT * p.withA * p.withB) return 0;
+    const sure = solidity(p);
+    return sure < LINK_SURE ? 0 : Math.sqrt(sure / p.over);
 }
 
-/** 0–1: how hard a line pulls (LINE_LIFT → 0, 4× and over → 1). */
-export function pull(lift: number): number {
-    return Math.max(0, Math.min(1, Math.log(lift / LINE_LIFT) / Math.log(4 / LINE_LIFT)));
+/** Each link's strength, 0–1, against the strongest ones on screen. */
+export function strengths(relations: number[]): number[] {
+    const top = [...relations].sort((a, b) => b - a)[Math.floor(relations.length * FULL_SHARE)] ?? 0;
+    return relations.map((r) => (top > 0 ? Math.min(1, r / top) : 0));
 }
 
 export interface LayoutNode {
@@ -58,7 +60,7 @@ export interface LayoutNode {
 export interface LayoutLink {
     a: number;
     b: number;
-    /** 0–1 (see pull). */
+    /** 0–1 (see strengths). */
     strength: number;
 }
 
@@ -70,11 +72,15 @@ export function seedSpot(id: number): { x: number; y: number } {
 }
 
 // The layout's strengths, tuned on made-up libraries with known groups of
-// tags (do neighbours belong together, do lines cross, do names overlap).
+// tags (is closeness how related two tags are, do neighbours belong
+// together).
 /** How hard tags push each other away. */
 const PUSH = 12000;
-/** How hard a line pulls, shared out between a tag's lines. */
-const LINK = 0.16;
+/** How hard a link pulls at full strength; weak ones far less (squared), so
+ *  every link counts without all of them becoming one clump. */
+const LINK = 0.4;
+/** A tag's links together pull this hard at most (or it would jitter). */
+const LINKS_MAX = 1.5;
 /** The pull to the middle (sideways less in a wide box). */
 const MIDDLE = 0.0116;
 /** Room kept between bubbles (their names go there). */
@@ -96,14 +102,14 @@ export function settleLayout(nodes: LayoutNode[], links: LayoutLink[], aspect = 
     const middleX = MIDDLE / Math.sqrt(aspect);
     const middleY = MIDDLE * Math.sqrt(aspect);
     const at = new Map(nodes.map((n, i) => [n.id, i]));
-    const ties = new Float64Array(nodes.length);
-    for (const l of links) {
-        const i = at.get(l.a);
-        const j = at.get(l.b);
-        if (i === undefined || j === undefined) continue;
-        ties[i]++;
-        ties[j]++;
-    }
+    const pulls = links.map((l) => LINK * l.strength * l.strength);
+    const total = new Float64Array(nodes.length);
+    links.forEach((l, n) => {
+        for (const id of [l.a, l.b]) {
+            const i = at.get(id);
+            if (i !== undefined) total[i] += pulls[n];
+        }
+    });
     const vx = new Float64Array(nodes.length);
     const vy = new Float64Array(nodes.length);
     for (let step = 0; step < steps; step++) {
@@ -130,15 +136,16 @@ export function settleLayout(nodes: LayoutNode[], links: LayoutLink[], aspect = 
                 fy[j] += (dy / d) * push;
             }
         }
-        for (const l of links) {
+        for (let n = 0; n < links.length; n++) {
+            const l = links[n];
             const i = at.get(l.a);
             const j = at.get(l.b);
             if (i === undefined || j === undefined) continue;
             const dx = nodes[j].x - nodes[i].x;
             const dy = nodes[j].y - nodes[i].y;
             const d = Math.sqrt(dx * dx + dy * dy) || 0.1;
-            const rest = nodes[i].r + nodes[j].r + 40 - 20 * l.strength;
-            const k = (LINK * (0.6 + 0.4 * l.strength)) / Math.sqrt(Math.min(ties[i], ties[j]));
+            const rest = nodes[i].r + nodes[j].r + GAP;
+            const k = pulls[n] / Math.max(1, total[i] / LINKS_MAX, total[j] / LINKS_MAX);
             const f = (d - rest) * k;
             fx[i] += (dx / d) * f;
             fy[i] += (dy / d) * f;
