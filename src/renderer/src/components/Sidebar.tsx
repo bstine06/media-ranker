@@ -2,12 +2,10 @@ import { useSubfolders } from "@renderer/contexts/SubfolderContext";
 import { useEffect, useRef, useState } from "react";
 import { useHistoryVersion } from "@renderer/hooks/useHistoryVersion";
 import { createPortal } from "react-dom";
-import type { DbFile, DbTag, FolderNode, TierSize, View } from "../shared/types/types";
-import { fmtPercent, tierView, typedTier } from "@renderer/lib/tierSize";
+import type { DbFile, DbTag, FolderNode, View } from "../shared/types/types";
 import NavItem from "./NavItem";
 import { useExports } from "@renderer/contexts/ExportsContext";
 import { SweepIcon } from "./icons/SweepIcon";
-import ConfirmDialog from "./ConfirmDialog";
 import { useSettings } from "../contexts/SettingsContext";
 import { useStatus } from "../contexts/StatusContext";
 import ThumbnailImage from "@renderer/shared/components/ThumbnailImage";
@@ -18,7 +16,8 @@ import { PassIcon } from "./icons/PassIcon";
 import { CompareIcon } from "./icons/CompareIcon";
 import { TagIcon } from "./icons/TagIcon";
 import { StatsIcon } from "./icons/StatsIcon";
-import { ModelIcon } from "./icons/ModelIcon";
+import { KnifeIcon } from "./icons/KnifeIcon";
+import { openSettingsTab } from "./SettingsView";
 import { useModelStatus } from "@renderer/hooks/useModelStatus";
 import { useModelSkills } from "@renderer/hooks/useModelSkills";
 import { usePreparing } from "@renderer/hooks/usePreparing";
@@ -26,7 +25,6 @@ import { useTasteStatus } from "@renderer/hooks/useTasteStatus";
 import { useGuardedMove } from "@renderer/hooks/useGuardedMove";
 import { useEdgeResize } from "@renderer/hooks/useEdgeResize";
 import { usePendingChange } from "@renderer/contexts/PendingChangeContext";
-import { useLoudnessStatus } from "@renderer/lib/loudness";
 import { useMeasurers } from "@renderer/lib/measurers";
 import { searchTags } from "@renderer/lib/tagSearch";
 import { useCollections } from "@renderer/contexts/CollectionsContext";
@@ -395,7 +393,7 @@ function StatusRow({
     // The Model: downloading, reading the library, checking tags (the view
     // has the rest).
     const modelLine = (text: string, value: number, note?: string, warn?: string, key = "model") => (
-        <div key={key} className="min-w-0 cursor-pointer" onClick={openModel} title={warn ? `${warn}\n(click to open Model)` : "Open Model"}>
+        <div key={key} className="min-w-0 cursor-pointer" onClick={openModel} title={warn ? `${warn}\n(click to open Settings → Model)` : "Open Settings → Model"}>
             <p className="truncate text-neutral-300">
                 {warn && <span className="mr-1 font-bold text-amber-300">!</span>}
                 {text}
@@ -411,7 +409,7 @@ function StatusRow({
             <p
                 key="model"
                 onClick={openModel}
-                title={`${model.indexError ?? model.error ?? ""}\n(click to open Model)`}
+                title={`${model.indexError ?? model.error ?? ""}\n(click to open Settings → Model)`}
                 className="cursor-pointer truncate text-red-300"
             >
                 {model.indexError ? "Model: couldn't open the embeddings" : "Model: couldn't load"}
@@ -538,679 +536,6 @@ function FilingRow({
         >
             {children}
         </button>
-    );
-}
-
-function SettingsModal({
-    onClose,
-    onRescanLibrary,
-    onChangeLibrary,
-}: {
-    onClose: () => void;
-    onRescanLibrary: () => void;
-    onChangeLibrary: () => void;
-}): JSX.Element {
-    const {
-        hoverPreviewEnabled,
-        toggleHoverPreview,
-        volume,
-        handleVolumeChange,
-        tileSize,
-        handleTileSizeChange,
-        showTagCategoryNames,
-        toggleShowTagCategoryNames,
-        pauseWhenUnfocused,
-        togglePauseWhenUnfocused,
-        normalizeLoudness,
-        toggleNormalizeLoudness,
-        alwaysShowUnsorted,
-        toggleAlwaysShowUnsorted,
-        showHistory,
-        toggleShowHistory,
-        compareBothAudio,
-        toggleCompareBothAudio,
-        showLibraryRank,
-        toggleShowLibraryRank,
-        sweepVarispeed,
-        toggleSweepVarispeed,
-        sweepScrubHold,
-        toggleSweepScrubHold,
-        sweepAllLanes,
-        toggleSweepAllLanes,
-        passFfFactor,
-        setPassFfFactor,
-        compareTransition,
-        toggleCompareTransition,
-        compareTopSize,
-        setCompareTopSize,
-        compareBottomSize,
-        setCompareBottomSize,
-    } = useSettings();
-    // What the top / bottom sizes are a share of.
-    const [librarySize, setLibrarySize] = useState<number | null>(null);
-    useEffect(() => {
-        window.api.getLibrarySize().then(setLibrarySize).catch(() => {});
-    }, []);
-    // A confirm opened from inside handles its own Escape.
-    const confirmOpen = useRef(false);
-
-    // While open, keys belong to the modal: Escape closes it, and nothing
-    // reaches Browse/Compare shortcuts behind it (picks, Z, arrows).
-    useEffect(() => {
-        const onKey = (e: KeyboardEvent) => {
-            e.stopPropagation();
-            if (e.key === "Escape" && !confirmOpen.current) onClose();
-        };
-        window.addEventListener("keydown", onKey, true);
-        return () => window.removeEventListener("keydown", onKey, true);
-    }, [onClose]);
-
-    return createPortal(
-        <div
-            data-modal
-            className="fixed inset-0 z-40 flex items-center justify-center bg-black/60"
-            onMouseDown={(e) => {
-                if (e.target === e.currentTarget) onClose();
-            }}
-        >
-            <div className="w-[46rem] max-w-[calc(100vw-2rem)] max-h-[calc(100vh-4rem)] overflow-y-auto rounded-lg border border-neutral-700 bg-neutral-900 p-5 shadow-2xl">
-                <div className="mb-3 flex items-center justify-between">
-                    <h2 className="text-sm font-semibold text-neutral-200">Settings</h2>
-                    <button
-                        onClick={onClose}
-                        title="Close (Esc)"
-                        className="rounded px-2 py-0.5 text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200 transition-colors"
-                    >
-                        ✕
-                    </button>
-                </div>
-
-                {/* By where each setting applies; the rows that delete things
-                    are on their own, last. */}
-                <div className="grid grid-cols-1 gap-x-10 gap-y-5 md:grid-cols-2">
-                    <div>
-                        <SettingsGroup title="General">
-                            <SliderInput
-                                name="Volume"
-                                min={0}
-                                max={100}
-                                value={volume}
-                                onChange={handleVolumeChange}
-                            />
-                            <ToggleRow
-                                label="Even out loudness between videos"
-                                on={normalizeLoudness}
-                                onToggle={toggleNormalizeLoudness}
-                            />
-                            {normalizeLoudness && <LoudnessProgress />}
-                            <ToggleRow
-                                label="Pause videos when the app isn't focused"
-                                on={pauseWhenUnfocused}
-                                onToggle={togglePauseWhenUnfocused}
-                            />
-                            <ToggleRow
-                                label="Library ranks"
-                                on={showLibraryRank}
-                                onToggle={toggleShowLibraryRank}
-                            />
-                            <ToggleRow
-                                label="Tag category names"
-                                on={showTagCategoryNames}
-                                onToggle={toggleShowTagCategoryNames}
-                            />
-                            <ToggleRow
-                                label="Unsorted in the sidebar when empty"
-                                on={alwaysShowUnsorted}
-                                onToggle={toggleAlwaysShowUnsorted}
-                            />
-                            <ToggleRow
-                                label="Undo history panel"
-                                on={showHistory}
-                                onToggle={toggleShowHistory}
-                            />
-                        </SettingsGroup>
-                        <SettingsGroup title="Browse">
-                            <ToggleRow
-                                label="Hover preview"
-                                on={hoverPreviewEnabled}
-                                onToggle={toggleHoverPreview}
-                            />
-                            <SliderInput
-                                name="Tile size"
-                                min={100}
-                                max={300}
-                                value={tileSize}
-                                onChange={handleTileSizeChange}
-                            />
-                        </SettingsGroup>
-                    </div>
-                    <div>
-                        <SettingsGroup title="Compare">
-                            <ToggleRow
-                                label="Animate picks"
-                                on={compareTransition > 0}
-                                onToggle={toggleCompareTransition}
-                            />
-                            <ToggleRow
-                                label="Both sides' audio"
-                                on={compareBothAudio}
-                                onToggle={toggleCompareBothAudio}
-                            />
-                            <TierSizeRow
-                                label="Top"
-                                size={compareTopSize}
-                                librarySize={librarySize}
-                                onChange={setCompareTopSize}
-                            />
-                            <TierSizeRow
-                                label="Bottom"
-                                size={compareBottomSize}
-                                librarySize={librarySize}
-                                onChange={setCompareBottomSize}
-                            />
-                        </SettingsGroup>
-                        <SettingsGroup title="Sweep">
-                            <ToggleRow
-                                label="Extra lanes vary in speed"
-                                on={sweepVarispeed}
-                                onToggle={toggleSweepVarispeed}
-                            />
-                            <ToggleRow
-                                label="Q / W / E move all lanes"
-                                on={sweepAllLanes}
-                                onToggle={toggleSweepAllLanes}
-                            />
-                            <ToggleRow
-                                label="Scrubbing stops lanes until W, Q or E"
-                                on={sweepScrubHold}
-                                onToggle={toggleSweepScrubHold}
-                            />
-                        </SettingsGroup>
-                        <SettingsGroup title="Pass">
-                            <SliderInput
-                                name="Hold 4 to fast-forward at"
-                                min={2}
-                                max={10}
-                                value={passFfFactor}
-                                unit="×"
-                                onChange={setPassFfFactor}
-                            />
-                        </SettingsGroup>
-                        <SettingsGroup title="Measurers">
-                            <MeasurersRows />
-                        </SettingsGroup>
-                    </div>
-                    <div className="border-t border-neutral-800 pt-4">
-                        <SettingsGroup title="Library">
-                            <ActionRow
-                                label="Look for files added, moved or removed outside the app"
-                                button="Rescan"
-                                onClick={() => {
-                                    onClose();
-                                    onRescanLibrary();
-                                }}
-                            />
-                            <ActionRow
-                                label="Open a different library folder"
-                                button="Change library…"
-                                onClick={() => {
-                                    onClose();
-                                    onChangeLibrary();
-                                }}
-                            />
-                        </SettingsGroup>
-                    </div>
-                    <div className="border-t border-neutral-800 pt-4">
-                        <SettingsGroup title="Delete records">
-                            <ResetScoresRow
-                                onConfirmingChange={(c) => {
-                                    confirmOpen.current = c;
-                                }}
-                            />
-                            <MissingRecordsRow
-                                onConfirmingChange={(c) => {
-                                    confirmOpen.current = c;
-                                }}
-                            />
-                        </SettingsGroup>
-                    </div>
-                </div>
-            </div>
-        </div>,
-        document.body,
-    );
-}
-
-/**
- * How big the top or bottom group is (Compare's Top / Bottom toggles): a %
- * of the library or a number of files. Either box can be typed in; the one
- * typed in last is kept as the library grows (white, with "Kept as …"), and
- * the other follows it (grey). Each is at most half the library.
- */
-function TierSizeRow({
-    label,
-    size,
-    librarySize,
-    onChange,
-}: {
-    label: string;
-    size: TierSize;
-    librarySize: number | null;
-    onChange: (size: TierSize) => void;
-}): JSX.Element {
-    const half = librarySize == null ? null : Math.floor(librarySize / 2);
-    const { percent, files } = tierView(size, librarySize);
-    // What's being typed, until the box loses focus (so "1." or "" can be on
-    // the way to a number).
-    const [draft, setDraft] = useState<{ unit: TierSize["unit"]; text: string } | null>(null);
-
-    const type = (unit: TierSize["unit"], text: string) => {
-        setDraft({ unit, text });
-        const next = typedTier(unit, text, librarySize);
-        if (next) onChange(next);
-    };
-    const box = (unit: TierSize["unit"], shown: string, suffix: string) => {
-        const kept = size.unit === unit;
-        return (
-            <label className="flex items-center gap-1">
-                <input
-                    type="number"
-                    inputMode="decimal"
-                    min={unit === "percent" ? 0.1 : 1}
-                    max={unit === "percent" ? 50 : (half ?? undefined)}
-                    step={unit === "percent" ? 0.1 : 1}
-                    value={draft?.unit === unit ? draft.text : shown}
-                    onChange={(e) => type(unit, e.target.value)}
-                    onBlur={() => setDraft(null)}
-                    className={`w-16 rounded border border-neutral-700 bg-neutral-950 px-1.5 py-0.5 text-right text-xs tabular-nums outline-none focus:border-neutral-500 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none ${
-                        kept ? "text-neutral-100" : "text-neutral-500"
-                    }`}
-                />
-                <span className={kept ? "text-neutral-300" : "text-neutral-500"}>{suffix}</span>
-            </label>
-        );
-    };
-    return (
-        <div className="py-2">
-            <div className="flex items-center justify-between gap-3">
-                <p className="text-xs text-neutral-400">{label}</p>
-                <div className="flex items-center gap-2 text-[11px]">
-                    {box("percent", percent == null ? "" : fmtPercent(percent), "%")}
-                    {box("files", files == null ? "" : String(files), "files")}
-                </div>
-            </div>
-            <p className="mt-1 text-right text-[10px] text-neutral-500">
-                Kept as {size.unit === "percent" ? "%" : "file count"}
-            </p>
-        </div>
-    );
-}
-
-function SettingsGroup({
-    title,
-    children,
-}: {
-    title: string;
-    children: React.ReactNode;
-}): JSX.Element {
-    return (
-        <section className="mt-4 first-of-type:mt-0">
-            <h3 className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-neutral-400">
-                {title}
-            </h3>
-            <div className="divide-y divide-neutral-800">{children}</div>
-        </section>
-    );
-}
-
-function ActionRow({
-    label,
-    button,
-    onClick,
-}: {
-    label: string;
-    button: string;
-    onClick: () => void;
-}): JSX.Element {
-    return (
-        <div className="flex items-center justify-between gap-3 py-2">
-            <p className="text-xs text-neutral-400">{label}</p>
-            <button
-                onClick={onClick}
-                className="shrink-0 rounded bg-neutral-800 px-2 py-0.5 text-[10px] font-medium text-neutral-300 transition-colors hover:bg-neutral-700 hover:text-white"
-            >
-                {button}
-            </button>
-        </div>
-    );
-}
-
-/** Settings → Measurers: each measurer's switch, progress, error and
- *  "Measure again"; folders that couldn't be read; the folder itself. */
-function MeasurersRows(): JSX.Element {
-    const state = useMeasurers();
-    const { measurersOn, setMeasurerOn } = useSettings();
-    // (Built-ins have their own settings: Loudness under General.)
-    const list = (state?.measurers ?? []).filter((m) => !m.builtin);
-    // Installing: a measurer of that name there already asks first.
-    const [install, setInstall] = useState<
-        | { kind: "replace"; src: string; name: string }
-        | { kind: "done"; name: string }
-        | { kind: "problem"; text: string }
-        | null
-    >(null);
-    const runInstall = async (src: string, replace: boolean) => {
-        const r = await window.api.measurersInstall(src, replace);
-        if (r.ok) setInstall({ kind: "done", name: r.name });
-        else if ("exists" in r) setInstall({ kind: "replace", src, name: r.exists.name });
-        else setInstall({ kind: "problem", text: r.problem });
-    };
-    const pickInstall = async () => {
-        setInstall(null);
-        const src = await window.api.measurersInstallPick();
-        if (src) await runInstall(src, false);
-    };
-    return (
-        <div className="flex flex-col">
-            {state && list.length === 0 && (
-                <p className="py-2 text-[11px] leading-relaxed text-neutral-500">
-                    None yet. A measurer is a folder with a measurer.json (name, command, types) and a command
-                    that prints a number for the file it's given. Filters can then search by it.
-                </p>
-            )}
-            {list.map((m) => {
-                const on = measurersOn.includes(m.id);
-                return (
-                    <div key={m.id} className="py-1.5">
-                        <div className="flex items-center justify-between gap-3">
-                            <p className="text-xs text-neutral-400">
-                                {m.name} <span className="text-neutral-600">· {m.types.join(", ")}</span>
-                            </p>
-                            <div className="flex shrink-0 items-center gap-1.5">
-                                {m.done > 0 && (
-                                    <button
-                                        onClick={() => void window.api.measurersMeasureAgain(m.id)}
-                                        title="Forget every number it gave and measure all files again"
-                                        className="rounded px-1.5 py-0.5 text-[10px] text-neutral-500 hover:bg-neutral-800 hover:text-neutral-200"
-                                    >
-                                        Measure again
-                                    </button>
-                                )}
-                                <button
-                                    onClick={() => setMeasurerOn(m.id, !on)}
-                                    className={`w-9 rounded py-0.5 text-center text-[10px] font-medium transition-colors ${
-                                        on
-                                            ? "bg-neutral-200 text-neutral-900 hover:bg-neutral-400"
-                                            : "bg-neutral-800 text-neutral-400 hover:text-neutral-200"
-                                    }`}
-                                >
-                                    {on ? "on" : "off"}
-                                </button>
-                            </div>
-                        </div>
-                        {m.error ? (
-                            <p className="mt-0.5 break-words text-[11px] text-red-400">
-                                Stopped: {m.error}. Fix it, then switch it off and on.
-                            </p>
-                        ) : (
-                            on &&
-                            m.done < m.total && (
-                                <p className="mt-0.5 text-[11px] text-neutral-500">
-                                    Measuring: {m.done.toLocaleString()} of {m.total.toLocaleString()} files
-                                </p>
-                            )
-                        )}
-                    </div>
-                );
-            })}
-            {state?.problems.map((p) => (
-                <p key={p.folder} className="py-1 text-[11px] text-amber-400/90">
-                    {p.folder}: {p.problem}
-                </p>
-            ))}
-            <ActionRow label="Add a measurer (a zip or folder)" button="Install…" onClick={() => void pickInstall()} />
-            {install?.kind === "replace" && (
-                <div className="-mt-1 flex items-center justify-between gap-3 pb-2">
-                    <p className="text-[11px] text-amber-400/90">
-                        {install.name} is installed already. Replace it? (Its numbers stay until Measure again.)
-                    </p>
-                    <div className="flex shrink-0 gap-1">
-                        <button
-                            onClick={() => void runInstall(install.src, true)}
-                            className="rounded bg-neutral-200 px-2 py-0.5 text-[10px] font-medium text-neutral-900 hover:bg-neutral-400"
-                        >
-                            Replace
-                        </button>
-                        <button
-                            onClick={() => setInstall(null)}
-                            className="rounded px-2 py-0.5 text-[10px] text-neutral-400 hover:bg-neutral-800 hover:text-neutral-200"
-                        >
-                            Cancel
-                        </button>
-                    </div>
-                </div>
-            )}
-            {install?.kind === "done" && (
-                <p className="-mt-1 pb-2 text-[11px] text-neutral-400">Installed {install.name}: switch it on above.</p>
-            )}
-            {install?.kind === "problem" && (
-                <p className="-mt-1 pb-2 text-[11px] text-red-400">Couldn't install: {install.text}</p>
-            )}
-            <ActionRow
-                label="Measurers folder"
-                button="Open"
-                onClick={() => void window.api.measurersOpenFolder()}
-            />
-        </div>
-    );
-}
-
-/** Under the loudness setting while videos are still being measured. */
-function LoudnessProgress(): JSX.Element | null {
-    const status = useLoudnessStatus();
-    if (!status || status.done >= status.total) return null;
-    return (
-        <p className="-mt-1 pb-2 text-[11px] text-neutral-500">
-            Measuring loudness: {status.done.toLocaleString()} of {status.total.toLocaleString()} videos
-        </p>
-    );
-}
-
-function ToggleRow({
-    label,
-    on,
-    onToggle,
-}: {
-    label: string;
-    on: boolean;
-    onToggle: () => void;
-}): JSX.Element {
-    return (
-        <div className="flex items-center justify-between gap-3 py-2">
-            <p className="text-xs text-neutral-400">{label}</p>
-            <button
-                onClick={onToggle}
-                className={`w-9 shrink-0 text-center text-[10px] rounded py-0.5 transition-colors font-medium ${
-                    on
-                        ? "bg-neutral-200 text-neutral-900 hover:bg-neutral-400"
-                        : "bg-neutral-800 text-neutral-400 hover:text-neutral-200"
-                }`}
-            >
-                {on ? "on" : "off"}
-            </button>
-        </div>
-    );
-}
-
-/**
- * Deleted or moved-out files keep their record (rank, tags, history) so
- * they're restored if they come back. This forgets them for good.
- */
-function MissingRecordsRow({
-    onConfirmingChange,
-}: {
-    onConfirmingChange: (confirming: boolean) => void;
-}): JSX.Element {
-    const { setStatus } = useStatus();
-    const [count, setCount] = useState<number | null>(null);
-    const [confirming, setConfirming] = useState(false);
-
-    useEffect(() => {
-        onConfirmingChange(confirming);
-    }, [confirming, onConfirmingChange]);
-
-    const historyVersion = useHistoryVersion();
-    useEffect(() => {
-        window.api.countMissingFiles().then(setCount);
-    }, [historyVersion]);
-
-    const clear = async () => {
-        setConfirming(false);
-        const n = await window.api.deleteMissingFiles();
-        setCount(0);
-        setStatus(`Cleared ${n} missing file record${n === 1 ? "" : "s"}`);
-    };
-
-    const files = (n: number) => `${n} missing file${n === 1 ? "" : "s"}`;
-
-    return (
-        <div className="flex items-center justify-between py-2">
-            <p
-                className="text-xs text-neutral-400"
-                title="Files deleted or moved out of the library keep their rank and tags, so they come back if the file is returned."
-            >
-                Missing file records
-                {count !== null && (
-                    <span className="ml-1 tabular-nums text-neutral-400">{count}</span>
-                )}
-            </p>
-            <button
-                onClick={() => setConfirming(true)}
-                disabled={!count}
-                className="text-[10px] rounded px-2 py-0.5 transition-colors font-medium bg-neutral-800 text-neutral-400 hover:bg-red-950 hover:text-red-300 disabled:opacity-40 disabled:hover:bg-neutral-800 disabled:hover:text-neutral-400"
-            >
-                clear
-            </button>
-            {confirming && count !== null && (
-                <ConfirmDialog
-                    title="Clear Missing File Records"
-                    message={`Delete the records for ${files(count)}? Their ranks, tags and comparison history will be erased. If any of them are put back in the library, they'll come back as new, unranked files. Files still in the library keep their scores, and their picks against these files still count.`}
-                    confirmText="Clear"
-                    onConfirm={clear}
-                    onCancel={() => setConfirming(false)}
-                />
-            )}
-        </div>
-    );
-}
-
-/** Every pick and score in the library back to nothing. */
-function ResetScoresRow({
-    onConfirmingChange,
-}: {
-    onConfirmingChange: (confirming: boolean) => void;
-}): JSX.Element {
-    const { setStatus, resetStatus } = useStatus();
-    const [count, setCount] = useState<number | null>(null);
-    const [confirming, setConfirming] = useState(false);
-
-    useEffect(() => {
-        onConfirmingChange(confirming);
-    }, [confirming, onConfirmingChange]);
-
-    const historyVersion = useHistoryVersion();
-    useEffect(() => {
-        window.api.countPicks().then(setCount).catch(() => {});
-    }, [historyVersion]);
-
-    const reset = async () => {
-        setConfirming(false);
-        const ok = await window.api.resetAllScores().catch(() => false);
-        setCount(await window.api.countPicks().catch(() => null));
-        setStatus(ok ? "All scores reset" : "Scores not reset: the backup couldn't be made");
-        setTimeout(resetStatus, 4000);
-    };
-
-    return (
-        <div className="flex items-center justify-between py-2">
-            <p className="text-xs text-neutral-400">
-                Picks made in Compare
-                {count !== null && <span className="ml-1 tabular-nums">{count.toLocaleString()}</span>}
-            </p>
-            <button
-                onClick={() => setConfirming(true)}
-                disabled={!count}
-                className="text-[10px] rounded px-2 py-0.5 transition-colors font-medium bg-neutral-800 text-neutral-400 hover:bg-red-950 hover:text-red-300 disabled:opacity-40 disabled:hover:bg-neutral-800 disabled:hover:text-neutral-400"
-            >
-                reset all scores
-            </button>
-            {confirming && count !== null && (
-                <ConfirmDialog
-                    title="Reset all scores?"
-                    message={`Deletes every pick in this library (${count.toLocaleString()}) and puts every file back to never compared. Tags, noes and collections aren't touched. A backup of the database is saved in the library folder first. ⌘Z brings everything back until the app is closed.`}
-                    confirmText="Reset all scores"
-                    onConfirm={() => void reset()}
-                    onCancel={() => setConfirming(false)}
-                />
-            )}
-        </div>
-    );
-}
-
-export function SliderInput({
-    name, min, max, value, unit, onChange,
-}: {
-    name: string;
-    min: number;
-    max: number;
-    value: number;
-    unit?: string;
-    onChange: (newValue: number) => void;
-}): JSX.Element {
-    const factor = 100 / (max - min);
-
-    return (
-        <div className="flex items-center justify-between py-2">
-            <p className="text-xs text-neutral-400">{name}</p>
-            <div className="flex items-center gap-2">
-                <div
-                    className="relative w-24 h-1 bg-neutral-700 rounded cursor-pointer"
-                    onMouseDown={(e) => {
-                        e.preventDefault();
-                        const el = e.currentTarget;
-                        const calc = (clientX: number) => {
-                            const rect = el.getBoundingClientRect();
-                            const val = Math.min(
-                                max,
-                                Math.max(
-                                    min,
-                                    Math.round(
-                                        ((clientX - rect.left) / rect.width) * (max - min) + min
-                                    ),
-                                ),
-                            );
-                            onChange(val);
-                        };
-                        calc(e.clientX);
-                        const onMove = (e: MouseEvent) => calc(e.clientX);
-                        const onUp = () => {
-                            document.removeEventListener("mousemove", onMove);
-                            document.removeEventListener("mouseup", onUp);
-                        };
-                        document.addEventListener("mousemove", onMove);
-                        document.addEventListener("mouseup", onUp);
-                    }}
-                >
-                    <div
-                        className="absolute inset-y-0 left-0 bg-neutral-300 rounded"
-                        style={{ width: `${(value - min) * factor}%` }}
-                    />
-                </div>
-                <span className="text-xs text-neutral-500 w-7 text-right tabular-nums">
-                    {value}{unit ?? ""}
-                </span>
-            </div>
-        </div>
     );
 }
 
@@ -1549,7 +874,6 @@ export default function Sidebar({
     const toggleInSelection = (path: string) => toggleFolder(path, [path]);
 
     // Settings, the sidebar's width (drag its right edge; remembered).
-    const [settingsOpen, setSettingsOpen] = useState(false);
     const { sidebarWidth, setSidebarWidth } = useSettings();
     const resize = useEdgeResize({
         width: sidebarWidth,
@@ -1912,7 +1236,10 @@ export default function Sidebar({
             {/* The status: a row of its own just above the buttons, shown
                 only while something is happening. The collections list
                 gives up the room. */}
-            <StatusRow status={status} resetStatus={resetStatus} openModel={() => setView("model")} />
+            <StatusRow status={status} resetStatus={resetStatus} openModel={() => {
+                setView("settings");
+                openSettingsTab("model");
+            }} />
             <div
                 className={`grid gap-1 p-3 bg-neutral-950/40 rounded-2xl ${iconRows === 2 ? "grid-cols-4" : "grid-cols-8"}`}
             >
@@ -1956,26 +1283,19 @@ export default function Sidebar({
                     onClick={() => setView("stats")}
                 />
                 <NavItem
-                    title={"Model"}
-                    icon={<ModelIcon className="w-5" />}
-                    active={view === "model"}
-                    onClick={() => setView("model")}
+                    title={"Cull (duplicates, new files waiting, the lowest-ranked)"}
+                    icon={<KnifeIcon className="w-5" />}
+                    active={view === "cull"}
+                    onClick={() => setView("cull")}
                 />
                 <NavItem
                     title={"Settings"}
                     icon={<span className="text-base leading-5">⚙</span>}
-                    active={settingsOpen}
-                    onClick={() => setSettingsOpen(true)}
+                    active={view === "settings"}
+                    onClick={() => setView("settings")}
                 />
             </div>
             </div>
-            {settingsOpen && (
-                <SettingsModal
-                    onClose={() => setSettingsOpen(false)}
-                    onRescanLibrary={onRescanLibrary}
-                    onChangeLibrary={onChangeLibrary}
-                />
-            )}
             {moveDialog}
         </aside>
     );

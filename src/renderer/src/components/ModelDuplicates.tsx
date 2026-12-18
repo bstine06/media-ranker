@@ -10,7 +10,7 @@ import type { TileShape } from "@renderer/media/MediaLayer";
 import { PeekFile, PeekThumb } from "./FolderPeek";
 import ConfirmDialog from "./ConfirmDialog";
 
-// The Model view's Duplicates: near-copies found on request (the same photo
+// Settings → Model: the old Duplicates list, near-copies found on request (the same photo
 // resized, re-saved or a little cropped; the same video re-encoded, resized
 // or trimmed; main/modelLearner.ts). Only shown: nothing is done to them
 // unless asked. Hover zoom on the previews; G (or a click) opens one in the

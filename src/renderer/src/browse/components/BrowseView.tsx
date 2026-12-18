@@ -1323,7 +1323,7 @@ export default function BrowseView({
                         </span>
                         <button
                             onClick={() => {
-                                setView("pass");
+                                setView("cull");
                                 startHeldCull(heldHere);
                             }}
                             className="rounded bg-neutral-200 px-2.5 py-1 font-medium text-neutral-900 hover:bg-white"
@@ -1537,7 +1537,7 @@ export default function BrowseView({
                 >
                     <button
                         disabled={!canSearch}
-                        title={canSearch ? undefined : "Needs the Model (Model view)"}
+                        title={canSearch ? undefined : "Needs the Model (Settings → Model)"}
                         onClick={() => {
                             const f = fileMenu.file;
                             setFileMenu(null);
@@ -1549,7 +1549,7 @@ export default function BrowseView({
                     </button>
                     <button
                         disabled={!canSearch}
-                        title={canSearch ? "Only the order changes: the selection, filter and words stay" : "Needs the Model (Model view)"}
+                        title={canSearch ? "Only the order changes: the selection, filter and words stay" : "Needs the Model (Settings → Model)"}
                         onClick={() => {
                             const f = fileMenu.file;
                             setFileMenu(null);

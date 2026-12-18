@@ -30,7 +30,8 @@ import { useTagPointer } from "./contexts/TagPointerContext";
 import { MediaScope } from "./media/MediaLayer";
 import ExportsView from "./components/ExportsView";
 import StatsView from "./components/StatsView";
-import ModelView from "./components/ModelView";
+import CullView from "./components/CullView";
+import SettingsView from "./components/SettingsView";
 import { useExports } from "./contexts/ExportsContext";
 
 export default function App(): JSX.Element {
@@ -343,16 +344,30 @@ export default function App(): JSX.Element {
                     </div>
                     <div
                         className={
-                            shown === "model"
+                            shown === "cull"
                                 ? "flex flex-1 flex-col overflow-hidden"
                                 : "hidden"
                         }
                     >
-                        {shown === "model" && (
-                            <MediaScope name="model">
-                                <ModelView setView={setView} />
-                            </MediaScope>
-                        )}
+                        <MediaScope name="cull">
+                        <CullView active={shown === "cull"} setView={setView} />
+                        </MediaScope>
+                    </div>
+                    <div
+                        className={
+                            shown === "settings"
+                                ? "flex flex-1 flex-col overflow-hidden"
+                                : "hidden"
+                        }
+                    >
+                        <MediaScope name="settings">
+                        <SettingsView
+                            active={shown === "settings"}
+                            setView={setView}
+                            onRescanLibrary={handleRescanLibrary}
+                            onChangeLibrary={handleSelectFolder}
+                        />
+                        </MediaScope>
                     </div>
                     {openFile && (
                         <div className="flex flex-1 flex-col overflow-hidden">

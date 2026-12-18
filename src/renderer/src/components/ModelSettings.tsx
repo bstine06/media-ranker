@@ -3,10 +3,10 @@ import { useModelStatus } from "@renderer/hooks/useModelStatus";
 import type { ModelStatus, View } from "@renderer/shared/types/types";
 import ModelDuplicates from "./ModelDuplicates";
 
-// Model: the opt-in download of SigLIP 2 and the background reading of the
-// library (an embedding per image and per sampled video frame; main/model.ts),
-// and duplicates. Search and find similar live in Browse; what it can see
-// per tag, in Tag Manager.
+// Settings → Model: the opt-in download of SigLIP 2 and the background
+// reading of the library (an embedding per image and per sampled video frame;
+// main/model.ts). Search and find similar live in Browse; what it can see
+// per tag, in Tag Manager; duplicates, in Cull.
 
 const count = (n: number): string => Math.round(n).toLocaleString();
 const gb = (bytes: number): string =>
@@ -38,30 +38,24 @@ function Bar({ value }: { value: number }): JSX.Element {
     );
 }
 
-export default function ModelView({ setView }: { setView: (view: View) => void }): JSX.Element {
+export default function ModelSettings({ setView }: { setView: (view: View) => void }): JSX.Element {
     const s = useModelStatus();
     return (
-        <div className="relative flex min-h-0 flex-1 flex-col">
-            <div className="flex items-center gap-3 border-b border-neutral-800 px-5 py-3">
-                <h2 className="text-sm font-semibold text-neutral-200">Model</h2>
-                <span className="text-xs text-neutral-500">
-                    An image model that runs on this Mac. Nothing is sent anywhere.
-                </span>
-            </div>
-            <div className="min-h-0 flex-1 overflow-y-auto p-6">
-                {!s ? null : s.installed ? (
-                    <Indexing s={s} />
-                ) : (
-                    <div className="max-w-xl">
-                        <Setup s={s} />
-                    </div>
-                )}
-                {s?.installed && s.library && !s.indexError && (
-                    <div className="mt-6 max-w-3xl border-t border-neutral-800 pt-4">
-                        <ModelDuplicates setView={setView} />
-                    </div>
-                )}
-            </div>
+        <div className="space-y-6">
+            <p className="text-xs text-neutral-500">An image model that runs on this Mac. Nothing is sent anywhere.</p>
+            {!s ? null : s.installed ? (
+                <Indexing s={s} />
+            ) : (
+                <div className="max-w-xl">
+                    <Setup s={s} />
+                </div>
+            )}
+            {/* The old list, until the Cull view's Duplicates round has proven itself. */}
+            {s?.installed && s.library && !s.indexError && (
+                <div className="max-w-3xl border-t border-neutral-800 pt-4">
+                    <ModelDuplicates setView={setView} />
+                </div>
+            )}
         </div>
     );
 }
@@ -215,7 +209,7 @@ function Indexing({ s }: { s: ModelStatus }): JSX.Element {
 
             {s.library && s.done > 0 && (
                 <p className="text-xs text-emerald-300/90">
-                    Ready: search and Similar in Browse, duplicates below, and what it can see per tag in Tag
+                    Ready: search and Similar in Browse, Duplicates in Cull, and what it can see per tag in Tag
                     Manager. Files not read yet join in as they're read.
                 </p>
             )}

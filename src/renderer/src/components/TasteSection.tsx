@@ -75,7 +75,7 @@ export default function TasteSection({ active }: { active: boolean }): JSX.Eleme
             </div>
 
             {taste.noModel ? (
-                <p className="text-sm text-neutral-400">The words need the Model (see Model). Tags below don't.</p>
+                <p className="text-sm text-neutral-400">The words need the Model (Settings → Model). Tags below don't.</p>
             ) : !r ? (
                 <p className="text-sm text-neutral-400">{taste.running ? "Learning from your picks…" : "Not learned yet."}</p>
             ) : r.error ? (

@@ -897,3 +897,29 @@ Duplicates round (Pass lobby → Cull → Duplicates; restart first: new main co
     forgotten
 [ ] Exit mid-way with picks made: "Leave the duplicates?"; nothing deleted
 [ ] Model view's Duplicates screen still works as before
+
+Settings view + Cull view (Model view gone; restart first)
+[ ] Sidebar buttons: Browse, Compare, Sweep, Pass, Manage, Stats, Cull
+    (knife), Settings: 8, no Model
+[ ] Settings opens as a view (no popup), tabs General · Views · Library ·
+    Measurers · Model; opens on General
+[ ] General: volume, loudness (+ progress), pause when unfocused, Hold 4 to
+    fast-forward at (moved from Pass; works in every player), library
+    ranks, tag category names, Unsorted when empty, undo history panel
+[ ] Views: Browse (hover preview, tile size), Compare (animate picks, both
+    sides' audio, Top, Bottom), Sweep (three lane switches); no Pass group
+[ ] Library: Rescan, Change library…; below a line, Delete records (picks /
+    reset all scores, missing file records): both confirms still work
+[ ] Measurers: as before (install, on/off, measure again, folder)
+[ ] Model: the old Model view's content (download / reading / Pause / Go
+    faster / couldn't-read list / Remove), "Ready" line says Duplicates in
+    Cull; the old Duplicates list still at the bottom for now
+[ ] Sidebar background lines for the Model: click → Settings on the Model tab
+[ ] Cull view: Duplicates first, then "New files waiting" (only when a
+    folder has held files: one line each, Cull them), then Cull with the
+    sidebar selection shown inside it
+[ ] Browse's "Cull them" banner opens the Cull view with that folder's round
+[ ] Each round (duplicates, held, cull) runs in the Cull view; Exit → Cull
+    lobby; G file view works in each; leaving the view and coming back keeps
+    the round
+[ ] Pass lobby: no Cull or Duplicates any more; tag work only
