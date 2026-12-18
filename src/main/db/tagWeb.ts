@@ -7,7 +7,7 @@ import { scopeSql } from "./shared";
 // (tagWebMath.ts). Yes and firm no as in coverage.ts.
 
 export type TagWebData = WebCounts & {
-    /** Direct implications (drawn as arrows). */
+    /** Direct implications. */
     implications: { from: number; to: number }[];
     /** Every pair linked by a rule, chains included (kitten → animal): always
      *  together, so kept out of the lines. */

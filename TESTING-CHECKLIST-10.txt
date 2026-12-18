@@ -957,3 +957,16 @@ Stats → Tags: every link counts (replaces "only its strongest links" above)
 [ ] Hover a bubble: all its lines easy to see, weak ones too; the rest fade
 [ ] Hover a line: card as before (the faintest can't be hovered, unless
     they're the clicked tag's)
+
+Stats → Tags: bubbles inside bubbles (replaces the violet arrows above)
+[ ] A tag that implies another sits inside its bubble (kitten in cat),
+    chains too (kitten in cat in animal); no arrows
+[ ] A bubble with others inside is see-through, grown if needed to hold
+    them; names readable
+[ ] A tag that implies two others: inside the one with fewer files, a thin
+    violet line to the other (and the key line explains violet only then)
+[ ] Lines still run from a tag inside to tags outside or beside it
+[ ] Drag any bubble: the whole outermost one moves with all inside
+[ ] Hover a bubble: what it implies and what implies it stay lit; card
+    stays inside the area
+[ ] Click one inside another: pinned, with the bubbles around it

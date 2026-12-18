@@ -210,6 +210,122 @@ export function fitView(nodes: LayoutNode[], width: number, height: number): { x
     return { x: (-(left + right) / 2) * zoom, y: (-(top + bottom) / 2) * zoom, zoom };
 }
 
+// ── Bubbles inside bubbles: a tag that implies another sits in its bubble ──
+
+/** The bubble each tag sits in: of the tags on screen it implies, the one
+ *  with the fewest files (the closest fit; of equals, the one that implies
+ *  the other). `ruled`: every implication, chains included. */
+export function homesOf(
+    tags: { id: number; yes: number }[],
+    ruled: { from: number; to: number }[],
+): Map<number, number> {
+    const yes = new Map(tags.map((t) => [t.id, t.yes]));
+    const above = new Map<number, number>();
+    for (const r of ruled) above.set(r.from, (above.get(r.from) ?? 0) + 1);
+    const closer = (a: number, b: number): boolean => {
+        const files = yes.get(a)! - yes.get(b)!;
+        const chain = (above.get(b) ?? 0) - (above.get(a) ?? 0);
+        return (files || chain || a - b) < 0;
+    };
+    const homes = new Map<number, number>();
+    for (const { from, to } of ruled) {
+        if (!yes.has(from) || !yes.has(to)) continue;
+        const now = homes.get(from);
+        if (now === undefined || closer(to, now)) homes.set(from, to);
+    }
+    return homes;
+}
+
+/** The bubbles a tag sits in, the closest first. */
+export function outwards(id: number, homes: Map<number, number>): number[] {
+    const out: number[] = [];
+    for (let at = homes.get(id); at !== undefined; at = homes.get(at)) out.push(at);
+    return out;
+}
+
+/** Circles side by side in as small a circle as it finds, around 0, 0;
+ *  `r`: that circle's radius. */
+export function packCircles(radii: number[]): { spots: { x: number; y: number }[]; r: number } {
+    const order = radii.map((_, i) => i).sort((a, b) => radii[b] - radii[a]);
+    const placed: { x: number; y: number; r: number; i: number }[] = [];
+    for (const i of order) {
+        const r = radii[i];
+        // Touching one already placed (or two), as near the middle as fits.
+        let best: { x: number; y: number } | null = placed.length === 0 ? { x: 0, y: 0 } : null;
+        for (const p of placed) {
+            for (let k = 0; k < 48; k++) {
+                const a = (k * Math.PI) / 24;
+                const x = p.x + Math.cos(a) * (p.r + r);
+                const y = p.y + Math.sin(a) * (p.r + r);
+                if (best && Math.hypot(x, y) >= Math.hypot(best.x, best.y) - 1e-6) continue;
+                if (placed.every((q) => Math.hypot(q.x - x, q.y - y) >= q.r + r - 1e-6)) best = { x, y };
+            }
+        }
+        placed.push({ ...best!, r, i });
+    }
+    // The middle that needs the smallest circle: step toward the farthest.
+    let cx = 0;
+    let cy = 0;
+    const reach = (p: { x: number; y: number; r: number }) => Math.hypot(p.x - cx, p.y - cy) + p.r;
+    for (let k = 1; k <= 300; k++) {
+        const far = placed.reduce((m, p) => (reach(p) > reach(m) ? p : m), placed[0]);
+        if (!far) break;
+        cx += (far.x - cx) / (k + 1);
+        cy += (far.y - cy) / (k + 1);
+    }
+    const spots = new Array<{ x: number; y: number }>(radii.length);
+    for (const p of placed) spots[p.i] = { x: p.x - cx, y: p.y - cy };
+    return { spots, r: Math.max(0, ...placed.map(reach)) };
+}
+
+export interface Nested {
+    /** Its bubble's size: grown if needed to hold what's inside. */
+    r: number;
+    /** The outermost bubble it's in (itself when in none), and where in it. */
+    root: number;
+    dx: number;
+    dy: number;
+    /** Bubbles around it; whether it has some inside. */
+    depth: number;
+    holds: boolean;
+}
+
+/** Every tag's bubble with those inside it packed. `name`: half the width of
+ *  its name, which is kept clear inside a bubble. */
+export function nest(tags: { id: number; r: number; name: number }[], homes: Map<number, number>): Map<number, Nested> {
+    const inside = new Map<number, typeof tags>();
+    for (const t of tags) {
+        const home = homes.get(t.id);
+        if (home !== undefined) inside.set(home, [...(inside.get(home) ?? []), t]);
+    }
+    const out = new Map<number, Nested>();
+    const spotIn = new Map<number, { x: number; y: number }>();
+    const size = (t: (typeof tags)[number]): number => {
+        const kids = inside.get(t.id) ?? [];
+        let r = t.r;
+        if (kids.length > 0) {
+            const pack = packCircles(kids.map((k) => Math.max(size(k) + 15, k.name)));
+            kids.forEach((k, i) => spotIn.set(k.id, pack.spots[i]));
+            r = Math.max(r, pack.r + 4);
+        }
+        out.set(t.id, { r, root: t.id, dx: 0, dy: 0, depth: 0, holds: kids.length > 0 });
+        return r;
+    };
+    const place = (t: (typeof tags)[number], root: number, dx: number, dy: number, depth: number): void => {
+        Object.assign(out.get(t.id)!, { root, dx, dy, depth });
+        for (const k of inside.get(t.id) ?? []) {
+            const at = spotIn.get(k.id)!;
+            place(k, root, dx + at.x, dy + at.y, depth + 1);
+        }
+    };
+    for (const t of tags) {
+        if (homes.has(t.id)) continue;
+        size(t);
+        place(t, t.id, 0, 0, 0);
+    }
+    return out;
+}
+
 /** Area shared by two circles (radii r1, r2) d apart. */
 function lens(r1: number, r2: number, d: number): number {
     if (d >= r1 + r2) return 0;

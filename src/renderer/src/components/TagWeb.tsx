@@ -7,6 +7,9 @@ import { fullCoverage } from "@renderer/lib/fullCoverage";
 import {
     fillBox,
     fitView,
+    homesOf,
+    nest,
+    outwards,
     relation,
     seedSpot,
     settleLayout,
@@ -14,6 +17,7 @@ import {
     venn,
     type LayoutLink,
     type LayoutNode,
+    type Nested,
 } from "@renderer/lib/tagWebLayout";
 import type { DbTagWithCategory, TagWebData } from "@renderer/shared/types/types";
 import { TagInput } from "./TagInput";
@@ -24,12 +28,15 @@ import { TagInput } from "./TagInput";
 // how close two tags sit says how related they are;
 // bubble size = files with the tag, in its category's colour; paler = fewer
 // files answered for it
-// (dashed: not meant for full coverage). Implications are arrows, kept out of
+// (dashed: not meant for full coverage). A tag that implies another sits
+// inside its bubble (kitten in cat); one that implies several sits in the
+// closest fit, with a violet line to the others. Implications are kept out of
 // the lines (a rule makes them always together). Hover a tag or a line for
 // its numbers; click a tag (or find one) to see just its neighbourhood;
 // drag to pan or move a bubble, wheel to zoom.
 
 type Pair = TagWebData["pairs"][number];
+type WebNode = LayoutNode & Nested;
 
 const SIZES = [20, 30, 50, 80];
 const HEIGHT = 600;
@@ -44,8 +51,8 @@ const pairKey = (a: number, b: number): string => (a < b ? `${a}-${b}` : `${b}-$
 /** Fainter lines than this (of 0–1) can't be hovered: they'd be in the way
  *  everywhere. */
 const HOVER_FROM = 0.35;
-/** A tag link (an arrow) pulls about as hard as a strong line. */
-const ARROW_STRENGTH = 0.7;
+/** A violet line (also implies) pulls about as hard as a strong line. */
+const ALSO_STRENGTH = 0.7;
 
 /** How many tags show, kept while the app is open. */
 let sizeRemembered = 30;
@@ -168,29 +175,60 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
         const ss = strengths(ps.map(relation));
         return ps.map((p, i) => ({ p, strength: ss[i] })).reverse();
     }, [model, visibleSet]);
-    const arrows = useMemo(
-        () => (data ? data.implications.filter((i) => visibleSet.has(i.from) && visibleSet.has(i.to)) : []),
-        [data, visibleSet],
+    // Which bubble each tag sits in, and what it implies besides.
+    const homes = useMemo(() => {
+        if (!data || !model) return new Map<number, number>();
+        return homesOf(visible.map((id) => ({ id, yes: model.tags.get(id)?.yes ?? 0 })), data.ruled);
+    }, [data, model, visible]);
+    const alsoImplies = useMemo(
+        () =>
+            (data?.implications ?? []).filter(
+                (i) => visibleSet.has(i.from) && visibleSet.has(i.to) && !outwards(i.from, homes).includes(i.to),
+            ),
+        [data, visibleSet, homes],
     );
     // Laid out for the box's width (in steps, so resizing doesn't keep
     // rearranging it).
     const [width, setWidth] = useState(800);
     const layoutWidth = Math.max(200, Math.round(width / 100) * 100);
-    const nodes = useMemo<LayoutNode[]>(() => {
-        const ns: LayoutNode[] = visible.map((id) => {
-            const at = id === pinned ? { x: 0, y: 0 } : spots.current.get(id) ?? seedSpot(id);
-            return { id, r: radius(id), x: at.x, y: at.y, fixed: id === pinned };
-        });
-        const links: LayoutLink[] = [
-            ...shownLines.map(({ p, strength }) => ({ a: p.a, b: p.b, strength })),
-            ...arrows.map((i) => ({ a: i.from, b: i.to, strength: ARROW_STRENGTH })),
-        ];
-        settleLayout(ns, links, layoutWidth / HEIGHT);
-        fillBox(ns, layoutWidth, HEIGHT);
-        for (const n of ns) spots.current.set(n.id, { x: n.x, y: n.y });
-        return ns;
+    const nodes = useMemo<WebNode[]>(() => {
+        const nested = nest(
+            visible.map((id) => ({ id, r: radius(id), name: 4 + (tagMap.get(id)?.name.length ?? 0) * 2.9 })),
+            homes,
+        );
+        const rootOf = (id: number): number => nested.get(id)!.root;
+        // Only the outermost bubbles are laid out; the rest go along.
+        const middle = pinned != null && nested.has(pinned) ? rootOf(pinned) : null;
+        const roots: LayoutNode[] = visible
+            .filter((id) => rootOf(id) === id)
+            .map((id) => {
+                const at = id === middle ? { x: 0, y: 0 } : spots.current.get(id) ?? seedSpot(id);
+                return { id, r: nested.get(id)!.r, x: at.x, y: at.y, fixed: id === middle };
+            });
+        // Two bubbles pull by the strongest link between anything in them.
+        const links = new Map<string, LayoutLink>();
+        const link = (a: number, b: number, strength: number): void => {
+            const [ra, rb] = [rootOf(a), rootOf(b)];
+            if (ra === rb) return;
+            const key = pairKey(ra, rb);
+            const have = links.get(key);
+            if (!have || have.strength < strength) links.set(key, { a: ra, b: rb, strength });
+        };
+        for (const { p, strength } of shownLines) link(p.a, p.b, strength);
+        for (const i of alsoImplies) link(i.from, i.to, ALSO_STRENGTH);
+        settleLayout(roots, [...links.values()], layoutWidth / HEIGHT);
+        fillBox(roots, layoutWidth, HEIGHT);
+        for (const n of roots) spots.current.set(n.id, { x: n.x, y: n.y });
+        const at = new Map(roots.map((n) => [n.id, n]));
+        return visible
+            .map((id) => {
+                const n = nested.get(id)!;
+                const root = at.get(n.root)!;
+                return { ...n, id, x: root.x + n.dx, y: root.y + n.dy };
+            })
+            .sort((a, b) => a.depth - b.depth);
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [visible, shownLines, arrows, pinned, layoutWidth]);
+    }, [visible, shownLines, homes, alsoImplies, pinned, layoutWidth]);
     const nodeAt = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
 
     // Pan and zoom, and the bubble being dragged.
@@ -209,10 +247,10 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
     // Other tags on screen (or another width): everything in view again.
     const fitKey = `${width}:${pinned}:${[...visible].sort((a, b) => a - b).join()}`;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    useEffect(() => setView(fitView(nodes, width, HEIGHT)), [fitKey]);
+    useEffect(() => setView(fitView(nodes.filter((n) => n.depth === 0), width, HEIGHT)), [fitKey]);
     const drag = useRef<
         | { kind: "pan"; sx: number; sy: number; vx: number; vy: number; moved: boolean }
-        | { kind: "node"; id: number; sx: number; sy: number; nx: number; ny: number; moved: boolean }
+        | { kind: "node"; id: number; x: number; y: number; moved: boolean; sx: number; sy: number }
         | null
     >(null);
     const [, setDragSeq] = useState(0);
@@ -261,11 +299,17 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
             if (!d.moved) return;
             if (d.kind === "pan") setView((v) => ({ ...v, x: d.vx + dx, y: d.vy + dy }));
             else {
-                const n = nodeAt.get(d.id);
-                if (!n) return;
-                n.x = d.nx + dx / view.zoom;
-                n.y = d.ny + dy / view.zoom;
-                spots.current.set(n.id, { x: n.x, y: n.y });
+                // The whole outermost bubble moves, with all that's in it.
+                const root = nodeAt.get(d.id)?.root;
+                if (root === undefined) return;
+                const x = d.x + dx / view.zoom;
+                const y = d.y + dy / view.zoom;
+                for (const n of nodes) {
+                    if (n.root !== root) continue;
+                    n.x = x + n.dx;
+                    n.y = y + n.dy;
+                }
+                spots.current.set(root, { x, y });
                 setDragSeq((s) => s + 1);
             }
         };
@@ -283,7 +327,7 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
             window.removeEventListener("mousemove", onMove);
             window.removeEventListener("mouseup", onUp);
         };
-    }, [nodeAt, view.zoom, pinned]);
+    }, [nodes, nodeAt, view.zoom, pinned]);
 
     if (!data || !model) return <div />;
 
@@ -308,7 +352,8 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
             if (p.a === hoverTag) hoverNeighbours.add(p.b);
             if (p.b === hoverTag) hoverNeighbours.add(p.a);
         }
-        for (const i of arrows) {
+        // What it implies, and what implies it.
+        for (const i of data.ruled) {
             if (i.from === hoverTag) hoverNeighbours.add(i.to);
             if (i.to === hoverTag) hoverNeighbours.add(i.from);
         }
@@ -316,7 +361,7 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
     const touches = (a: number, b: number): boolean => hoverTag == null || a === hoverTag || b === hoverTag;
     const lit = (id: number): boolean => hoverTag == null || id === hoverTag || hoverNeighbours.has(id);
 
-    const edgePoints = (a: number, b: number, gapB = 0) => {
+    const edgePoints = (a: number, b: number) => {
         const na = nodeAt.get(a)!;
         const nb = nodeAt.get(b)!;
         const dx = nb.x - na.x;
@@ -325,9 +370,55 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
         return {
             x1: na.x + (dx / d) * na.r,
             y1: na.y + (dy / d) * na.r,
-            x2: nb.x - (dx / d) * (nb.r + gapB),
-            y2: nb.y - (dy / d) * (nb.r + gapB),
+            x2: nb.x - (dx / d) * nb.r,
+            y2: nb.y - (dy / d) * nb.r,
         };
+    };
+
+    const bubble = (n: WebNode): JSX.Element => {
+        const tag = shownTag(n.id);
+        const off = isOff(n.id);
+        const cov = coverage(n.id);
+        // The tag's category colour (grey without one).
+        const color = tag?.category?.color ?? "#d4d4d4";
+        return (
+            <g
+                key={n.id}
+                transform={`translate(${n.x} ${n.y})`}
+                opacity={lit(n.id) ? 1 : 0.2}
+                className="cursor-pointer"
+                onMouseEnter={() => !drag.current && setHoverTag(n.id)}
+                onMouseLeave={() => setHoverTag(null)}
+                onMouseDown={(e) => {
+                    if (e.button !== 0) return;
+                    e.stopPropagation();
+                    const [x, y] = [n.x - n.dx, n.y - n.dy];
+                    drag.current = { kind: "node", id: n.id, sx: e.clientX, sy: e.clientY, x, y, moved: false };
+                }}
+            >
+                <circle
+                    r={n.r}
+                    fill={color}
+                    // One with others inside is faint, so they show.
+                    fillOpacity={(off ? 0.12 : 0.06 + 0.84 * cov) * (n.holds ? 0.22 : 1)}
+                    stroke={n.id === pinned ? "#fafafa" : color}
+                    strokeOpacity={0.8}
+                    strokeWidth={n.id === pinned ? 2.5 : 1.2}
+                    strokeDasharray={off ? "3 3" : undefined}
+                />
+                <text
+                    y={n.r + 13}
+                    textAnchor="middle"
+                    className="pointer-events-none fill-neutral-300 text-[11px]"
+                    style={{ paintOrder: "stroke", stroke: "#0a0a0a", strokeWidth: 3 }}
+                >
+                    {tag?.category?.icon && (
+                        <tspan style={{ fill: tag.category.color }}>{tag.category.icon} </tspan>
+                    )}
+                    {tag?.name ?? "?"}
+                </text>
+            </g>
+        );
     };
 
     const card = (() => {
@@ -343,7 +434,7 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
                 .slice(0, 6);
             const at = toScreen(n.x, n.y + n.r);
             return (
-                <Card x={at.x} y={at.y + 8}>
+                <Card x={at.x} y={Math.min(at.y + 8, HEIGHT - 160)}>
                     <div className="font-medium text-neutral-100">
                         {name(hoverTag)} <span className="font-normal text-neutral-500">· {count(t.yes)} files</span>
                     </div>
@@ -479,12 +570,8 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
                     }}
                 >
                     <svg width={width} height={HEIGHT} className="block select-none">
-                        <defs>
-                            <marker id="tagweb-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
-                                <path d="M0 0 L10 5 L0 10 z" fill="#a78bfa" />
-                            </marker>
-                        </defs>
                         <g transform={`translate(${width / 2 + view.x} ${HEIGHT / 2 + view.y}) scale(${view.zoom})`}>
+                            {nodes.filter((n) => n.holds).map(bubble)}
                             {shownLines.map(({ p, strength }) => {
                                 const key = pairKey(p.a, p.b);
                                 const pts = edgePoints(p.a, p.b);
@@ -522,59 +609,16 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
                                     </g>
                                 );
                             })}
-                            {arrows.map((i) => (
+                            {alsoImplies.map((i) => (
                                 <line
                                     key={`i${i.from}-${i.to}`}
-                                    {...edgePoints(i.from, i.to, 2)}
+                                    {...edgePoints(i.from, i.to)}
                                     stroke="#a78bfa"
                                     strokeWidth={1.5}
                                     strokeOpacity={touches(i.from, i.to) ? 0.8 : 0.08}
-                                    markerEnd="url(#tagweb-arrow)"
                                 />
                             ))}
-                            {nodes.map((n) => {
-                                const tag = shownTag(n.id);
-                                const off = isOff(n.id);
-                                const cov = coverage(n.id);
-                                // The tag's category colour (grey without one).
-                                const color = tag?.category?.color ?? "#d4d4d4";
-                                return (
-                                    <g
-                                        key={n.id}
-                                        transform={`translate(${n.x} ${n.y})`}
-                                        opacity={lit(n.id) ? 1 : 0.2}
-                                        className="cursor-pointer"
-                                        onMouseEnter={() => !drag.current && setHoverTag(n.id)}
-                                        onMouseLeave={() => setHoverTag(null)}
-                                        onMouseDown={(e) => {
-                                            if (e.button !== 0) return;
-                                            e.stopPropagation();
-                                            drag.current = { kind: "node", id: n.id, sx: e.clientX, sy: e.clientY, nx: n.x, ny: n.y, moved: false };
-                                        }}
-                                    >
-                                        <circle
-                                            r={n.r}
-                                            fill={color}
-                                            fillOpacity={off ? 0.12 : 0.06 + 0.84 * cov}
-                                            stroke={n.id === pinned ? "#fafafa" : color}
-                                            strokeOpacity={0.8}
-                                            strokeWidth={n.id === pinned ? 2.5 : 1.2}
-                                            strokeDasharray={off ? "3 3" : undefined}
-                                        />
-                                        <text
-                                            y={n.r + 13}
-                                            textAnchor="middle"
-                                            className="pointer-events-none fill-neutral-300 text-[11px]"
-                                            style={{ paintOrder: "stroke", stroke: "#0a0a0a", strokeWidth: 3 }}
-                                        >
-                                            {tag?.category?.icon && (
-                                                <tspan style={{ fill: tag.category.color }}>{tag.category.icon} </tspan>
-                                            )}
-                                            {tag?.name ?? "?"}
-                                        </text>
-                                    </g>
-                                );
-                            })}
+                            {nodes.filter((n) => !n.holds).map(bubble)}
                         </g>
                     </svg>
                     {card}
@@ -583,8 +627,13 @@ export default function TagWeb({ active }: { active: boolean }): JSX.Element {
             <p className="text-xs text-neutral-500">
                 Lines: tags that turn up together more than if they were unrelated (brighter and thicker = stronger).
                 Closer = more related. Bigger = more files; paler = fewer files answered; dashed = not meant for full
-                coverage.{" "}
-                <span className="text-violet-400">Arrows</span>: tag links (kitten → cat).
+                coverage. A bubble inside another: that tag implies it (kitten in cat).
+                {alsoImplies.length > 0 && (
+                    <>
+                        {" "}
+                        <span className="text-violet-400">Violet</span>: also implies that one.
+                    </>
+                )}
             </p>
         </div>
     );

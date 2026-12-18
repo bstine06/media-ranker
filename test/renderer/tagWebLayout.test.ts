@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fillBox, fitView, relation, seedSpot, settleLayout, solidity, strengths, venn, type LayoutNode } from "@renderer/lib/tagWebLayout";
+import { fillBox, fitView, homesOf, nest, outwards, packCircles, relation, seedSpot, settleLayout, solidity, strengths, venn, type LayoutNode } from "@renderer/lib/tagWebLayout";
 
 // The tag web's drawing maths.
 
@@ -111,5 +111,52 @@ describe("tag web layout", () => {
         const per = (Math.PI * 40 * 40) / 100;
         expect(overlap(v.ra, v.rb, v.d) / per).toBeCloseTo(20, 0);
         expect(venn(100, 50, 0, 80).d).toBeGreaterThanOrEqual(venn(100, 50, 0, 80).ra + venn(100, 50, 0, 80).rb - 0.01);
+    });
+});
+
+describe("bubbles inside bubbles", () => {
+    const tags = [
+        { id: 1, yes: 100 }, // animal
+        { id: 2, yes: 100 }, // cat: every animal so far is a cat
+        { id: 3, yes: 20 }, // kitten
+        { id: 4, yes: 300 }, // outdoors
+    ];
+    // kitten → cat → animal, kitten → outdoors.
+    const ruled = [
+        { from: 3, to: 4 },
+        { from: 3, to: 1 },
+        { from: 3, to: 2 },
+        { from: 2, to: 1 },
+    ];
+
+    it("a tag sits in the closest of what it implies, chains in order", () => {
+        const homes = homesOf(tags, ruled);
+        expect([...homes].sort((a, b) => a[0] - b[0])).toEqual([[2, 1], [3, 2]]);
+        expect(outwards(3, homes)).toEqual([2, 1]);
+        // Cat not on screen: straight into animal.
+        expect(homesOf(tags.filter((t) => t.id !== 2), ruled).get(3)).toBe(1);
+    });
+
+    it("packed circles don't overlap and stay in theirs", () => {
+        const radii = [30, 12, 25, 8, 19, 22, 14];
+        const { spots, r } = packCircles(radii);
+        spots.forEach((a, i) => {
+            expect(Math.hypot(a.x, a.y) + radii[i]).toBeLessThanOrEqual(r + 1e-6);
+            for (let j = 0; j < i; j++)
+                expect(Math.hypot(a.x - spots[j].x, a.y - spots[j].y)).toBeGreaterThanOrEqual(radii[i] + radii[j] - 1e-3);
+        });
+        expect(r).toBeLessThan(80);
+        expect(packCircles([10])).toEqual({ spots: [{ x: 0, y: 0 }], r: 10 });
+    });
+
+    it("every bubble is inside the one it belongs to", () => {
+        const homes = homesOf(tags, ruled);
+        const n = nest(tags.map((t) => ({ id: t.id, r: t.id === 3 ? 12 : 20, name: 20 })), homes);
+        for (const [id, home] of homes) {
+            const [a, b] = [n.get(id)!, n.get(home)!];
+            expect(Math.hypot(a.dx - b.dx, a.dy - b.dy) + a.r).toBeLessThanOrEqual(b.r);
+        }
+        expect(n.get(3)).toMatchObject({ root: 1, depth: 2, holds: false });
+        expect(n.get(4)).toMatchObject({ root: 4, depth: 0, r: 20 });
     });
 });
