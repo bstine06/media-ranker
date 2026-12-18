@@ -923,3 +923,13 @@ Settings view + Cull view (Model view gone; restart first)
     lobby; G file view works in each; leaving the view and coming back keeps
     the round
 [ ] Pass lobby: no Cull or Duplicates any more; tag work only
+
+Stricter duplicate check, kept between checks (restart first)
+[ ] Cull → Look for duplicates: separate videos of the same person at the
+    same spot (other clothes, other movement) are no longer grouped
+[ ] Photos from the same shoot that aren't the same picture: not grouped
+[ ] Real copies still found: resized, re-saved, re-encoded, trimmed, GIF of
+    a video (2 s or longer)
+[ ] Look again right after: done almost at once, same groups
+[ ] Crop or turn a file, look again: only its pairs are looked at again
+[ ] Stop partway, look again: carries on from what it had done

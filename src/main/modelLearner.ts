@@ -41,6 +41,8 @@ import { spawn } from "child_process";
 import { ffmpegBin } from "./imageConvert";
 import { filters, photoPixels, type Shown } from "./modelFrames";
 import { doubtsOf, suggestionsOf, type Doubt, type Suggestion } from "./doubtMath";
+import { PHOTO_SIDE, PRINT_FPS, VIDEO_SIDE, alikePairs, sameFile, type Prints } from "./dupMath";
+import { openDupStore } from "./dupPrints";
 import { fromHalf as halfToFloat } from "./halfFloat";
 import { MIN_PICKS, along, fitPairs, line, pickAccuracy, wordLeans, type Pair, type Ranked } from "./tasteMath";
 
@@ -563,22 +565,26 @@ function spreadIndex(n: number, k: number): number[] {
 }
 
 // ── Duplicates ──
-// Near-copies: the same photo resized, re-saved or a little cropped; the
-// same video re-encoded, resized or trimmed. The embeddings find the pairs
-// worth a look; videos are then checked frame by frame on the pixels
-// (a clip filmed at the same spot looks alike to the Model, but isn't a copy).
-// In:  { type: "duplicates", indexPath, model, files: [{ id, kind, abs,
-//        rotation, crop }] }
-// Out: { type: "dup-progress", done, total }…
+// Near-copies: the same photo resized, re-saved or very slightly cropped;
+// the same video re-encoded, resized or trimmed. Every pair of files is
+// compared by embeddings, to find those worth a look; those are then
+// checked on the pictures themselves (dupMath.ts). Prints and looks are
+// kept between checks (dupPrints.ts).
+// In:  { type: "duplicates", indexPath, storePath, model, files: [{ id,
+//        kind, key, abs, rotation, crop }], ignored }
+// Out: { type: "dup-progress", done, total }… (pairs not looked at before)
 //      { type: "dup-done", groups: number[][], lengths: { id: seconds } }
 
 interface DupFile extends Shown {
     id: number;
     kind: "photo" | "gif" | "video";
+    /** Changes with the file's contents, crop or turns. */
+    key: string;
 }
 interface DupMsg {
     type: "duplicates";
     indexPath: string;
+    storePath: string;
     model: string;
     files: DupFile[];
     /** Pairs set aside ("a:b", a < b): never joined. */
@@ -586,83 +592,40 @@ interface DupMsg {
 }
 /** Embeddings this alike (averaged over the file) are worth a closer look. */
 const DUP_LOOK = 0.9;
-/** Photos this alike are near-copies without more checks. */
-const DUP_PHOTO = 0.94;
-/** Pixel fingerprints this close (of 64 bits) are the same picture. */
-const DUP_BITS = 10;
-/** A video is a copy when this share of the shorter one's frames are in
- *  the longer one. */
-const DUP_SHARE = 0.6;
 
 async function duplicates(msg: DupMsg): Promise<void> {
-    let ix: ReturnType<typeof openIndex>;
     try {
-        ix = openIndex(msg.indexPath, msg.model);
+        await findCopies(msg);
     } catch (err) {
-        port.postMessage({ type: "dup-done", groups: [], lengths: {}, error: String(err) });
-        return;
+        port.postMessage({ type: "dup-done", groups: [], lengths: {}, error: String((err as Error)?.message ?? err) });
     }
-    const files = msg.files.filter((f) => ix.ok.has(f.id));
+}
+
+async function findCopies(msg: DupMsg): Promise<void> {
+    const ix = openIndex(msg.indexPath, msg.model);
+    const files = msg.files.filter((f) => ix.ok.has(f.id)).sort((x, y) => x.id - y.id);
     const byId = new Map(files.map((f) => [f.id, f]));
-    // Each file's average embedding.
-    const means = new Map<number, Float32Array>();
-    for (const f of files) {
-        const m = new Float32Array(DIM);
-        const frames = ix.bagOf(f.id).frames;
-        for (const v of frames) for (let i = 0; i < DIM; i++) m[i] += v[i];
-        let s = 0;
-        for (let i = 0; i < DIM; i++) s += m[i] * m[i];
-        s = Math.sqrt(s) || 1;
-        for (let i = 0; i < DIM; i++) m[i] /= s;
-        means.set(f.id, m);
+    const motion = (f: DupFile) => f.kind !== "photo";
+
+    // Pairs worth a look: photos with photos, videos and GIFs together.
+    const ignored = new Set(msg.ignored);
+    const pairs: [number, number][] = [];
+    for (const list of [files.filter((f) => !motion(f)), files.filter(motion)]) {
+        // Each file's average embedding.
+        const means = new Float32Array(list.length * DIM);
+        list.forEach((f, n) => {
+            const m = means.subarray(n * DIM, (n + 1) * DIM);
+            for (const v of ix.framesOf(f.id).frames) for (let i = 0; i < DIM; i++) m[i] += v[i];
+            const s = Math.sqrt(dot(m, m)) || 1;
+            for (let i = 0; i < DIM; i++) m[i] /= s;
+        });
+        for (const [i, j] of alikePairs(means, DIM, DUP_LOOK)) {
+            const [a, b] = [list[i].id, list[j].id];
+            if (!ignored.has(`${a}:${b}`)) pairs.push([a, b]);
+        }
     }
     ix.db.close();
 
-    // Pairs worth a look: random-hyperplane buckets (alike files share one
-    // in at least one table), then the real comparison.
-    const TABLES = 24;
-    const BITS = 10;
-    let seed = 12345;
-    const rand = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff) * 2 - 1;
-    const planes = Array.from({ length: TABLES * BITS }, () => Float32Array.from({ length: DIM }, rand));
-    const motion = (f: DupFile) => f.kind !== "photo";
-    const seen = new Set<string>();
-    const pairs: [number, number, number][] = [];
-    for (let t = 0; t < TABLES; t++) {
-        const buckets = new Map<string, number[]>();
-        for (const f of files) {
-            const m = means.get(f.id)!;
-            let key = motion(f) ? "m" : "p";
-            for (let b = 0; b < BITS; b++) key += dot(m, planes[t * BITS + b]) > 0 ? "1" : "0";
-            const list = buckets.get(key);
-            if (list) list.push(f.id);
-            else buckets.set(key, [f.id]);
-        }
-        for (const list of buckets.values()) {
-            if (list.length < 2 || list.length > 400) continue;
-            for (let i = 0; i < list.length; i++)
-                for (let j = i + 1; j < list.length; j++) {
-                    const a = Math.min(list[i], list[j]);
-                    const b = Math.max(list[i], list[j]);
-                    const k = `${a}:${b}`;
-                    if (seen.has(k)) continue;
-                    seen.add(k);
-                    const s = dot(means.get(a)!, means.get(b)!);
-                    if (s >= DUP_LOOK) pairs.push([a, b, s]);
-                }
-        }
-    }
-
-    // The closer look.
-    const hashes = new Map<number, bigint[]>();
-    const hashOf = async (f: DupFile): Promise<bigint[]> => {
-        let h = hashes.get(f.id);
-        if (!h) {
-            h = await fingerprints(f).catch(() => []);
-            hashes.set(f.id, h);
-        }
-        return h;
-    };
     const parent = new Map<number, number>();
     const find = (x: number): number => {
         while (parent.has(x) && parent.get(x) !== x) x = parent.get(x)!;
@@ -676,27 +639,47 @@ async function duplicates(msg: DupMsg): Promise<void> {
         const rb = find(b);
         if (ra !== rb) parent.set(ra, rb);
     };
-    let done = 0;
-    const ignored = new Set(msg.ignored);
-    const toCheck = pairs.filter(([a, b]) => !ignored.has(`${a}:${b}`));
-    for (const [a, b, s] of toCheck) {
-        port.postMessage({ type: "dup-progress", done: done++, total: toCheck.length });
-        const fa = byId.get(a)!;
-        const fb = byId.get(b)!;
-        let same = false;
-        if (!motion(fa)) {
-            same = s >= DUP_PHOTO || closeBits((await hashOf(fa))[0], (await hashOf(fb))[0]);
-        } else {
-            const ha = await hashOf(fa);
-            const hb = await hashOf(fb);
-            const [short, long] = ha.length <= hb.length ? [ha, hb] : [hb, ha];
-            if (short.length > 0) {
-                const hits = short.filter((h) => long.some((g) => closeBits(h, g))).length;
-                same = hits / short.length >= DUP_SHARE;
-            }
+
+    const store = openDupStore(msg.storePath, new Map(msg.files.map((f) => [f.id, f.key])));
+    const lengths: Record<number, number> = {};
+    try {
+        // Pairs looked at in an earlier check say the same again.
+        const toLook: [number, number][] = [];
+        for (const [a, b] of pairs) {
+            const same = store.looked(a, b);
+            if (same === null) toLook.push([a, b]);
+            else if (same) join(a, b);
         }
-        if (same) join(a, b);
+
+        // The closer look. Files that couldn't be read, or only in part,
+        // are tried again next time.
+        const unsure = new Set<number>();
+        const printsFor = async (f: DupFile): Promise<Prints> => {
+            const have = store.get(f.id);
+            if (have) return have;
+            const { data, whole } = await makePrints(f).catch(() => ({ data: Buffer.alloc(0), whole: false }));
+            if (!whole) unsure.add(f.id);
+            return store.put(f.id, f.key, motion(f) ? VIDEO_SIDE : PHOTO_SIDE, data, whole);
+        };
+        let told = 0;
+        for (let n = 0; n < toLook.length; n++) {
+            if (Date.now() - told > 100) {
+                told = Date.now();
+                port.postMessage({ type: "dup-progress", done: n, total: toLook.length });
+            }
+            const [a, b] = toLook[n];
+            const same = sameFile(await printsFor(byId.get(a)!), await printsFor(byId.get(b)!));
+            if (same) join(a, b);
+            if (!unsure.has(a) && !unsure.has(b)) store.setLooked(a, b, same);
+        }
+        for (const id of members) {
+            const count = motion(byId.get(id)!) ? (store.get(id)?.count ?? 0) : 0;
+            if (count > 0) lengths[id] = count / PRINT_FPS;
+        }
+    } finally {
+        store.close();
     }
+
     const groups = new Map<number, number[]>();
     for (const id of members) {
         const r = find(id);
@@ -704,8 +687,6 @@ async function duplicates(msg: DupMsg): Promise<void> {
         if (g) g.push(id);
         else groups.set(r, [id]);
     }
-    const lengths: Record<number, number> = {};
-    for (const [id, h] of hashes) if (motion(byId.get(id)!) && h.length) lengths[id] = h.length / FP_FPS;
     port.postMessage({
         type: "dup-done",
         groups: [...groups.values()].filter((g) => g.length > 1).sort((x, y) => y.length - x.length),
@@ -713,46 +694,30 @@ async function duplicates(msg: DupMsg): Promise<void> {
     });
 }
 
-const closeBits = (a: bigint | undefined, b: bigint | undefined): boolean => {
-    if (a === undefined || b === undefined) return false;
-    let x = a ^ b;
-    let n = 0;
-    while (x) {
-        x &= x - 1n;
-        if (++n > DUP_BITS) return false;
-    }
-    return true;
-};
-
-/** Frames per second fingerprinted from a video. */
-const FP_FPS = 4;
-
-/** 64-bit difference hashes of a photo, or of a video's frames (FP_FPS a
- *  second), each from a 9 × 8 grey picture of it as shown. */
-async function fingerprints(f: DupFile): Promise<bigint[]> {
-    const grey = (rgb: Buffer, o: number, x: number, y: number) =>
-        rgb[o + (y * 9 + x) * 3] * 0.299 + rgb[o + (y * 9 + x) * 3 + 1] * 0.587 + rgb[o + (y * 9 + x) * 3 + 2] * 0.114;
-    const hash = (rgb: Buffer, o: number): bigint => {
-        let h = 0n;
-        for (let y = 0; y < 8; y++)
-            for (let x = 0; x < 8; x++) h = (h << 1n) | (grey(rgb, o, x, y) > grey(rgb, o, x + 1, y) ? 1n : 0n);
-        return h;
-    };
-    if (f.kind === "photo") return [hash(await photoPixels(f, 9, 8, `dup-${f.id}`), 0)];
-    const raw = await new Promise<Buffer>((resolve, reject) => {
-        const child = spawn(ffmpegBin(), [
-            "-v", "error", "-nostdin", "-i", f.abs,
-            "-vf", [...filters(f), `fps=${FP_FPS}`, "scale=9:8:flags=area"].join(","),
-            "-an", "-sn", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
-        ]);
-        const chunks: Buffer[] = [];
-        child.stdout.on("data", (d: Buffer) => chunks.push(d));
-        child.on("error", reject);
-        child.on("close", () => resolve(Buffer.concat(chunks)));
-    });
-    const out: bigint[] = [];
-    for (let o = 0; o + 216 <= raw.length; o += 216) out.push(hash(raw, o));
-    return out;
+/** The small color pictures a file is compared by (dupMath.ts), as shown.
+ *  `whole`: it read to the end without trouble. */
+async function makePrints(f: DupFile): Promise<{ data: Buffer; whole: boolean }> {
+    if (f.kind === "photo")
+        return { data: await photoPixels(f, PHOTO_SIDE, PHOTO_SIDE, `dup-${f.id}`), whole: true };
+    const frames = (pick: string[], end: string[]) =>
+        new Promise<{ data: Buffer; whole: boolean }>((resolve, reject) => {
+            const child = spawn(ffmpegBin(), [
+                "-v", "error", "-nostdin", "-i", f.abs,
+                "-vf", [...filters(f), ...pick, `scale=${VIDEO_SIDE}:${VIDEO_SIDE}:flags=area`].join(","),
+                ...end, "-an", "-sn", "-f", "rawvideo", "-pix_fmt", "rgb24", "pipe:1",
+            ]);
+            const chunks: Buffer[] = [];
+            child.stdout.on("data", (d: Buffer) => chunks.push(d));
+            child.stderr.resume();
+            child.on("error", reject);
+            child.on("close", (code) => {
+                const data = Buffer.concat(chunks);
+                resolve({ data, whole: code === 0 && data.length > 0 });
+            });
+        });
+    const all = await frames([`fps=${PRINT_FPS}`], []);
+    // Too short for even one: its first frame.
+    return all.data.length > 0 ? all : frames([], ["-frames:v", "1"]);
 }
 
 // ── Search (a process kept open: embeddings and the text encoder stay

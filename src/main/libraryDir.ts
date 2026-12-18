@@ -21,6 +21,8 @@ export const HOLDING_REL = `${APP_DIR}/undo`;
 export const appDir = (root: string): string => join(root, APP_DIR);
 export const dbPath = (root: string): string => join(root, APP_DIR, "library.db");
 export const modelDbPath = (root: string): string => join(root, APP_DIR, "model.db");
+/** What the duplicate check keeps between checks (dupPrints.ts). */
+export const dupDbPath = (root: string): string => join(root, APP_DIR, "duplicates.db");
 export const thumbDir = (root: string): string => join(root, APP_DIR, "thumbnails");
 export const backupsDir = (root: string): string => join(root, APP_DIR, "backups");
 /** Smaller copies of large pictures, for Sweep (smallCopy.ts). */

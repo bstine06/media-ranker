@@ -37,7 +37,7 @@ import {
 } from "./db";
 import type { TagSkill } from "./modelLearner";
 import type { Doubt, Suggestion } from "./doubtMath";
-import { modelDbPath } from "./libraryDir";
+import { dupDbPath, modelDbPath } from "./libraryDir";
 export type { TagSkill } from "./modelLearner";
 
 // ── The model files (pinned: a fixed revision, checked after download) ──
@@ -631,11 +631,14 @@ async function removeModel(): Promise<void> {
     await rm(modelDir(), { recursive: true, force: true }).catch(() => {});
     textStore = null;
     textCache.clear();
-    // This library's embeddings too (others' go when they're next opened
-    // and indexed by a new download, or stay unused).
+    stopDuplicates();
+    // This library's embeddings too, and what the duplicate check kept
+    // (others' go when they're next opened and indexed by a new download, or
+    // stay unused).
     if (root) {
         closeIndex();
-        for (const ext of ["", "-wal", "-shm"]) await unlink(modelDbPath(root) + ext).catch(() => {});
+        for (const file of [modelDbPath(root), dupDbPath(root)])
+            for (const ext of ["", "-wal", "-shm"]) await unlink(file + ext).catch(() => {});
         openIndex(root);
     }
     queue = [];
@@ -1156,8 +1159,15 @@ function findDuplicates(): DuplicateState {
     const lib = root;
     const files = (
         getDb()
-            .prepare(`SELECT id, path, media_type, rotation, crop FROM files WHERE status = 'active' AND held = 0`)
-            .all() as { id: number; path: string; media_type: string; rotation: number; crop: string | null }[]
+            .prepare(`SELECT id, path, media_type, content_hash, rotation, crop FROM files WHERE status = 'active' AND held = 0`)
+            .all() as {
+            id: number;
+            path: string;
+            media_type: string;
+            content_hash: string;
+            rotation: number;
+            crop: string | null;
+        }[]
     ).map((f) => {
         let crop = null;
         try {
@@ -1165,7 +1175,7 @@ function findDuplicates(): DuplicateState {
         } catch {
             /* uncropped */
         }
-        return { id: f.id, kind: f.media_type, abs: path.join(lib, f.path), rotation: f.rotation, crop };
+        return { id: f.id, kind: f.media_type, key: keyOf(f), abs: path.join(lib, f.path), rotation: f.rotation, crop };
     });
     dup = { running: true, done: 0, total: 0, groups: dup.groups, lengths: dup.lengths };
     const p = utilityProcess.fork(path.join(__dirname, "modelLearner.js"), [], {
@@ -1182,6 +1192,7 @@ function findDuplicates(): DuplicateState {
         p.postMessage({
             type: "duplicates",
             indexPath: modelDbPath(lib),
+            storePath: dupDbPath(lib),
             model: MODEL_ID,
             files,
             ignored: getDuplicateIgnores(),

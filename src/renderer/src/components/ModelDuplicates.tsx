@@ -11,7 +11,7 @@ import { PeekFile, PeekThumb } from "./FolderPeek";
 import ConfirmDialog from "./ConfirmDialog";
 
 // Settings → Model: the old Duplicates list, near-copies found on request (the same photo
-// resized, re-saved or a little cropped; the same video re-encoded, resized
+// resized, re-saved or very slightly cropped; the same video re-encoded, resized
 // or trimmed; main/modelLearner.ts). Only shown: nothing is done to them
 // unless asked. Hover zoom on the previews; G (or a click) opens one in the
 // file view, Q / E through its group.
@@ -135,7 +135,7 @@ export default function ModelDuplicates({ setView }: { setView: (view: View) => 
             <div>
                 <h3 className="text-sm font-semibold text-neutral-200">Duplicates</h3>
                 <p className="text-xs text-neutral-500">
-                    Near-copies: the same photo resized, re-saved or a little cropped, the same video re-encoded or
+                    Near-copies: the same photo resized, re-saved or very slightly cropped, the same video re-encoded or
                     trimmed. Files not read yet are left out. Nothing is changed unless you delete one.
                 </p>
             </div>
